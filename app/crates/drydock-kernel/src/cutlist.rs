@@ -336,21 +336,11 @@ pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
     let mut out = Vec::new();
 
     for (material, group) in &board_rows {
-        let board_feet: f64 = group
-            .iter()
-            .map(|r| {
-                let l = r.size.x / 0.0254;
-                let w = r.size.y / 0.0254;
-                let t = r.size.z / 0.0254;
-                r.quantity as f64 * l * w * t
-            })
-            .sum::<f64>()
-            / 144.0;
-
+        let (board_feet, by_thickness) = board_summary(group);
         out.push(MaterialLine::Boards {
             material: *material,
             board_feet,
-            length_by_thickness: length_by_thickness(group),
+            length_by_thickness: by_thickness,
         });
     }
 
@@ -374,8 +364,7 @@ pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
             let mut area = 0.0;
             let mut oversize: BTreeSet<String> = BTreeSet::new();
 
-            for k in i..=j {
-                let r = sorted[k];
+            for r in &sorted[i..=j] {
                 if r.size.x <= long + geom::LINEAR_TOL && r.size.y <= short + geom::LINEAR_TOL {
                     area += r.size.x * r.size.y * r.quantity as f64;
                 } else {
@@ -384,7 +373,11 @@ pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
             }
 
             let ratio = area / sheet_area - 1e-9;
-            let sheets = if ratio <= 0.0 { 0 } else { ratio.ceil() as usize };
+            let sheets = if ratio <= 0.0 {
+                0
+            } else {
+                ratio.ceil() as usize
+            };
 
             out.push(MaterialLine::Sheets {
                 material: *material,
@@ -401,22 +394,28 @@ pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
     out
 }
 
-fn length_by_thickness(rows: &[&CutRow]) -> Vec<(f64, f64)> {
+fn board_summary(rows: &[&CutRow]) -> (f64, Vec<(f64, f64)>) {
     let mut sorted: Vec<&CutRow> = rows.to_vec();
     sorted.sort_by(|a, b| a.size.z.total_cmp(&b.size.z));
 
-    let mut result = Vec::new();
+    let mut board_feet = 0.0;
+    let mut by_thickness = Vec::new();
     let mut i = 0;
     while i < sorted.len() {
         let first_t = sorted[i].size.z;
         let mut total_length = 0.0;
         let mut j = i;
         while j < sorted.len() && (sorted[j].size.z - first_t) <= geom::LINEAR_TOL {
-            total_length += sorted[j].size.x * sorted[j].quantity as f64;
+            let row = sorted[j];
+            total_length += row.size.x * row.quantity as f64;
+            board_feet += row.quantity as f64
+                * (row.size.x / 0.0254)
+                * (row.size.y / 0.0254)
+                * (first_t / 0.0254);
             j += 1;
         }
-        result.push((first_t, total_length));
+        by_thickness.push((first_t, total_length));
         i = j;
     }
-    result
+    (board_feet / 144.0, by_thickness)
 }
