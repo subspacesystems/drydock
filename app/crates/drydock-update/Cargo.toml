@@ -15,7 +15,7 @@ sha2 = { workspace = true }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
-ed25519-dalek = { workspace = true, features = ["std"] }
+ed25519-dalek = { workspace = true }
 proptest.workspace = true
 
 # WinHTTP needs unsafe calls (docs/adr/009-winhttp-unsafe.md): this crate cannot inherit the
