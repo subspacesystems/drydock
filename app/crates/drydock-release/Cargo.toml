@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 drydock-update = { path = "../drydock-update" }
-ed25519-dalek = { workspace = true, features = ["std", "zeroize"] }
+ed25519-dalek = { workspace = true, features = ["zeroize"] }
 sha2 = { workspace = true }
 
 [dev-dependencies]
