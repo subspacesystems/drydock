@@ -124,6 +124,7 @@ fn apply_op(m: &mut Model, op: &Op) {
         } => {
             m.add_material(
                 Material {
+                    stock: Default::default(),
                     name: name.clone(),
                     color: *color,
                     texture: texture.as_deref().map(Texture::from),

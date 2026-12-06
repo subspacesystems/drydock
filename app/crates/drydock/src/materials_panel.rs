@@ -103,6 +103,7 @@ impl MaterialForm {
             Some(Texture::new(path, size))
         };
         Some(Material {
+            stock: Default::default(),
             name: self.name.trim().to_string(),
             color,
             texture,

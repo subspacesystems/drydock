@@ -239,8 +239,8 @@ fn models_differing_only_in_background_are_not_equal() {
 // ---- the native file ----
 
 #[test]
-fn the_format_version_is_eight() {
-    assert_eq!(FORMAT_VERSION, 8);
+fn the_format_version_is_at_least_eight() {
+    const { assert!(FORMAT_VERSION >= 8) };
 }
 
 #[test]

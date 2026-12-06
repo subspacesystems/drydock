@@ -7,6 +7,7 @@ use glam::{DMat4, DVec3};
 
 fn mat(name: &str) -> Material {
     Material {
+        stock: Default::default(),
         name: name.to_string(),
         color: [0.5, 0.25, 1.0, 1.0],
         texture: None,
