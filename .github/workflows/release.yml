@@ -6,6 +6,12 @@
 #
 # Repository variable DRYDOCK_UPDATE_KEY: the public update key (64 hex digits). Required: without
 # it a Windows build would carry the test key, whose private half is in the tests.
+#
+# Code signing: the windows job signs drydock.exe, the uninstaller and the installer with Azure
+# Artifact Signing. It runs in the "release" environment, so it waits for a maintainer to approve
+# it, and signs in to Azure with that environment's federated credential (OIDC, no stored secret).
+# Environment variables AZURE_CLIENT_ID and AZURE_TENANT_ID name the app registration
+# (docs/releasing.md, "Code signing").
 name: Release
 
 on:
@@ -77,12 +83,20 @@ jobs:
     if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # Azure sign-in (OIDC)
     env:
       VERSION: ${{ needs.check.outputs.version }}
       # Built into the program: where it looks for updates, and the key their manifests must be
       # signed with. "latest" is the newest published (non-draft, non-prerelease) release.
       DRYDOCK_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/manifest
       DRYDOCK_UPDATE_KEY: ${{ vars.DRYDOCK_UPDATE_KEY }}
+      AZURE_SIGNING_ENDPOINT: wus2.codesigning.azure.net
+      AZURE_SIGNING_ACCOUNT: subspace-signing
+      AZURE_SIGNING_PROFILE: subspace-public
+      JSIGN_JAR: ${{ runner.temp }}/jsign.jar
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
@@ -94,7 +108,26 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add x86_64-pc-windows-gnu
-      - name: Installer
+      # Build first, so the Azure sign-in below is fresh when signing starts; release.sh then finds
+      # the program and the guide tool already built (same version, commit and update settings).
+      - name: Build
+        run: |
+          export DRYDOCK_VERSION=$VERSION DRYDOCK_GIT_HASH=$(git rev-parse --short HEAD)
+          cargo build --release --locked --target x86_64-pc-windows-gnu -p drydock
+          cargo build --release --locked -p drydock-guide
+      - name: jsign
+        run: |
+          curl -fsSL -o "$JSIGN_JAR" https://github.com/ebourg/jsign/releases/download/7.6/jsign-7.6.jar
+          echo "6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5  $JSIGN_JAR" | sha256sum -c -
+          java -version
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Installer (signed)
+        env:
+          DRYDOCK_SIGN_COMMAND: ${{ github.workspace }}/app/packaging/sign-azure.sh
         run: packaging/release.sh --version "$VERSION" --out "$RUNNER_TEMP/dist"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

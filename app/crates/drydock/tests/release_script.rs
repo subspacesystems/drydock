@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Subspace Systems
 
 //! The release script `packaging/release.sh` and `packaging/INSTALL.md`
-//! (`docs/specs/m8-release.md`). The script runs against stub `cargo`, `makensis` and
-//! `osslsigncode` programs that log their arguments, so these tests need only bash and
-//! coreutils (`sha256sum`), not a Windows toolchain.
+//! (`docs/specs/m8-release.md`), and the signing command `packaging/sign-azure.sh`. The scripts
+//! run against stub `cargo`, `makensis`, signer, `az` and `java` programs that log their
+//! arguments, so these tests need only bash and coreutils (`sha256sum`), not a Windows toolchain.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -72,21 +72,24 @@ done
 [ -f "$stage/drydock.exe" ] && echo "stage_exe=$(cat "$stage/drydock.exe")" >> "$LOG"
 [ -d "$stage/guide" ] && echo "stage_has_guide" >> "$LOG"
 [ -f "$stage/guide/index.html" ] && echo "stage_guide=$(cat "$stage/guide/index.html")" >> "$LOG"
+# Like !uninstfinalize in drydock.nsi: the signing command runs on the uninstaller first.
+for a in "$@"; do
+  case $a in
+    -DSIGN_COMMAND=*)
+      uninst=$(dirname "$out")/uninst-stub.exe
+      printf 'stub-uninstaller' > "$uninst"
+      "${a#-DSIGN_COMMAND=}" "$uninst" || exit 1
+      echo "uninstaller=$(cat "$uninst")" >> "$LOG"
+      rm -f "$uninst";;
+  esac
+done
 printf 'stub-installer %s' "$v" > "$out"
 "#;
 
+/// A signing command: signs each named file in place (here, appends "-signed").
 const SIGN_STUB: &str = r#"#!/usr/bin/env bash
-echo "osslsigncode $*" >> "$LOG"
-while [ $# -gt 0 ]; do
-  case $1 in
-    -in) in=$2; shift;;
-    -out) out=$2; shift;;
-  esac
-  shift
-done
-tmp=$(mktemp)
-{ cat "$in"; printf -- '-signed'; } > "$tmp"
-mv "$tmp" "$out"
+echo "signer $*" >> "$LOG"
+for f in "$@"; do printf -- '-signed' >> "$f"; done
 "#;
 
 /// A scratch folder with the three stub programs, a log file and an output folder.
@@ -103,7 +106,7 @@ impl Rig {
         for (file, body) in [
             ("cargo", CARGO_STUB),
             ("makensis", MAKENSIS_STUB),
-            ("osslsigncode", SIGN_STUB),
+            ("signer", SIGN_STUB),
         ] {
             let p = root.join("bin").join(file);
             std::fs::write(&p, body).unwrap();
@@ -145,14 +148,16 @@ impl Rig {
             .env("LOG", self.log())
             .env("CARGO", bin("cargo"))
             .env("MAKENSIS", bin("makensis"))
-            .env("OSSLSIGNCODE", bin("osslsigncode"))
             .env("CARGO_TARGET_DIR", self.root.join("target"))
-            .env_remove("DRYDOCK_SIGN_PFX")
-            .env_remove("DRYDOCK_SIGN_PASS_FILE");
+            .env_remove("DRYDOCK_SIGN_COMMAND");
         for (k, v) in env {
             cmd.env(k, v);
         }
         cmd.output().expect("bash runs")
+    }
+
+    fn signer(&self) -> String {
+        self.root.join("bin/signer").to_string_lossy().into_owned()
     }
 
     fn release(&self, version: &str) -> Output {
@@ -528,8 +533,12 @@ fn unsigned_by_default_and_says_so() {
     let o = rig.release("1.2.3");
     ok(&o);
     assert!(
-        rig.pos("osslsigncode").is_none(),
-        "no signer call without a certificate"
+        rig.pos("signer").is_none(),
+        "no signer call without a signing command"
+    );
+    assert!(
+        !rig.log_lines().iter().any(|l| l.contains("-DSIGN_COMMAND")),
+        "makensis isn't asked to sign"
     );
     assert!(
         text(&o).to_lowercase().contains("signing skipped"),
@@ -539,64 +548,60 @@ fn unsigned_by_default_and_says_so() {
 }
 
 #[test]
-fn signs_the_program_then_the_installer_when_a_certificate_is_configured() {
+fn signs_the_program_uninstaller_and_installer_when_a_signing_command_is_configured() {
     let rig = Rig::new("signed");
-    let pfx = rig.root.join("cert.pfx");
-    let pass = rig.root.join("pass.txt");
-    std::fs::write(&pfx, "x").unwrap();
-    std::fs::write(&pass, "secret\n").unwrap();
     let out = rig.out();
+    let signer = rig.signer();
     let o = rig.run(
         &["--version", "1.2.3", "--out", out.to_str().unwrap()],
-        &[
-            ("DRYDOCK_SIGN_PFX", pfx.to_str().unwrap()),
-            ("DRYDOCK_SIGN_PASS_FILE", pass.to_str().unwrap()),
-        ],
+        &[("DRYDOCK_SIGN_COMMAND", signer.as_str())],
     );
     ok(&o);
     let lines = rig.log_lines();
     let signs: Vec<usize> = lines
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.starts_with("osslsigncode "))
+        .filter(|(_, l)| l.starts_with("signer "))
         .map(|(i, _)| i)
         .collect();
-    assert_eq!(signs.len(), 2, "two signer calls: {lines:?}");
+    assert_eq!(signs.len(), 3, "three signer calls: {lines:?}");
     let nsis = rig.pos("makensis").unwrap();
     assert!(
-        signs[0] < nsis && nsis < signs[1],
-        "program, then installer: {lines:?}"
+        signs[0] < nsis && nsis < signs[1] && signs[1] < signs[2],
+        "program, then the uninstaller inside makensis, then the installer: {lines:?}"
     );
     assert!(
-        lines[signs[0]].contains("drydock.exe"),
+        lines[signs[0]].ends_with("/stage/drydock.exe"),
         "{}",
         lines[signs[0]]
     );
     assert!(
-        lines[signs[1]].contains("drydock-1.2.3-setup.exe"),
+        lines[signs[1]].ends_with("uninst-stub.exe"),
         "{}",
         lines[signs[1]]
     );
-    for l in [&lines[signs[0]], &lines[signs[1]]] {
-        for want in [
-            "sign",
-            "-pkcs12",
-            pfx.to_str().unwrap(),
-            "-readpass",
-            pass.to_str().unwrap(),
-            "-in",
-            "-out",
-        ] {
-            assert!(l.contains(want), "{l:?} lacks {want:?}");
-        }
-        assert!(
-            !l.contains("secret"),
-            "the password never goes on a command line"
-        );
-    }
+    assert!(
+        lines[signs[2]].ends_with("drydock-1.2.3-setup.exe"),
+        "{}",
+        lines[signs[2]]
+    );
+    assert!(
+        lines[nsis].contains(&format!("-DSIGN_COMMAND={signer}")),
+        "makensis gets the signing command: {}",
+        lines[nsis]
+    );
+    assert!(
+        lines[nsis].ends_with("drydock.nsi"),
+        "the .nsi path stays last: {}",
+        lines[nsis]
+    );
     assert!(
         lines.contains(&"stage_exe=stub-exe-signed".to_string()),
         "installer packs the signed program"
+    );
+    assert!(
+        lines.contains(&"uninstaller=stub-uninstaller-signed".to_string()),
+        "the uninstaller is signed before it's packed"
     );
     assert_eq!(
         std::fs::read_to_string(out.join("drydock-1.2.3-setup.exe")).unwrap(),
@@ -617,29 +622,85 @@ fn signs_the_program_then_the_installer_when_a_certificate_is_configured() {
 }
 
 #[test]
-fn configured_but_missing_certificate_fails_before_building() {
-    let rig = Rig::new("nopfx");
+fn a_failed_signature_fails_the_release() {
+    let rig = Rig::new("signfail");
+    let failing = rig.root.join("bin/failing-signer");
+    std::fs::write(
+        &failing,
+        "#!/usr/bin/env bash\necho \"signer $*\" >> \"$LOG\"\nexit 1\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let out = rig.out();
-    let nope = rig.root.join("nope.pfx");
     let o = rig.run(
         &["--version", "1.2.3", "--out", out.to_str().unwrap()],
-        &[("DRYDOCK_SIGN_PFX", nope.to_str().unwrap())],
+        &[("DRYDOCK_SIGN_COMMAND", failing.to_str().unwrap())],
     );
     assert!(!o.status.success());
-    assert!(text(&o).contains("nope.pfx"), "{}", text(&o));
+    assert!(
+        rig.pos("makensis").is_none(),
+        "no installer from an unsigned program"
+    );
+    assert!(!out.join("SHA256SUMS").exists());
+}
+
+#[test]
+fn configured_but_missing_signing_command_fails_before_building() {
+    let rig = Rig::new("nosigner");
+    let out = rig.out();
+    let nope = rig.root.join("nope.sh");
+    let o = rig.run(
+        &["--version", "1.2.3", "--out", out.to_str().unwrap()],
+        &[("DRYDOCK_SIGN_COMMAND", nope.to_str().unwrap())],
+    );
+    assert!(!o.status.success());
+    assert!(text(&o).contains("nope.sh"), "{}", text(&o));
     assert!(rig.pos("cargo").is_none());
 }
 
 #[test]
-fn empty_certificate_variable_counts_as_not_configured() {
-    let rig = Rig::new("emptypfx");
+fn signing_command_that_is_not_executable_fails_before_building() {
+    let rig = Rig::new("noexec");
+    let out = rig.out();
+    let plain = rig.root.join("plain.sh");
+    std::fs::write(&plain, "#!/usr/bin/env bash\n").unwrap();
+    let o = rig.run(
+        &["--version", "1.2.3", "--out", out.to_str().unwrap()],
+        &[("DRYDOCK_SIGN_COMMAND", plain.to_str().unwrap())],
+    );
+    assert!(!o.status.success());
+    assert!(text(&o).contains("plain.sh"), "{}", text(&o));
+    assert!(rig.pos("cargo").is_none());
+}
+
+#[test]
+fn empty_signing_variable_counts_as_not_configured() {
+    let rig = Rig::new("emptysigner");
     let out = rig.out();
     let o = rig.run(
         &["--version", "1.2.3", "--out", out.to_str().unwrap()],
-        &[("DRYDOCK_SIGN_PFX", "")],
+        &[("DRYDOCK_SIGN_COMMAND", "")],
     );
     ok(&o);
-    assert!(rig.pos("osslsigncode").is_none());
+    assert!(rig.pos("signer").is_none());
+}
+
+#[test]
+fn the_installer_script_signs_the_uninstaller_only_when_given_a_signing_command() {
+    let nsi = std::fs::read_to_string(packaging().join("windows/drydock.nsi")).unwrap();
+    let block = nsi
+        .split("!ifdef SIGN_COMMAND")
+        .nth(1)
+        .and_then(|rest| rest.split("!endif").next())
+        .expect("an !ifdef SIGN_COMMAND block");
+    assert!(
+        block.contains(r#"!uninstfinalize '"${SIGN_COMMAND}" "%1"' = 0"#),
+        "{block}"
+    );
 }
 
 // ---- dry run ----
@@ -703,11 +764,10 @@ fn dry_run_with_guide_folder_prints_no_guide_build() {
 }
 
 #[test]
-fn dry_run_with_certificate_lists_the_signing_steps() {
+fn dry_run_with_signing_command_lists_the_signing_steps() {
     let rig = Rig::new("drysign");
-    let pfx = rig.root.join("cert.pfx");
-    std::fs::write(&pfx, "x").unwrap();
     let out = rig.out();
+    let signer = rig.signer();
     let o = rig.run(
         &[
             "--dry-run",
@@ -716,19 +776,136 @@ fn dry_run_with_certificate_lists_the_signing_steps() {
             "--out",
             out.to_str().unwrap(),
         ],
-        &[("DRYDOCK_SIGN_PFX", pfx.to_str().unwrap())],
+        &[("DRYDOCK_SIGN_COMMAND", signer.as_str())],
     );
     ok(&o);
     let stdout = String::from_utf8_lossy(&o.stdout).into_owned();
-    assert_eq!(
-        stdout
-            .lines()
-            .filter(|l| l.starts_with("+ ") && l.contains("osslsigncode"))
-            .count(),
-        2,
-        "{stdout}"
-    );
+    let plan: Vec<&str> = stdout.lines().filter(|l| l.starts_with("+ ")).collect();
+    let signs: Vec<usize> = plan
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with(&format!("+ {signer} ")))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(signs.len(), 2, "{stdout}");
+    let nsis = plan
+        .iter()
+        .position(|l| l.contains("-DSIGN_COMMAND="))
+        .expect("makensis step with the signing command");
+    assert!(signs[0] < nsis && nsis < signs[1], "{stdout}");
     assert!(!rig.log().exists());
+}
+
+// ---- sign-azure.sh ----
+
+const AZ_STUB: &str = r#"#!/usr/bin/env bash
+echo "az $*" >> "$LOG"
+[ "${STUB_AZ_FAIL:-}" = 1 ] && exit 1
+echo "stub-token-123"
+"#;
+
+const JAVA_STUB: &str = r#"#!/usr/bin/env bash
+echo "java $*" >> "$LOG"
+echo "java_env_token=${SIGN_AZURE_TOKEN:-}" >> "$LOG"
+"#;
+
+fn sign_azure(rig: &Rig, files: &[&str], env: &[(&str, &str)]) -> Output {
+    for (file, body) in [("az", AZ_STUB), ("java", JAVA_STUB)] {
+        let p = rig.root.join("bin").join(file);
+        std::fs::write(&p, body).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let path = format!(
+        "{}:{}",
+        rig.root.join("bin").display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut cmd = Command::new("bash");
+    cmd.arg(packaging().join("sign-azure.sh"))
+        .args(files)
+        .env("PATH", path)
+        .env("LOG", rig.log())
+        .env("AZURE_SIGNING_ENDPOINT", "wus2.codesigning.azure.net")
+        .env("AZURE_SIGNING_ACCOUNT", "acct")
+        .env("AZURE_SIGNING_PROFILE", "prof")
+        .env("JSIGN_JAR", "/opt/jsign.jar")
+        .env_remove("SIGN_AZURE_TOKEN");
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    cmd.output().expect("bash runs")
+}
+
+#[test]
+fn sign_azure_signs_with_artifact_signing_and_keeps_the_token_off_the_command_line() {
+    let rig = Rig::new("azure");
+    let o = sign_azure(&rig, &["a.exe", "b c.exe"], &[]);
+    ok(&o);
+    let lines = rig.log_lines();
+    let az = &lines[rig.pos("az ").expect("az called")];
+    assert!(
+        az.contains("account get-access-token")
+            && az.contains("--resource https://codesigning.azure.net"),
+        "{az}"
+    );
+    let java = &lines[rig.pos("java ").expect("java called")];
+    for want in [
+        "-jar /opt/jsign.jar",
+        "--storetype TRUSTEDSIGNING",
+        "--keystore wus2.codesigning.azure.net",
+        "--storepass env:SIGN_AZURE_TOKEN",
+        "--alias acct/prof",
+        "--tsaurl http://timestamp.acs.microsoft.com",
+        "--tsmode RFC3161",
+        "a.exe b c.exe",
+    ] {
+        assert!(java.contains(want), "{java:?} lacks {want:?}");
+    }
+    assert!(
+        !java.contains("stub-token-123"),
+        "token on the command line: {java}"
+    );
+    assert!(
+        lines.contains(&"java_env_token=stub-token-123".to_string()),
+        "jsign gets the token from the environment: {lines:?}"
+    );
+    assert!(
+        !text(&o).contains("stub-token-123"),
+        "token printed: {}",
+        text(&o)
+    );
+}
+
+#[test]
+fn sign_azure_needs_its_settings_and_a_file() {
+    for missing in [
+        "AZURE_SIGNING_ENDPOINT",
+        "AZURE_SIGNING_ACCOUNT",
+        "AZURE_SIGNING_PROFILE",
+        "JSIGN_JAR",
+    ] {
+        let rig = Rig::new(&format!("azure-{missing}"));
+        let o = sign_azure(&rig, &["a.exe"], &[(missing, "")]);
+        assert!(!o.status.success(), "{missing}");
+        assert!(text(&o).contains(missing), "{}", text(&o));
+        assert!(rig.pos("java").is_none(), "{missing}");
+    }
+    let rig = Rig::new("azure-nofile");
+    let o = sign_azure(&rig, &[], &[]);
+    assert!(!o.status.success());
+    assert!(rig.pos("az").is_none() && rig.pos("java").is_none());
+}
+
+#[test]
+fn sign_azure_stops_when_it_cannot_get_a_token() {
+    let rig = Rig::new("azure-notoken");
+    let o = sign_azure(&rig, &["a.exe"], &[("STUB_AZ_FAIL", "1")]);
+    assert!(!o.status.success());
+    assert!(rig.pos("java").is_none());
 }
 
 // ---- install notes ----
@@ -753,8 +930,8 @@ fn install_notes_cover_smartscreen_and_smart_app_control() {
         assert!(t.contains(want), "INSTALL.md lacks {want:?}");
     }
     assert!(
-        t.to_lowercase().contains("unsigned"),
-        "says the build is unsigned"
+        t.contains("signed by Subspace Systems LLC"),
+        "names who signed the build"
     );
     assert!(
         t.to_lowercase().contains("upgrade") || t.to_lowercase().contains("older version"),

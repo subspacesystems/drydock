@@ -38,8 +38,8 @@ Get the latest version from the
 [releases page](https://github.com/subspacesystems/drydock/releases/latest):
 
 - **Windows:** `drydock-X.Y.Z-setup.exe`. The installed program keeps itself up to date.
-  [app/packaging/INSTALL.md](app/packaging/INSTALL.md) explains how to check the download and what
-  to expect from Windows SmartScreen while the installer is unsigned.
+  It's signed by Subspace Systems LLC. [app/packaging/INSTALL.md](app/packaging/INSTALL.md)
+  explains how to check the download and what to expect from Windows SmartScreen.
 - **Linux (x86-64):** `drydock-X.Y.Z-linux-x86_64.tar.gz`. Unpack it and run `./drydock`. Or build
   from source (below).
 

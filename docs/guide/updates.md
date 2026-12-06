@@ -24,4 +24,4 @@ Before anything is installed, Drydock checks that the update information is sign
 
 ## Windows warnings
 
-Until the installer is code-signed, Windows SmartScreen may warn about it when it runs. Choose More info and then Run anyway if you trust where the update came from. Builds made for development use a test key and a test address, so they never accept a real release.
+Restart and update asks Windows for permission to install, as any installer does. Drydock and its installer are signed by Subspace Systems LLC, so the Windows prompt shows it as the verified publisher. If you choose No, the update is cancelled and the version you have keeps working. Builds made for development use a test key and a test address, so they never accept a real release.

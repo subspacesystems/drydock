@@ -76,6 +76,10 @@ private key ends automatic updates for every copy that has it.
    - `SHA256SUMS`.
 
    It puts them on a **draft** release. Drafts are visible only to maintainers.
+
+   The Windows job waits for approval first, because it code-signs (see "Code signing" below).
+   GitHub emails the reviewers. Open the run and choose **Review deployments > Approve and
+   deploy**.
 4. Check the draft: write the release notes, and try the installer if the release warrants it.
 5. Where the private key is, sign and publish:
 
@@ -101,7 +105,36 @@ releases, because our Gitea requires sign-in to download.
 
 ## Code signing
 
-The installer isn't code-signed yet, so Windows SmartScreen warns about it
-([app/packaging/INSTALL.md](../app/packaging/INSTALL.md)). `release.sh` signs with
-`osslsigncode` when `DRYDOCK_SIGN_PFX` and `DRYDOCK_SIGN_PASS_FILE` are set. Once there's a
-certificate, signing goes in the same place as the update signing (step 5), not in CI.
+The Release workflow signs `drydock.exe`, the uninstaller and the installer with
+[Azure Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/). The
+certificate names Subspace Systems LLC. Signing is separate from the update key: Windows checks
+the code signature, and Drydock checks the update manifest's signature.
+
+- `release.sh` signs when `DRYDOCK_SIGN_COMMAND` names a program that signs, in place, each file
+  given to it. It signs `drydock.exe` before packing it. makensis runs the same command on the
+  uninstaller before packing that (`!uninstfinalize` in `drydock.nsi`), and `release.sh` then
+  signs the installer. Without the variable the build is unsigned and says "signing skipped".
+- `app/packaging/sign-azure.sh` is that program for releases. It runs
+  [jsign](https://ebourg.github.io/jsign/) with an access token from the Azure CLI. Every
+  signature is timestamped, because the certificates last three days.
+- The workflow's windows job runs in the GitHub environment **release**, which requires a
+  maintainer's approval. It signs in to Azure with OIDC through a federated credential that
+  trusts only that environment, so no Azure secret is stored on GitHub.
+
+The Azure side:
+- **Account:** `subspace-signing`, in West US 2 (`wus2.codesigning.azure.net`).
+- **Certificate profile:** `subspace-public` (Public Trust). It has its own resource group.
+- **App registration:** holds the federated credential.
+  - Issuer: GitHub.
+  - Subject: `repo:subspacesystems/drydock:environment:release`.
+- **Role:** the app has "Artifact Signing Certificate Profile Signer" on the account.
+
+The GitHub side is the **release** environment:
+- **Protection:** required reviewers, and deployments limited to tags `v*`.
+- **Variables:** `AZURE_CLIENT_ID` and `AZURE_TENANT_ID`.
+
+A new publisher has no SmartScreen reputation yet, so Windows may still warn for a while after
+the first signed releases.
+
+To check a signed file on Windows, open its Properties > Digital Signatures. The signer should be
+Subspace Systems LLC, with a timestamp.

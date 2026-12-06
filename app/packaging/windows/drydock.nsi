@@ -29,6 +29,13 @@ InstallDir "$PROGRAMFILES64\Subspace Drydock"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 
+; Code signing (docs/releasing.md): release.sh passes its signing command, and makensis runs it
+; on the uninstaller before packing it (NSIS 3.08 or later). release.sh signs the installer itself
+; afterwards.
+!ifdef SIGN_COMMAND
+  !uninstfinalize '"${SIGN_COMMAND}" "%1"' = 0
+!endif
+
 Page directory
 Page instfiles
 UninstPage uninstConfirm

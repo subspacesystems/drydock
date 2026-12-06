@@ -173,16 +173,18 @@ if [ -n "$guide" ] && [ ! -d "$guide" ]; then
     exit 1
 fi
 
-sign_pfx=${DRYDOCK_SIGN_PFX:-}
-sign_pass_file=${DRYDOCK_SIGN_PASS_FILE:-}
+# Code signing (docs/releasing.md): a program that signs, in place, each file named on its
+# command line, such as packaging/sign-azure.sh. Unset or empty means an unsigned build.
+sign_command=${DRYDOCK_SIGN_COMMAND:-}
 
-if [ -n "$sign_pfx" ] && [ ! -f "$sign_pfx" ]; then
-    echo "signing certificate not found: $sign_pfx" >&2
-    exit 1
-fi
-
-if [ -z "$sign_pfx" ]; then
-    echo "signing skipped: no DRYDOCK_SIGN_PFX configured"
+if [ -n "$sign_command" ]; then
+    if [ ! -f "$sign_command" ] || [ ! -x "$sign_command" ]; then
+        echo "signing command not found or not executable: $sign_command" >&2
+        exit 1
+    fi
+    sign_command=$(realpath "$sign_command")
+else
+    echo "signing skipped: no DRYDOCK_SIGN_COMMAND configured"
 fi
 
 if [ -z "$out" ]; then
@@ -198,7 +200,6 @@ fi
 
 cargo=${CARGO:-cargo}
 makensis=${MAKENSIS:-makensis}
-osslsigncode=${OSSLSIGNCODE:-osslsigncode}
 
 if [ -z "${CARGO_TARGET_DIR:-}" ]; then
     CARGO_TARGET_DIR=$app_dir/target
@@ -230,16 +231,19 @@ print_cmd() {
 }
 
 sign_file() {
-    local file=$1
     if [ "$dry_run" = 1 ]; then
-        print_cmd "$osslsigncode" sign -pkcs12 "$sign_pfx" -readpass "$sign_pass_file" \
-            -h sha256 -in "$file" -out "$file.signed"
+        print_cmd "$sign_command" "$1"
         return
     fi
-    "$osslsigncode" sign -pkcs12 "$sign_pfx" -readpass "$sign_pass_file" \
-        -h sha256 -in "$file" -out "$file.signed"
-    mv "$file.signed" "$file"
+    "$sign_command" "$1"
 }
+
+# makensis signs the uninstaller with the same command before packing it (drydock.nsi).
+nsis_args=("-DVERSION=$version" "-DSTAGE=$stage" "-DOUTFILE=$installer")
+if [ -n "$sign_command" ]; then
+    nsis_args+=("-DSIGN_COMMAND=$sign_command")
+fi
+nsis_args+=("$nsi")
 
 if [ "$dry_run" = 1 ]; then
     printf 'DRYDOCK_VERSION=%s\n' "$version"
@@ -251,11 +255,11 @@ if [ "$dry_run" = 1 ]; then
         docs_guide=$(realpath -m "$app_dir/../docs/guide")
         print_cmd "$cargo" run --release --locked -p drydock-guide -- "$docs_guide" "$stage/guide"
     fi
-    if [ -n "$sign_pfx" ]; then
+    if [ -n "$sign_command" ]; then
         sign_file "$stage/$exe_name"
     fi
-    print_cmd "$makensis" "-DVERSION=$version" "-DSTAGE=$stage" "-DOUTFILE=$installer" "$nsi"
-    if [ -n "$sign_pfx" ]; then
+    print_cmd "$makensis" "${nsis_args[@]}"
+    if [ -n "$sign_command" ]; then
         sign_file "$installer"
     fi
     if [ "$sign_key_env_set" = 1 ]; then
@@ -289,18 +293,18 @@ else
     )
 fi
 
-if [ -n "$sign_pfx" ]; then
+if [ -n "$sign_command" ]; then
     sign_file "$stage/$exe_name"
 fi
 
-"$makensis" "-DVERSION=$version" "-DSTAGE=$stage" "-DOUTFILE=$installer" "$nsi"
+"$makensis" "${nsis_args[@]}"
 
 if [ ! -f "$installer" ]; then
     echo "installer not found: $installer" >&2
     exit 1
 fi
 
-if [ -n "$sign_pfx" ]; then
+if [ -n "$sign_command" ]; then
     sign_file "$installer"
 fi
 

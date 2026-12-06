@@ -93,6 +93,14 @@ jobs:
           : > "$d/stage/drydock.exe"
           makensis -V2 -DVERSION=0.0.0 -DSTAGE="$d/stage" -DOUTFILE="$d/setup.exe" packaging/windows/drydock.nsi
           test -s "$d/setup.exe"
+          # With a signing command (release.sh passes one when signing): makensis runs it on the
+          # uninstaller. A stand-in that only records the call.
+          printf '#!/bin/sh\necho "$1" >> "%s/signed.txt"\n' "$d" > "$d/sign"
+          chmod +x "$d/sign"
+          makensis -V2 -DVERSION=0.0.0 -DSTAGE="$d/stage" -DOUTFILE="$d/setup-signed.exe" \
+            -DSIGN_COMMAND="$d/sign" packaging/windows/drydock.nsi
+          test -s "$d/setup-signed.exe"
+          test "$(wc -l < "$d/signed.txt")" -eq 1
       - name: deny
         run: cargo deny --offline --workspace --manifest-path Cargo.toml check licenses bans sources
 

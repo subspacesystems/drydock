@@ -236,7 +236,7 @@ impl Rig {
             .env("GIT_CEILING_DIRECTORIES", self.root.parent().unwrap())
             .env_remove("DRYDOCK_GIT_HASH")
             .env_remove("DRYDOCK_VERSION")
-            .env_remove("DRYDOCK_SIGN_PFX");
+            .env_remove("DRYDOCK_SIGN_COMMAND");
         for (k, v) in env {
             cmd.env(k, v);
         }

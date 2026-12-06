@@ -17,16 +17,17 @@ Get-FileHash .\drydock-<version>-setup.exe -Algorithm SHA256
 
 The hash must match the line for the installer in `SHA256SUMS`.
 
-## Unsigned build and SmartScreen
+## Signature and SmartScreen
 
-This build is unsigned for now. Windows SmartScreen may say "Windows protected your PC".
-Click More info, then Run anyway.
+The installer and the program are signed by Subspace Systems LLC. To check, open the installer's
+Properties > Digital Signatures. The publisher is new, so for a while Windows SmartScreen may
+still say "Windows protected your PC". Click More info, check that the publisher is Subspace
+Systems LLC, then click Run anyway.
 
 ## Smart App Control
 
-On Windows 11, Smart App Control blocks unsigned programs and offers no way to click through.
-To run this beta you must turn Smart App Control off in Windows Security. It cannot be turned
-back on without resetting Windows, so please weigh that before installing.
+Smart App Control on Windows 11 allows programs with a valid signature, so you can leave it on.
+It blocks the older unsigned releases (0.13.3 and earlier), with no way to click through.
 
 ## Updates
 

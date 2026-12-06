@@ -29,37 +29,37 @@ Usage: `release.sh [--version X.Y.Z] [--out DIR] [--guide DIR] [--dry-run]`
   fail before building.
 - `--dry-run`: print each step, run nothing, write nothing.
 
-Environment: `CARGO`, `MAKENSIS`, `OSSLSIGNCODE` name the programs (defaults `cargo`,
-`makensis`, `osslsigncode`). `CARGO_TARGET_DIR` (default `app/target`; export it so cargo sees
-it). `DRYDOCK_SIGN_PFX` (path to a PKCS#12 certificate) and `DRYDOCK_SIGN_PASS_FILE` (file
-holding its password); an unset or empty `DRYDOCK_SIGN_PFX` means "no certificate".
+Environment: `CARGO`, `MAKENSIS` name the programs (defaults `cargo`, `makensis`).
+`CARGO_TARGET_DIR` (default `app/target`; export it so cargo sees it). `DRYDOCK_SIGN_COMMAND`: a
+program that signs, in place, each file named on its command line (releases use
+`packaging/sign-azure.sh`, docs/releasing.md); unset or empty means "unsigned".
 
 ## Steps, in order
 
-1. Check arguments, the guide folder, and (when configured) that the certificate file exists:
-   message names the path, exit non-zero, nothing built yet. Without a certificate print
-   a line containing `signing skipped`.
+1. Check arguments, the guide folder, and (when configured) that the signing command is an
+   executable file: message names the path, exit non-zero, nothing built yet. Without a signing
+   command print a line containing `signing skipped`.
 2. From `app/`: `$CARGO build --release --locked --target x86_64-pc-windows-gnu -p drydock`.
 3. `drydock.exe` must be at `$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/drydock.exe`;
    if not, say so (naming `drydock.exe`) and exit non-zero. Make `<out>/stage` empty, copy the
    program in, and the guide folder to `<out>/stage/guide` when given.
 4. Sign `stage/drydock.exe` (see below).
 5. `$MAKENSIS -DVERSION=<v> -DSTAGE=<abs stage> -DOUTFILE=<abs out>/drydock-<v>-setup.exe
-   <abs path of packaging/windows/drydock.nsi>`; the `.nsi` path is the last argument. If it
-   fails, or the installer file is missing afterwards, exit non-zero.
+   [-DSIGN_COMMAND=<abs signing command>] <abs path of packaging/windows/drydock.nsi>`; the
+   `.nsi` path is the last argument. With `SIGN_COMMAND`, the `.nsi` signs the uninstaller with
+   it before packing it (`!uninstfinalize`). If makensis fails, or the installer file is missing
+   afterwards, exit non-zero.
 6. Sign the installer.
 7. Copy `INSTALL.md` to `<out>/INSTALL.txt`.
 8. From inside `<out>`: `sha256sum INSTALL.txt drydock-<v>-setup.exe > SHA256SUMS` (lowercase hex,
    two spaces, plain names), so `sha256sum -c SHA256SUMS` passes there and rerunning
    overwrites the file.
 
-Signing a file F (only when `DRYDOCK_SIGN_PFX` is set):
-`$OSSLSIGNCODE sign -pkcs12 $PFX -readpass $DRYDOCK_SIGN_PASS_FILE -h sha256 -in F -out F.signed`,
-then move `F.signed` over `F`. The password is read from the file and never appears on a
-command line. (A timestamp server option can come when a certificate exists.)
+Signing a file F (only when `DRYDOCK_SIGN_COMMAND` is set): `$DRYDOCK_SIGN_COMMAND F`, which
+signs F in place; if it fails, exit non-zero.
 
 Dry run prints every command it would run as a line starting `+ ` (the cargo, signing and
-makensis steps, signing ones only when a certificate is configured), in order. The checks in
+makensis steps, signing ones only when a signing command is configured), in order. The checks in
 step 1 still run.
 
 ## INSTALL.md
@@ -70,11 +70,11 @@ another product's name. It covers, each as its own short section or bullet:
 - How to install: run `drydock-<version>-setup.exe`; installing over an older version upgrades
   it in place; uninstall from Windows Settings > Apps.
 - Checking the download: `SHA256SUMS`, with the PowerShell line `Get-FileHash` to compare.
-- The build is **unsigned** for now. **SmartScreen** may say "Windows protected your PC":
-  click **More info**, then **Run anyway**.
-- **Smart App Control** (Windows 11) blocks unsigned programs with no way to click through:
-  say so, and that turning it off in Windows Security is the only way to run the beta (it
-  can't be turned back on without a reset, so testers should weigh that).
+- The build is **signed** by **Subspace Systems LLC** (check: Properties > Digital Signatures).
+  While the publisher is new, **SmartScreen** may still say "Windows protected your PC": click
+  **More info**, check the publisher, then **Run anyway**.
+- **Smart App Control** (Windows 11) allows signed programs, so it can stay on; it blocks the
+  older unsigned releases with no way to click through.
 - Where settings live (`%APPDATA%\Drydock`) and that uninstalling keeps models and settings.
 
 ## Where to look
