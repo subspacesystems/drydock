@@ -1,4 +1,4 @@
-# Native model file, version 8
+# Native model file, version 9
 
 The native file stores a whole `Model` (`drydock-kernel`, `src/model.rs`): materials,
 definitions, and for the root and every definition its geometry (vertices, edges, faces,
@@ -39,6 +39,7 @@ Then, one per line:
 |---|---|
 | `material <id> <r> <g> <b> <a> <name> <texture>` | sRGB color with straight alpha (alpha is opacity); `name` is a string; `texture` is a string (image path relative to the model file) or `-`; in version 3 a texture is followed by its width and height in meters |
 | `material <id> <r> <g> <b> <a> <name> <texture> <width> <height>` | (version 3) the material's texture and the size one copy of it covers, in meters; both finite and `> 0` |
+| `stock <material id> sheet <width> <height>` | (version 9) the material's stock is sheets of that size, in meters, both finite and `> 0`; the material must already exist; at most one per material; a material without one is stock `Board` |
 | `definition <id> <kind> <name>` | `kind` is `component` or `group`; the new definition's body is empty |
 | `body root` / `body <definition id>` | the following geometry, paint and instance records belong to this body; each body appears at most once |
 | `vertex <id> <x> <y> <z>` | a vertex |
@@ -64,8 +65,8 @@ vertices of an edge, the edges of a face, the face of a paint or texmap). Ids ke
 values. A `guide` record in a version 1 file is an unknown record; a `texmap` record in a
 version 1 or 2 file is too, a `geolocation` or `sun` record in a version 1 to 3 file, and a
 `units` record in a version 1 to 4 file, a `curve` record in a version 1 to 5 file, and a
-`tag` or `tagged` record in a version 1 to 6 file, and a `background` record in a version 1
-to 7 file.
+`tag` or `tagged` record in a version 1 to 6 file, a `background` record in a version 1 to 7
+file, and a `stock` record in a version 1 to 8 file.
 A `curve` record needs at least 17 tokens, finite numbers and `u64` ids; its vertices must
 exist in the current body (else it is rejected with the first missing one), and the curve
 must fit them (`curve::fits`: vertices on the circle in order from `start` to `end`, each
@@ -79,6 +80,11 @@ A second `geolocation`, `sun` or `units` record is a bad field; so is a `units` 
 the wrong token count, an unknown kind or unit, or a number that isn't an unsigned integer.
 A `background` record has exactly 12 tokens, its flags are `on` or `off` and its numbers
 finite reals, else it is a bad field; a second one is a bad field too.
+A `stock` record has exactly 5 tokens, a `u64` id, the bare word `sheet` and two finite
+reals, else it is a bad field; a second `stock` record for the same material is a bad field
+too. A material that doesn't exist yet is rejected (`MissingMaterial`), and a size the
+model refuses (non-finite, or not positive on both axes) is rejected (`BadStock`). Files of
+version 8 and older load every material as `Board`.
 Values the model refuses (out of range, an invalid date, 7 decimals, a 1/3 fraction, a
 color channel below 0 or above 1) are rejected with `BadSettings`.
 
@@ -89,8 +95,9 @@ model refuses (non-finite or not positive) is rejected.
 
 ## What writers produce
 Exactly this order, one space between tokens, every line ending in `\n`:
-1. the header, with the lowest version that holds the model: `8` when the background
-   settings differ from their defaults; else `7` when the model has a tag;
+1. the header, with the lowest version that holds the model: `9` when a material's stock
+   is a sheet; else `8` when the background settings differ from their defaults; else `7`
+   when the model has a tag;
    else `6` when a body has a curve;
    else `5` when the length format differs from its default (inches, 2 places); else `4` when the geolocation or
    the shadow settings differ from their defaults; else `3` when a material's texture
@@ -99,7 +106,8 @@ Exactly this order, one space between tokens, every line ending in `\n`:
 2. `geolocation`, then `sun`, then `units`, then `background`, each only when it differs
    from its default;
 3. `material` records, ascending id; in version 3 a texture also writes its width and
-   height;
+   height; a `stock` record follows its `material`, only for a material whose stock is a
+   sheet;
 4. `definition` records, ascending id;
 5. `tag` records, ascending id;
 6. `body root`, then `body <id>` for every definition in ascending id (written even when
@@ -127,5 +135,6 @@ the target. If anything fails, the temporary file is removed and the target is u
 - 6 (M7): adds `curve` records.
 - 7 (M10): adds `tag` and `tagged` records.
 - 8 (M10): adds the `background` record.
+- 9 (M14): adds the `stock` record.
 
 A later version may add records; a reader for version N reads every version up to N.
