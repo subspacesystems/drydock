@@ -22,6 +22,7 @@ Read the pages below in order when you are new. Each one is short and builds on 
 - [Moving, rotating and scaling](modify.md) changes the things you have selected.
 - [Measuring and units](measuring.md) covers distances and the model's units.
 - [Groups and components](groups.md) keeps pieces together and lets you reuse them.
+- [Cut List](cut-list.md) counts the parts and the materials to buy.
 - [Materials and painting](materials.md) adds color and texture.
 - [Files, import and export](files.md) saves your work and moves models in and out.
 - [3D printing](printing.md) checks a model and prepares it for a printer.

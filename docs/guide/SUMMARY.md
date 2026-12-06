@@ -9,6 +9,7 @@
 - [Moving, rotating and scaling](modify.md)
 - [Measuring and units](measuring.md)
 - [Groups and components](groups.md)
+- [Cut List](cut-list.md)
 - [Materials and painting](materials.md)
 - [Files, import and export](files.md)
 - [3D printing](printing.md)

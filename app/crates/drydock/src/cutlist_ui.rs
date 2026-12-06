@@ -4,10 +4,15 @@
 //! The Cut List window: the parts table and the materials list in the model's units, the
 //! "Selection only" box and "Save as CSV..." (`docs/specs/m14-cutlist-ui.md`).
 
-use drydock_kernel::cutlist::Scope;
-use drydock_kernel::model::Model;
-use drydock_kernel::units::LengthFormat;
+use drydock_kernel::cutlist::{MaterialLine, Scope, cut_list, materials_list};
+use drydock_kernel::model::{MaterialId, Model};
+use std::collections::HashMap;
+
+use drydock_kernel::units::{LengthFormat, format_with};
 use eframe::egui;
+
+use crate::dialog::{self, DialogWindow};
+use crate::units_ui::unit_abbrev;
 
 /// What the window keeps between frames.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -48,16 +53,196 @@ pub enum CutListEvent {
     SaveCsv,
 }
 
+/// Strip the unit suffix from a decimal length, leaving the number through its last digit.
+fn strip_unit(text: &str) -> &str {
+    match text.rfind(|c: char| c.is_ascii_digit()) {
+        Some(end) => &text[..=end],
+        None => text,
+    }
+}
+
+/// A size as a table cell: decimal text without its unit suffix, architectural text as is.
+fn size_cell(meters: f64, format: LengthFormat) -> String {
+    let text = format_with(meters, format);
+    match format {
+        LengthFormat::Decimal { .. } => strip_unit(&text).to_string(),
+        LengthFormat::Architectural { .. } => text,
+    }
+}
+
+/// The unit suffix the headers carry, empty for architectural lengths.
+fn header_suffix(format: LengthFormat) -> String {
+    match format {
+        LengthFormat::Decimal { unit, .. } => format!(" ({})", unit_abbrev(unit)),
+        LengthFormat::Architectural { .. } => String::new(),
+    }
+}
+
+fn material_name(model: &Model, id: Option<MaterialId>) -> Option<&str> {
+    id.and_then(|id| model.material(id))
+        .map(|material| material.name.as_str())
+}
+
 /// The two tables for `scope`, with lengths in `format` (see the spec for the layout).
 pub fn cut_list_table(model: &Model, scope: &Scope, format: LengthFormat) -> CutListTable {
-    let _ = (model, scope, format);
-    unimplemented!()
+    let rows = cut_list(model, scope);
+    let suffix = header_suffix(format);
+
+    let parts_header = vec![
+        "Qty".to_string(),
+        "Name".to_string(),
+        format!("Length{suffix}"),
+        format!("Width{suffix}"),
+        format!("Thickness{suffix}"),
+        "Material".to_string(),
+    ];
+    let parts = rows
+        .iter()
+        .map(|row| {
+            vec![
+                row.quantity.to_string(),
+                row.name.clone(),
+                size_cell(row.size.x, format),
+                size_cell(row.size.y, format),
+                size_cell(row.size.z, format),
+                material_name(model, row.material).unwrap_or("").to_string(),
+            ]
+        })
+        .collect();
+
+    let materials_header = vec![
+        "Material".to_string(),
+        format!("Thickness{suffix}"),
+        "Amount".to_string(),
+        "Unit".to_string(),
+    ];
+
+    let mut materials = Vec::new();
+    for line in materials_list(model, &rows) {
+        match line {
+            MaterialLine::Boards {
+                material,
+                board_feet,
+                ..
+            } => {
+                let name = material_name(model, material).unwrap_or("No material");
+                materials.push(MaterialsRow {
+                    cells: [
+                        name.to_string(),
+                        String::new(),
+                        format!("{board_feet:.2}"),
+                        "board feet".to_string(),
+                    ],
+                    warning: false,
+                });
+            }
+            MaterialLine::Sheets {
+                material,
+                thickness,
+                sheets,
+                oversize_parts,
+                ..
+            } => {
+                let name = material_name(model, Some(material))
+                    .unwrap_or("No material")
+                    .to_string();
+                let thickness = size_cell(thickness, format);
+                materials.push(MaterialsRow {
+                    cells: [
+                        name.clone(),
+                        thickness.clone(),
+                        sheets.to_string(),
+                        "sheets".to_string(),
+                    ],
+                    warning: false,
+                });
+                if !oversize_parts.is_empty() {
+                    materials.push(MaterialsRow {
+                        cells: [
+                            name,
+                            thickness,
+                            String::new(),
+                            format!("Too large for the sheet: {}", oversize_parts.join(", ")),
+                        ],
+                        warning: true,
+                    });
+                }
+            }
+        }
+    }
+
+    CutListTable {
+        parts_header,
+        parts,
+        materials_header,
+        materials,
+    }
+}
+
+/// A field quoted per RFC 4180 when it holds a comma, quote or line break.
+fn csv_field(field: &str) -> String {
+    if field.contains([',', '"', '\r', '\n']) {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
+    }
+}
+
+/// One record with its trailing `\r\n`.
+fn csv_record(fields: &[String]) -> String {
+    let mut record = fields
+        .iter()
+        .map(|field| csv_field(field))
+        .collect::<Vec<_>>()
+        .join(",");
+    record.push_str("\r\n");
+    record
 }
 
 /// The tables as CSV text (RFC 4180; see the spec).
 pub fn to_csv(table: &CutListTable) -> String {
-    let _ = table;
-    unimplemented!()
+    let mut out = String::new();
+    out.push_str(&csv_record(&table.parts_header));
+    for row in &table.parts {
+        out.push_str(&csv_record(row));
+    }
+    out.push_str("\r\n");
+    out.push_str(&csv_record(&table.materials_header));
+    for row in &table.materials {
+        out.push_str(&csv_record(&row.cells));
+    }
+    out
+}
+
+fn material_cell(
+    ui: &mut egui::Ui,
+    text: &str,
+    strong: bool,
+    warning: bool,
+    warning_color: egui::Color32,
+    used: &mut HashMap<String, usize>,
+) {
+    let count = used.entry(text.to_string()).or_insert(0);
+    let accessible = if *count == 0 {
+        text.to_string()
+    } else {
+        format!("{text}{}", "\u{200b}".repeat(*count))
+    };
+    *count += 1;
+
+    let rich = if strong {
+        egui::RichText::new(text).strong()
+    } else if warning {
+        egui::RichText::new(text).color(warning_color)
+    } else {
+        egui::RichText::new(text)
+    };
+    let response = ui.label(rich);
+    if accessible != text {
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, accessible.clone())
+        });
+    }
 }
 
 /// The window's contents: the "Selection only" box (disabled unless `can_select`), "Save as
@@ -68,8 +253,69 @@ pub fn cut_list_ui(
     can_select: bool,
     table: &CutListTable,
 ) -> CutListEvent {
-    let _ = (ui, selection_only, can_select, table);
-    unimplemented!()
+    let mut event = CutListEvent::None;
+
+    ui.horizontal(|ui| {
+        ui.add_enabled(
+            can_select,
+            egui::Checkbox::new(selection_only, "Selection only"),
+        );
+        if ui.button("Save as CSV...").clicked() {
+            event = CutListEvent::SaveCsv;
+        }
+    });
+
+    let mut used: HashMap<String, usize> = HashMap::new();
+    for cell in table
+        .parts_header
+        .iter()
+        .chain(table.parts.iter().flatten())
+    {
+        *used.entry(cell.clone()).or_insert(0) += 1;
+    }
+
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.heading("Parts");
+        if table.parts.is_empty() {
+            ui.label("No parts");
+        } else {
+            egui::Grid::new("cut_list_parts")
+                .striped(true)
+                .show(ui, |ui| {
+                    for cell in &table.parts_header {
+                        ui.label(egui::RichText::new(cell).strong());
+                    }
+                    ui.end_row();
+                    for row in &table.parts {
+                        for cell in row {
+                            ui.label(cell);
+                        }
+                        ui.end_row();
+                    }
+                });
+        }
+
+        if !table.materials.is_empty() {
+            ui.heading("Materials");
+            let warning_color = ui.visuals().warn_fg_color;
+            egui::Grid::new("cut_list_materials")
+                .striped(true)
+                .show(ui, |ui| {
+                    for cell in &table.materials_header {
+                        material_cell(ui, cell, true, false, warning_color, &mut used);
+                    }
+                    ui.end_row();
+                    for row in &table.materials {
+                        for cell in &row.cells {
+                            material_cell(ui, cell, false, row.warning, warning_color, &mut used);
+                        }
+                        ui.end_row();
+                    }
+                });
+        }
+    });
+
+    event
 }
 
 /// [`cut_list_ui`] in a dialog window titled "Cut List" while `dialog.open`.
@@ -79,6 +325,19 @@ pub fn cut_list_window(
     can_select: bool,
     table: &CutListTable,
 ) -> CutListEvent {
-    let _ = (ctx, dialog, can_select, table);
-    unimplemented!()
+    let mut event = CutListEvent::None;
+    let mut selection_only = dialog.selection_only;
+    dialog::dialog_window(
+        ctx,
+        &DialogWindow {
+            title: "Cut List",
+            size: egui::vec2(640.0, 480.0),
+        },
+        &mut dialog.open,
+        |ui| {
+            event = cut_list_ui(ui, &mut selection_only, can_select, table);
+        },
+    );
+    dialog.selection_only = selection_only;
+    event
 }
