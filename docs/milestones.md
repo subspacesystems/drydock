@@ -432,6 +432,26 @@ Tyrel picked Windows auto-update (2026-11-13); the requirements are. Windows onl
 
 Done when: tests cover manifest parsing, signature and hash checks (good, bad and missing signatures), offline behavior and the unsaved-changes guard; and on Tyrel's Windows desktop, version N finds N+1 published on GitHub Releases, verifies it, updates and restarts into N+1 with his settings intact.
 
+## M14: Cut lists and materials lists
+
+Tyrel picked cut lists and materials lists for woodworking (2026-12-06), alongside two further items still to be scoped.
+
+- **Parts:** every component or group instance whose definition has faces of its own, nested ones included; a definition that only holds other instances is an assembly, not a part.
+- **Sizes:** the bounding box of the part's own faces in the definition's axes, scaled by the instance's (accumulated) transform, reported as length ≥ width ≥ thickness.
+- **Grouping:** parts with the same name, material and size (within the model's tolerance) share one row with a quantity.
+- **Stock type per material:** board (the default) or sheet with a sheet size (default 4 × 8 ft); saved in the native file.
+- **Materials list:** boards in board feet of the modeled (actual) sizes; sheet goods grouped by material and thickness, counted as total part area over sheet area, rounded up (a minimum: laying parts out on sheets is a later optimizer).
+- **Out of scope:** the cut-list optimizer, lumber and hardware libraries, pricing.
+
+| Task | What | Needs |
+| --- | --- | --- |
+| `m14-cutlist` | Kernel: collect parts from the model (or a selection), their sizes, names and materials, grouped into rows with quantities | |
+| `m14-material-stock` | Kernel and native format: a material's stock type (board, or sheet with its size), read and written; older files load as boards | |
+| `m14-materials-list` | Kernel: board feet per material and sheet counts per material and thickness, from the cut list rows and the materials' stock types | `m14-cutlist`, `m14-material-stock` |
+| `m14-cutlist-ui` | Window > Cut List: the parts table and the materials list in model units, whole model or selection only, Save as CSV; the stock field in the material editor; guide page | `m14-materials-list` |
+
+Done when: tests cover nested and scaled instances, assemblies, grouping, board feet and sheet counts; and in the real window a small cabinet of boards and plywood panels shows the right parts, quantities, board feet and sheet count, and saves a CSV that opens in a spreadsheet.
+
 ## Future (unscheduled)
 
 Ideas parked (woodworking, drawings, CNC export, plugin API, design library and more). Nothing there is planned until Tyrel opens its own issue or asks for it to be scheduled.
