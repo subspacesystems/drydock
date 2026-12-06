@@ -126,7 +126,10 @@ The Azure side:
 - **Certificate profile:** `subspace-public` (Public Trust). It has its own resource group.
 - **App registration:** holds the federated credential.
   - Issuer: GitHub.
-  - Subject: `repo:subspacesystems/drydock:environment:release`.
+  - Subject: `repo:subspacesystems@215106533/drydock@1464992125:environment:release`. The repository
+    was created after GitHub switched new repositories to subjects with the immutable owner and
+    repository IDs (July 2026), so the IDs are part of it. They don't change if the repository is
+    renamed or moved.
 - **Role:** the app has "Artifact Signing Certificate Profile Signer" on the account.
 
 The GitHub side is the **release** environment:
