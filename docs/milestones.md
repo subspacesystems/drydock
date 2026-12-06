@@ -448,7 +448,8 @@ Tyrel picked cut lists and materials lists for woodworking (2026-12-06), alongsi
 | `m14-cutlist` | Kernel: collect parts from the model (or a selection), their sizes, names and materials, grouped into rows with quantities | |
 | `m14-material-stock` | Kernel and native format: a material's stock type (board, or sheet with its size), read and written; older files load as boards | |
 | `m14-materials-list` | Kernel: board feet per material and sheet counts per material and thickness, from the cut list rows and the materials' stock types | `m14-cutlist`, `m14-material-stock` |
-| `m14-cutlist-ui` | Window > Cut List: the parts table and the materials list in model units, whole model or selection only, Save as CSV; the stock field in the material editor; guide page | `m14-materials-list` |
+| `m14-cutlist-ui` | Tools > Cut List: the parts table and the materials list in model units, whole model or selection only, Save as CSV; guide page | `m14-materials-list` |
+| `m14-stock-field-ui` | The Stock field (board or sheet and its size) in the material editor | `m14-material-stock` |
 
 Done when: tests cover nested and scaled instances, assemblies, grouping, board feet and sheet counts; and in the real window a small cabinet of boards and plywood panels shows the right parts, quantities, board feet and sheet count, and saves a CSV that opens in a spreadsheet.
 

@@ -1968,6 +1968,10 @@ fn menu_bar_inner(
                 chosen = Some(Action::PrintSetup);
                 ui.close();
             }
+            if menu_item(ui, None, "Cut List...", "", false).clicked() {
+                chosen = Some(Action::CutList);
+                ui.close();
+            }
         });
         top_menu(ui, "Help", |ui| {
             if menu_item(ui, None, "User Guide", "F1", false).clicked() {
