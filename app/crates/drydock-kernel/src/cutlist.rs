@@ -8,10 +8,10 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-use glam::{DMat4, DVec3};
+use glam::{DMat4, DVec2, DVec3};
 
 use crate::geom;
-use crate::model::{Body, DefinitionId, Instance, InstanceId, MaterialId, Model};
+use crate::model::{Body, DefinitionId, Instance, InstanceId, MaterialId, Model, Stock};
 use crate::topology::{Face, Loop};
 
 /// What a cut list covers.
@@ -304,6 +304,119 @@ pub enum MaterialLine {
 
 /// The materials list for cut list `rows` (see `docs/specs/m14-materials-list.md`).
 pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
-    let _ = (model, rows);
-    unimplemented!()
+    if rows.is_empty() {
+        return Vec::new();
+    }
+
+    let mut board_rows: BTreeMap<Option<MaterialId>, Vec<&CutRow>> = BTreeMap::new();
+    let mut sheet_rows: BTreeMap<MaterialId, Vec<&CutRow>> = BTreeMap::new();
+    let mut sheet_sizes: BTreeMap<MaterialId, DVec2> = BTreeMap::new();
+
+    for row in rows {
+        let is_sheet = match row.material {
+            Some(id) => matches!(
+                model.material(id).map(|m| m.stock),
+                Some(Stock::Sheet { .. })
+            ),
+            None => false,
+        };
+        if is_sheet {
+            let id = row.material.unwrap();
+            let size = match model.material(id).unwrap().stock {
+                Stock::Sheet { size } => size,
+                _ => unreachable!(),
+            };
+            sheet_rows.entry(id).or_default().push(row);
+            sheet_sizes.insert(id, size);
+        } else {
+            board_rows.entry(row.material).or_default().push(row);
+        }
+    }
+
+    let mut out = Vec::new();
+
+    for (material, group) in &board_rows {
+        let board_feet: f64 = group
+            .iter()
+            .map(|r| {
+                let l = r.size.x / 0.0254;
+                let w = r.size.y / 0.0254;
+                let t = r.size.z / 0.0254;
+                r.quantity as f64 * l * w * t
+            })
+            .sum::<f64>()
+            / 144.0;
+
+        out.push(MaterialLine::Boards {
+            material: *material,
+            board_feet,
+            length_by_thickness: length_by_thickness(group),
+        });
+    }
+
+    for (material, group) in &sheet_rows {
+        let size = sheet_sizes[material];
+        let long = size.x.max(size.y);
+        let short = size.x.min(size.y);
+        let sheet_area = size.x * size.y;
+
+        let mut sorted: Vec<&CutRow> = group.to_vec();
+        sorted.sort_by(|a, b| a.size.z.total_cmp(&b.size.z));
+
+        let mut i = 0;
+        while i < sorted.len() {
+            let first_t = sorted[i].size.z;
+            let mut j = i;
+            while j + 1 < sorted.len() && (sorted[j + 1].size.z - first_t) <= geom::LINEAR_TOL {
+                j += 1;
+            }
+
+            let mut area = 0.0;
+            let mut oversize: BTreeSet<String> = BTreeSet::new();
+
+            for k in i..=j {
+                let r = sorted[k];
+                if r.size.x <= long + geom::LINEAR_TOL && r.size.y <= short + geom::LINEAR_TOL {
+                    area += r.size.x * r.size.y * r.quantity as f64;
+                } else {
+                    oversize.insert(r.name.clone());
+                }
+            }
+
+            let ratio = area / sheet_area - 1e-9;
+            let sheets = if ratio <= 0.0 { 0 } else { ratio.ceil() as usize };
+
+            out.push(MaterialLine::Sheets {
+                material: *material,
+                thickness: first_t,
+                sheets,
+                area,
+                oversize_parts: oversize.into_iter().collect(),
+            });
+
+            i = j + 1;
+        }
+    }
+
+    out
+}
+
+fn length_by_thickness(rows: &[&CutRow]) -> Vec<(f64, f64)> {
+    let mut sorted: Vec<&CutRow> = rows.to_vec();
+    sorted.sort_by(|a, b| a.size.z.total_cmp(&b.size.z));
+
+    let mut result = Vec::new();
+    let mut i = 0;
+    while i < sorted.len() {
+        let first_t = sorted[i].size.z;
+        let mut total_length = 0.0;
+        let mut j = i;
+        while j < sorted.len() && (sorted[j].size.z - first_t) <= geom::LINEAR_TOL {
+            total_length += sorted[j].size.x * sorted[j].quantity as f64;
+            j += 1;
+        }
+        result.push((first_t, total_length));
+        i = j;
+    }
+    result
 }
