@@ -10,6 +10,7 @@
 
 use drydock_kernel::model::{DEFAULT_SHEET_SIZE, Material, MaterialId, Model, Stock, Texture};
 use drydock_kernel::paint;
+use drydock_kernel::units::meters_per;
 use eframe::egui::{self, Color32};
 use glam::DVec2;
 
@@ -326,6 +327,36 @@ pub fn materials_panel(
                     ui.add(length_drag(&mut form.size[1], unit))
                         .labelled_by(label.id);
                 });
+
+                ui.horizontal(|ui| {
+                    ui.label(field_label("Stock"));
+                    ui.radio_value(&mut form.sheet, false, "Board");
+                    ui.radio_value(&mut form.sheet, true, "Sheet");
+                });
+                if form.sheet {
+                    ui.horizontal(|ui| {
+                        let text = field_label(&format!("Sheet width ({unit_name})"));
+                        let label = ui.label(&text);
+                        let response = ui
+                            .add(length_drag(&mut form.sheet_size[0], unit))
+                            .labelled_by(label.id);
+                        let shown = form.sheet_size[0] / meters_per(unit);
+                        ui.ctx().accesskit_node_builder(response.id, |builder| {
+                            builder.set_label(format!("{text} {shown}"));
+                        });
+                    });
+                    ui.horizontal(|ui| {
+                        let text = field_label(&format!("Sheet length ({unit_name})"));
+                        let label = ui.label(&text);
+                        let response = ui
+                            .add(length_drag(&mut form.sheet_size[1], unit))
+                            .labelled_by(label.id);
+                        let shown = form.sheet_size[1] / meters_per(unit);
+                        ui.ctx().accesskit_node_builder(response.id, |builder| {
+                            builder.set_label(format!("{text} {shown}"));
+                        });
+                    });
+                }
 
                 let material = form.material();
                 let editing = form.editing;
