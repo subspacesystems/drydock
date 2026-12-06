@@ -356,9 +356,9 @@ fn versions_one_to_seven_have_no_background_record() {
         );
     }
     err_at(
-        "drydock-model 9\nbody root\nend\n",
+        "drydock-model 10\nbody root\nend\n",
         1,
-        ReadErrorKind::UnsupportedVersion(9),
+        ReadErrorKind::UnsupportedVersion(10),
     );
 }
 
