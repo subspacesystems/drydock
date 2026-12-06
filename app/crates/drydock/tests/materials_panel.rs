@@ -6,7 +6,7 @@
 //! docs/specs/m4-purge-confirm.md).
 
 use drydock::materials_panel::{MaterialAction, MaterialForm, MaterialsPanel, materials_panel};
-use drydock_kernel::model::{Material, MaterialId, Model, ModelEdit, Texture};
+use drydock_kernel::model::{DEFAULT_SHEET_SIZE, Material, MaterialId, Model, ModelEdit, Texture};
 use eframe::egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -54,6 +54,8 @@ fn new_form_defaults() {
             opacity: 1.0,
             texture: String::new(),
             size: [1.0, 1.0],
+            sheet: false,
+            sheet_size: [DEFAULT_SHEET_SIZE.x, DEFAULT_SHEET_SIZE.y],
         }
     );
 }
@@ -71,6 +73,8 @@ fn edit_form_is_filled_from_the_material() {
             opacity: 1.0,
             texture: "/tex/oak.png".to_string(),
             size: [0.5, 2.0],
+            sheet: false,
+            sheet_size: [DEFAULT_SHEET_SIZE.x, DEFAULT_SHEET_SIZE.y],
         }
     );
     let glass = Material::new("Glass", [0.2, 0.4, 0.6, 0.25]);

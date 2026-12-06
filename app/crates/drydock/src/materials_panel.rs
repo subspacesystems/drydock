@@ -8,7 +8,7 @@
 //!
 //! Behaviour: `docs/specs/m4-app-materials-ui.md`.
 
-use drydock_kernel::model::{Material, MaterialId, Model, Texture};
+use drydock_kernel::model::{DEFAULT_SHEET_SIZE, Material, MaterialId, Model, Stock, Texture};
 use drydock_kernel::paint;
 use eframe::egui::{self, Color32};
 use glam::DVec2;
@@ -50,6 +50,10 @@ pub struct MaterialForm {
     pub texture: String,
     /// Width and height in meters that one copy of the image covers.
     pub size: [f64; 2],
+    /// The material is sheet stock (else boards): the Stock field's "Sheet" choice.
+    pub sheet: bool,
+    /// Width and length in meters of one sheet; used when `sheet`.
+    pub sheet_size: [f64; 2],
 }
 
 impl MaterialForm {
@@ -62,6 +66,8 @@ impl MaterialForm {
             opacity: 1.0,
             texture: String::new(),
             size: [1.0, 1.0],
+            sheet: false,
+            sheet_size: [DEFAULT_SHEET_SIZE.x, DEFAULT_SHEET_SIZE.y],
         }
     }
 
@@ -80,6 +86,11 @@ impl MaterialForm {
                 .texture
                 .as_ref()
                 .map_or([1.0, 1.0], |texture| [texture.size.x, texture.size.y]),
+            sheet: matches!(material.stock, Stock::Sheet { .. }),
+            sheet_size: match material.stock {
+                Stock::Sheet { size } => [size.x, size.y],
+                Stock::Board => [DEFAULT_SHEET_SIZE.x, DEFAULT_SHEET_SIZE.y],
+            },
         }
     }
 
@@ -102,8 +113,17 @@ impl MaterialForm {
             }
             Some(Texture::new(path, size))
         };
+        let stock = if self.sheet {
+            let size = DVec2::new(self.sheet_size[0], self.sheet_size[1]);
+            if !size.x.is_finite() || size.x <= 0.0 || !size.y.is_finite() || size.y <= 0.0 {
+                return None;
+            }
+            Stock::Sheet { size }
+        } else {
+            Stock::Board
+        };
         Some(Material {
-            stock: Default::default(),
+            stock,
             name: self.name.trim().to_string(),
             color,
             texture,
