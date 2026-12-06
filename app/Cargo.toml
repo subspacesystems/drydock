@@ -47,7 +47,7 @@ winresource = "0.1"
 bytemuck = { version = "1", features = ["derive"] }
 proptest = "1"
 # Update manifest signatures: verify only (BSD-3-Clause); tests also sign with a throwaway key.
-ed25519-dalek = { version = "2", default-features = false }
+ed25519-dalek = { version = "3", default-features = false }
 # Update installer hashing (MIT OR Apache-2.0).
 sha2 = { version = "0.10", default-features = false }
 egui_kittest = "0.36"

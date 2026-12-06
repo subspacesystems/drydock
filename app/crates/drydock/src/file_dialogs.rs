@@ -171,6 +171,15 @@ impl OpenDialog {
     }
 }
 
+/// `path`, with `.csv` added when it has no extension.
+pub fn csv_path(path: &Path) -> PathBuf {
+    if path.extension().is_some() {
+        path.to_path_buf()
+    } else {
+        path.with_extension("csv")
+    }
+}
+
 pub enum SaveOutcome {
     Pending,
     Save(PathBuf),
@@ -186,6 +195,8 @@ pub enum SaveMode {
     Export(ExportOptions),
     /// An export to a folder, one file per object.
     ExportFolder(ExportOptions),
+    /// The cut list as a `.csv` file (`docs/specs/m14-cutlist-ui.md`).
+    Csv,
 }
 
 /// A minimal save-file dialog in plain egui: browse folders, list matching files,
@@ -234,6 +245,7 @@ impl SaveDialog {
                         SaveMode::Model => Some(NATIVE_EXTENSION),
                         SaveMode::Export(options) => Some(options.format.extension()),
                         SaveMode::ExportFolder(_) => None,
+                        SaveMode::Csv => Some("csv"),
                     };
                     let is_model = extension.is_some_and(|extension| {
                         path.extension()
@@ -262,6 +274,7 @@ impl SaveDialog {
         Some(match self.mode {
             SaveMode::Model => native_path(&path),
             SaveMode::Export(_) => path,
+            SaveMode::Csv => csv_path(&path),
             SaveMode::ExportFolder(_) => path.with_extension(""),
         })
     }
@@ -274,6 +287,7 @@ impl SaveDialog {
         let mut open = true;
         let title = match self.mode {
             SaveMode::Model => "Save model".to_string(),
+            SaveMode::Csv => "Save cut list".to_string(),
             SaveMode::Export(options) => format!("Export {}", options.format.label()),
             SaveMode::ExportFolder(options) => {
                 format!("Export {} to folder", options.format.label())
@@ -330,7 +344,7 @@ impl SaveDialog {
                 } else {
                     let hint = match self.mode {
                         SaveMode::ExportFolder(_) => "Folder name",
-                        SaveMode::Model | SaveMode::Export(_) => "File name",
+                        SaveMode::Model | SaveMode::Export(_) | SaveMode::Csv => "File name",
                     };
                     let name = ui.add(
                         egui::TextEdit::singleline(&mut self.name_text)
@@ -343,7 +357,7 @@ impl SaveDialog {
                         ui.colored_label(ERROR_COLOR, error);
                     }
                     let choose = match self.mode {
-                        SaveMode::Model => "Save",
+                        SaveMode::Model | SaveMode::Csv => "Save",
                         SaveMode::Export(_) | SaveMode::ExportFolder(_) => "Export",
                     };
                     ui.horizontal(|ui| {
