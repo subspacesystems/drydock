@@ -21,13 +21,15 @@
 //! (arcs and circles kept as curves), `docs/specs/m7-clearance-offset.md` (grow and shrink
 //! by a clearance), `docs/specs/m9-sweep-path.md` (sweep paths for Follow Me),
 //! `docs/specs/m10-tags-kernel.md` (tags on groups and components),
-//! `docs/specs/m10-background-kernel.md` (background, sky and ground settings).
+//! `docs/specs/m10-background-kernel.md` (background, sky and ground settings),
+//! `docs/specs/m14-cutlist.md` (cut list parts and rows).
 
 pub mod background;
 pub mod click;
 pub mod component;
 pub mod copy;
 pub mod curve;
+pub mod cutlist;
 pub mod editpath;
 pub mod erase;
 pub mod explode;
