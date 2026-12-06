@@ -155,6 +155,8 @@ pub enum Action {
     Text3d,
     /// Show the Print Setup window (Tools menu; `docs/specs/m7-print-setup.md`).
     PrintSetup,
+    /// Show the Cut List window (Tools menu; `docs/specs/m14-cutlist-ui.md`).
+    CutList,
     /// Show or hide the Shadows window (View menu; `docs/specs/m5-app-shadows-ui.md`).
     ToggleShadows,
     /// Show or hide one of the docking panels (View menu; `docs/specs/m6-dock-ui.md`).

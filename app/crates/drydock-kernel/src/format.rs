@@ -695,6 +695,7 @@ fn apply_line(
                 name,
                 color,
                 texture,
+                stock: crate::model::Stock::Board,
             };
             model
                 .apply(&ModelRecord::AddMaterial(id, material))

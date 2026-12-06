@@ -13,6 +13,7 @@ use drydock::chrome::{self, MenuState};
 use drydock::clearance_offset::selected_instances;
 use drydock::components_panel::{ComponentAction, ComponentsPanel, components_panel};
 use drydock::cursor_set;
+use drydock::cutlist_ui::{self, CutListDialog, CutListEvent, CutListTable};
 use drydock::dialog;
 use drydock::dock::{
     self, DockLayout, PanelEvent, PanelId, Side as DockSide, StackRow, apply_drop,
@@ -65,6 +66,7 @@ use drydock::update_ui::{
 };
 use drydock::viewstate::{Effect, ViewState, scene_bounds, zoom_pivot_at};
 use drydock_dae::{FlatScene, RestView};
+use drydock_kernel::cutlist::Scope;
 use drydock_kernel::editpath::EditPath;
 use drydock_kernel::model::{BodyId, Material, Model};
 use drydock_kernel::paint::Side;
@@ -131,6 +133,8 @@ pub struct App {
     about_open: bool,
     /// The View > Model Info window is showing.
     model_info_open: bool,
+    /// The Tools > Cut List window.
+    cut_list: CutListDialog,
     /// The Tools > Print Setup window is showing.
     print_setup_open: bool,
     /// The print bed, outline and overhang angle kept between runs.
@@ -288,6 +292,7 @@ impl App {
             view: ViewState::new(),
             about_open,
             model_info_open: false,
+            cut_list: CutListDialog::default(),
             print_setup_open: false,
             print_settings,
             print_setup_file,
@@ -855,6 +860,7 @@ impl App {
             SaveMode::Export(options) | SaveMode::ExportFolder(options) => {
                 self.export_to(&path, options);
             }
+            SaveMode::Csv => self.write_cut_list_csv(&path),
         }
     }
 
@@ -1220,6 +1226,93 @@ impl App {
         ))
     }
 
+    /// The scope the Cut List window covers now: the selected root-level instances when
+    /// "Selection only" is ticked and there are some, else the whole model.
+    fn cut_list_scope(&self) -> (Scope, bool) {
+        let selected = self
+            .editor
+            .as_ref()
+            .map(|editor| selected_instances(editor.selection()))
+            .unwrap_or_default();
+        let can_select = !selected.is_empty();
+        if can_select && self.cut_list.selection_only {
+            (Scope::Instances(selected), can_select)
+        } else {
+            (Scope::Model, can_select)
+        }
+    }
+
+    /// The text of the cut list tables for the open model, as the window shows them.
+    fn cut_list_table(&self) -> Option<CutListTable> {
+        let kernel = self.model.as_ref()?.kernel.as_ref()?;
+        let (scope, _) = self.cut_list_scope();
+        Some(cutlist_ui::cut_list_table(
+            kernel,
+            &scope,
+            Model::length_format(kernel),
+        ))
+    }
+
+    /// The Cut List window; the tables are made again every frame it shows, so it follows
+    /// edits and the selection.
+    fn cut_list_window(&mut self, ctx: &egui::Context) {
+        if !self.cut_list.open {
+            return;
+        }
+        let Some(table) = self.cut_list_table() else {
+            self.cut_list.open = false;
+            return;
+        };
+        let (_, can_select) = self.cut_list_scope();
+        let mut dialog = std::mem::take(&mut self.cut_list);
+        let event = cutlist_ui::cut_list_window(ctx, &mut dialog, can_select, &table);
+        self.cut_list = dialog;
+        if event == CutListEvent::SaveCsv {
+            self.open_csv_save_dialog();
+        }
+    }
+
+    /// Ask for a file name for the cut list's CSV, in the model's folder.
+    fn open_csv_save_dialog(&mut self) {
+        let Some(document) = &self.model else {
+            return;
+        };
+        let dir = document
+            .path
+            .parent()
+            .map(Path::to_path_buf)
+            .filter(|dir| dir.is_dir())
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from("."));
+        let stem = document
+            .path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "model".to_owned());
+        self.picker.queue(PickRequest::save(
+            SaveMode::Csv,
+            dir,
+            format!("{stem}-cut-list.csv"),
+        ));
+    }
+
+    /// Write the cut list as the window shows it (the same scope) to `path`.
+    fn write_cut_list_csv(&mut self, path: &Path) {
+        let Some(table) = self.cut_list_table() else {
+            return;
+        };
+        match std::fs::write(path, cutlist_ui::to_csv(&table)) {
+            Ok(()) => {
+                self.error = None;
+                self.export_note = Some(format!("Saved {}", file_name(path)));
+            }
+            Err(err) => {
+                self.export_note = None;
+                self.error = Some(format!("{}: {err}", path.display()));
+            }
+        }
+    }
+
     fn print_setup_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         if !self.print_setup_open {
             return;
@@ -1375,6 +1468,7 @@ impl App {
             }
             Effect::FitCheck | Effect::RecomputeFit => self.fit_effect(effect, frame),
             Effect::PrintSetup => self.print_setup_open = true,
+            Effect::CutList => self.cut_list.open = self.model.is_some(),
             Effect::Text3dDialog => {
                 if self.model.is_some() {
                     let dialog = self
@@ -3256,6 +3350,7 @@ impl eframe::App for App {
             self.paint_overlays(ui, rect);
         });
         self.print_setup_window(&ctx, frame);
+        self.cut_list_window(&ctx);
         chrome::about_window(&ctx, &mut self.about_open);
         if self.customize_open {
             let mut open = true;

@@ -90,6 +90,7 @@ impl PickRequest {
     ///   `["drydock"]`.
     /// - `Export(options)`: title `"Export {format label}"`, kind `SaveFile`, one filter
     ///   labeled with the format label (`"STL"`, `"3MF"`) with its extension.
+    /// - `Csv`: title "Save cut list", kind `SaveFile`, one filter labeled "CSV" with `["csv"]`.
     /// - `ExportFolder(options)`: title `"Export {format label} to folder"`, kind `Folder`, no
     ///   filters, empty name (a folder picker has no name box).
     pub fn save(mode: SaveMode, dir: PathBuf, name: String) -> PickRequest {
@@ -116,6 +117,17 @@ impl PickRequest {
                 dir,
                 name,
             },
+            SaveMode::Csv => PickRequest {
+                purpose: PickPurpose::Save(mode),
+                kind: PickKind::SaveFile,
+                title: "Save cut list".to_owned(),
+                filters: vec![PickFilter {
+                    label: "CSV".to_owned(),
+                    extensions: vec!["csv".to_owned()],
+                }],
+                dir,
+                name,
+            },
             SaveMode::ExportFolder(options) => PickRequest {
                 purpose: PickPurpose::Save(mode),
                 kind: PickKind::Folder,
@@ -132,12 +144,14 @@ impl PickRequest {
 /// - Open and folder: unchanged.
 /// - `Save(Model)`: `document::native_path` (adds `.drydock` unless it already has a native
 ///   extension).
+/// - `Save(Csv)`: `file_dialogs::csv_path` (adds `.csv` when there is no extension).
 /// - `Save(Export(options))`: unchanged when it has an extension, else the format's extension
 ///   added.
 pub fn finish_path(purpose: PickPurpose, path: PathBuf) -> PathBuf {
     match purpose {
         PickPurpose::Open(_) | PickPurpose::Save(SaveMode::ExportFolder(_)) => path,
         PickPurpose::Save(SaveMode::Model) => native_path(&path),
+        PickPurpose::Save(SaveMode::Csv) => crate::file_dialogs::csv_path(&path),
         PickPurpose::Save(SaveMode::Export(options)) => {
             if path.extension().is_some() {
                 path

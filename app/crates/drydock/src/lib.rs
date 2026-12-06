@@ -15,6 +15,7 @@ pub mod components_panel;
 pub mod context_menu;
 pub mod cursor_set;
 pub mod cursors;
+pub mod cutlist_ui;
 pub mod desktop_entry;
 pub mod dialog;
 pub mod dock;

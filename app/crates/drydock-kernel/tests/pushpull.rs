@@ -44,6 +44,7 @@ fn mats(front: u64, back: u64) -> FaceMaterials {
 fn paint(model: &mut Model, f: FaceId, m: FaceMaterials) {
     let mut edit = ModelEdit::new();
     let material = |name: &str| Material {
+        stock: Default::default(),
         name: name.into(),
         color: [1.0; 4],
         texture: None,

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use crate::model::{
     BodyId, FaceMaterials, Material, MaterialId, Model, ModelEdit, ModelError, UndoStack,
-    texture_size_is_good,
+    stock_is_good, texture_size_is_good,
 };
 use crate::select::Entity;
 use crate::topology::FaceId;
@@ -207,6 +207,9 @@ pub fn create_material(
     if !texture_size_is_good(&material) {
         return Err(PaintError::Model(ModelError::BadTexture));
     }
+    if !stock_is_good(&material) {
+        return Err(PaintError::Model(ModelError::BadStock));
+    }
     let mut material = material;
     material.name = unique_material_name(model, &material.name);
     let mut log = ModelEdit::new();
@@ -233,6 +236,9 @@ pub fn edit_material(
     }
     if !texture_size_is_good(&material) {
         return Err(PaintError::Model(ModelError::BadTexture));
+    }
+    if !stock_is_good(&material) {
+        return Err(PaintError::Model(ModelError::BadStock));
     }
     let mut material = material;
     material.name = name_with_base(&material.name, |name| {

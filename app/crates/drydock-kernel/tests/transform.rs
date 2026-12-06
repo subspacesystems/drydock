@@ -269,6 +269,7 @@ fn flip_keeps_each_faces_materials() {
     let mut edit = ModelEdit::new();
     let red = model.add_material(
         Material {
+            stock: Default::default(),
             name: "red".into(),
             color: [1.0, 0.0, 0.0, 1.0],
             texture: None,
