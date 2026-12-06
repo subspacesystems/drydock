@@ -54,3 +54,38 @@ pub fn cut_list(model: &Model, scope: &Scope) -> Vec<CutRow> {
     let _ = (model, scope);
     unimplemented!()
 }
+
+/// One line of the materials list. Every number is raw, in meters, square meters or board feet;
+/// unit formatting belongs to the UI.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MaterialLine {
+    /// Board stock (also rows with no material, as `material: None`).
+    Boards {
+        material: Option<MaterialId>,
+        /// Sum of quantity x length x width x thickness in inches / 144.
+        board_feet: f64,
+        /// `(thickness, total length)` in meters: the sum of quantity x length of the rows of
+        /// that thickness, thicknesses within `LINEAR_TOL` merged (listed as the smallest of
+        /// the group), ascending.
+        length_by_thickness: Vec<(f64, f64)>,
+    },
+    /// Sheet stock of one thickness.
+    Sheets {
+        material: MaterialId,
+        /// The group's thickness in meters (the smallest of the group).
+        thickness: f64,
+        /// `ceil(area / sheet area)`; 0 when no part fits.
+        sheets: usize,
+        /// Total face area (length x width x quantity) in square meters of the parts that fit.
+        area: f64,
+        /// Names of rows whose part is larger than the sheet in both orientations; they are
+        /// left out of `area` and `sheets`. Ascending, no repeats.
+        oversize_parts: Vec<String>,
+    },
+}
+
+/// The materials list for cut list `rows` (see `docs/specs/m14-materials-list.md`).
+pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
+    let _ = (model, rows);
+    unimplemented!()
+}
