@@ -5,9 +5,14 @@
 //! their sizes, names and materials, grouped into rows with quantities
 //! (`docs/specs/m14-cutlist.md`).
 
-use glam::DVec3;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::model::{DefinitionId, InstanceId, MaterialId, Model};
+use glam::{DMat4, DVec3};
+
+use crate::geom;
+use crate::model::{Body, DefinitionId, Instance, InstanceId, MaterialId, Model};
+use crate::topology::{Face, Loop};
 
 /// What a cut list covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,12 +50,215 @@ pub struct CutRow {
 
 /// The parts in `scope`, in walk order (depth first, ascending instance id at each level).
 pub fn parts(model: &Model, scope: &Scope) -> Vec<Part> {
-    let _ = (model, scope);
-    unimplemented!()
+    let filter = match scope {
+        Scope::Model => None,
+        Scope::Instances(ids) => Some(ids.iter().copied().collect::<BTreeSet<_>>()),
+    };
+    let mut out = Vec::new();
+    let mut path = Vec::new();
+    let mut defined = Vec::new();
+    for (id, instance) in model.visible_instances(crate::model::BodyId::Root) {
+        if let Some(filter) = &filter
+            && !filter.contains(&id)
+        {
+            continue;
+        }
+        visit(
+            model,
+            id,
+            instance,
+            DMat4::IDENTITY,
+            None,
+            &mut path,
+            &mut defined,
+            &mut out,
+        );
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn visit(
+    model: &Model,
+    id: InstanceId,
+    instance: &Instance,
+    parent: DMat4,
+    inherited: Option<MaterialId>,
+    path: &mut Vec<InstanceId>,
+    defined: &mut Vec<DefinitionId>,
+    out: &mut Vec<Part>,
+) {
+    if defined.contains(&instance.definition) {
+        return;
+    }
+    let transform = parent * instance.transform;
+    if !transform.is_finite() {
+        return;
+    }
+    let material = instance.material.or(inherited);
+    let body_id = crate::model::BodyId::Definition(instance.definition);
+    path.push(id);
+    defined.push(instance.definition);
+    if let Some(body) = model.body(body_id) {
+        if body.geometry().faces().next().is_some() {
+            out.push(part(model, instance, body, transform, material, path));
+        }
+        for (child_id, child) in model.visible_instances(body_id) {
+            visit(
+                model, child_id, child, transform, material, path, defined, out,
+            );
+        }
+    }
+    defined.pop();
+    path.pop();
+}
+
+fn part(
+    model: &Model,
+    instance: &Instance,
+    body: &Body,
+    transform: DMat4,
+    inherited: Option<MaterialId>,
+    path: &[InstanceId],
+) -> Part {
+    let name = if instance.name.is_empty() {
+        model
+            .definition(instance.definition)
+            .map(|info| info.name.clone())
+            .unwrap_or_default()
+    } else {
+        instance.name.clone()
+    };
+    let geometry = body.geometry();
+    let mut min = DVec3::splat(f64::INFINITY);
+    let mut max = DVec3::splat(f64::NEG_INFINITY);
+    let mut any = false;
+    for (_, face) in geometry.faces() {
+        for l in loops(face) {
+            for p in geometry.loop_points(l) {
+                min = min.min(p);
+                max = max.max(p);
+                any = true;
+            }
+        }
+    }
+    let extents = if any { max - min } else { DVec3::ZERO };
+    let scale = DVec3::new(
+        transform.x_axis.truncate().length(),
+        transform.y_axis.truncate().length(),
+        transform.z_axis.truncate().length(),
+    );
+    let scaled = extents * scale;
+    let mut axes = [scaled.x, scaled.y, scaled.z];
+    axes.sort_by(|a, b| b.total_cmp(a));
+    let size = DVec3::new(axes[0], axes[1], axes[2]);
+    Part {
+        name,
+        definition: instance.definition,
+        path: path.to_vec(),
+        material: most_material(body, transform, inherited),
+        size,
+    }
+}
+
+fn loops(face: &Face) -> impl Iterator<Item = &Loop> {
+    std::iter::once(&face.outer).chain(face.inner.iter())
+}
+
+fn transformed_area(geometry: &crate::topology::Context, face: &Face, transform: DMat4) -> f64 {
+    let mut sum = DVec3::ZERO;
+    for l in loops(face) {
+        let points: Vec<DVec3> = geometry
+            .loop_points(l)
+            .into_iter()
+            .map(|p| transform.transform_point3(p))
+            .collect();
+        sum += geom::area_vector(&points);
+    }
+    sum.length()
+}
+
+fn most_material(
+    body: &Body,
+    transform: DMat4,
+    inherited: Option<MaterialId>,
+) -> Option<MaterialId> {
+    let geometry = body.geometry();
+    let mut areas: BTreeMap<Option<MaterialId>, f64> = BTreeMap::new();
+    for (id, face) in geometry.faces() {
+        let material = body.face_materials(id).front.or(inherited);
+        let area = transformed_area(geometry, face, transform);
+        *areas.entry(material).or_insert(0.0) += area;
+    }
+    let mut best: Option<(Option<MaterialId>, f64)> = None;
+    for (material, area) in areas {
+        let replace = match best {
+            None => true,
+            Some((best_material, best_area)) => {
+                let diff = area - best_area;
+                if diff > 1e-9 {
+                    true
+                } else if diff < -1e-9 {
+                    false
+                } else {
+                    tie_wins(material, best_material)
+                }
+            }
+        };
+        if replace {
+            best = Some((material, area));
+        }
+    }
+    best.and_then(|(material, _)| material)
+}
+
+fn tie_wins(candidate: Option<MaterialId>, current: Option<MaterialId>) -> bool {
+    match (candidate, current) {
+        (Some(a), Some(b)) => a < b,
+        (Some(_), None) => true,
+        _ => false,
+    }
 }
 
 /// The parts in `scope` grouped into rows, in cut list order.
 pub fn cut_list(model: &Model, scope: &Scope) -> Vec<CutRow> {
-    let _ = (model, scope);
-    unimplemented!()
+    let mut rows: Vec<CutRow> = Vec::new();
+    for part in parts(model, scope) {
+        let existing = rows.iter_mut().find(|row| {
+            row.name == part.name
+                && row.material == part.material
+                && (row.size - part.size).abs().max_element() <= geom::LINEAR_TOL
+        });
+        match existing {
+            Some(row) => row.quantity += 1,
+            None => rows.push(CutRow {
+                name: part.name,
+                material: part.material,
+                size: part.size,
+                quantity: 1,
+            }),
+        }
+    }
+    rows.sort_by(|a, b| compare_rows(model, a, b));
+    rows
+}
+
+fn compare_rows(model: &Model, a: &CutRow, b: &CutRow) -> Ordering {
+    compare_materials(model, a.material, b.material)
+        .then_with(|| b.size.z.total_cmp(&a.size.z))
+        .then_with(|| b.size.y.total_cmp(&a.size.y))
+        .then_with(|| b.size.x.total_cmp(&a.size.x))
+        .then_with(|| a.name.cmp(&b.name))
+}
+
+fn compare_materials(model: &Model, a: Option<MaterialId>, b: Option<MaterialId>) -> Ordering {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let name = |id| model.material(id).map(|m| m.name.as_str()).unwrap_or("");
+            name(a).cmp(name(b)).then_with(|| a.cmp(&b))
+        }
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    }
 }
