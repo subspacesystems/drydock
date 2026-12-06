@@ -17,7 +17,7 @@ use crate::background::Background;
 use crate::curve::Curve;
 use crate::model::{
     Body, BodyId, DefinitionId, DefinitionInfo, FaceMaterials, Instance, InstanceId, Material,
-    MaterialId, Model, ModelError, ModelRecord, Texture,
+    MaterialId, Model, ModelError, ModelRecord, Stock, Texture,
 };
 use crate::paint::Side;
 use crate::sun::{Geolocation, LocalTime, ShadowSettings};
@@ -29,7 +29,7 @@ use crate::topology::{
 use crate::units::{LengthFormat, Unit};
 
 /// The version this code writes, and the newest it reads.
-pub const FORMAT_VERSION: u32 = 8;
+pub const FORMAT_VERSION: u32 = 9;
 
 /// Why a model can't be written. Nothing was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -302,7 +302,12 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
     let has_curves = bodies().any(|body| body.geometry().curve_count() > 0);
     let has_tags = !model.tags().is_empty();
     let has_background = model.background() != Background::default();
-    let version = if has_background {
+    let has_sheets = model
+        .materials()
+        .any(|(_, material)| !matches!(material.stock, Stock::Board));
+    let version = if has_sheets {
+        9
+    } else if has_background {
         8
     } else if has_tags {
         7
@@ -415,6 +420,15 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
             None => out.push('-'),
         }
         out.push('\n');
+        if let Stock::Sheet { size } = material.stock {
+            check_finite(size.x)?;
+            check_finite(size.y)?;
+            out.push_str(&format!("stock {} sheet ", id.0));
+            out.push_str(&size.x.to_string());
+            out.push(' ');
+            out.push_str(&size.y.to_string());
+            out.push('\n');
+        }
     }
 
     for (id, info) in model.definitions() {
@@ -647,6 +661,7 @@ fn apply_line(
     current: &mut Option<BodyId>,
     seen: &mut BTreeSet<BodyId>,
     settings_seen: &mut BTreeSet<&'static str>,
+    stock_seen: &mut BTreeSet<MaterialId>,
     tokens: &[Token],
 ) -> Result<bool, ReadErrorKind> {
     let name = match tokens.first() {
@@ -699,6 +714,30 @@ fn apply_line(
             };
             model
                 .apply(&ModelRecord::AddMaterial(id, material))
+                .map_err(rejected)?;
+            Ok(false)
+        }
+        "stock" => {
+            if version < 9 {
+                return Err(ReadErrorKind::UnknownRecord);
+            }
+            expect_count(tokens, 5)?;
+            let id = MaterialId(parse_u64(&tokens[1])?);
+            if bare(&tokens[2])? != "sheet" {
+                return Err(ReadErrorKind::BadField);
+            }
+            let size = DVec2::new(parse_f64(&tokens[3])?, parse_f64(&tokens[4])?);
+            let from = match model.material(id) {
+                Some(material) => material.clone(),
+                None => return Err(rejected(ModelError::MissingMaterial(id))),
+            };
+            if !stock_seen.insert(id) {
+                return Err(ReadErrorKind::BadField);
+            }
+            let mut to = from.clone();
+            to.stock = Stock::Sheet { size };
+            model
+                .apply(&ModelRecord::SetMaterial { id, from, to })
                 .map_err(rejected)?;
             Ok(false)
         }
@@ -1211,6 +1250,7 @@ pub fn from_text(text: &str) -> Result<Model, ReadError> {
     let mut current = None;
     let mut seen = BTreeSet::new();
     let mut settings_seen = BTreeSet::new();
+    let mut stock_seen = BTreeSet::new();
     let mut ended = false;
 
     for (index, line) in lines {
@@ -1237,6 +1277,7 @@ pub fn from_text(text: &str) -> Result<Model, ReadError> {
             &mut current,
             &mut seen,
             &mut settings_seen,
+            &mut stock_seen,
             &tokens,
         )
         .map_err(|kind| ReadError {
