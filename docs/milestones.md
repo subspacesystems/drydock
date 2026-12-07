@@ -473,6 +473,30 @@ Tyrel picked cut lists and materials lists for woodworking (2026-12-06), then al
 
 Done when: tests cover nested and scaled instances, assemblies, grouping, board feet and sheet counts; and in the real window a small cabinet of boards and plywood panels shows the right parts, quantities, board feet and sheet count, and saves a CSV that opens in a spreadsheet. Then, in the real window: boards drawn with the Board tool (one with a mitered end) and a panel drawn with the Panel tool show in the cut list under their stock, editing a board's length in Entity Info regenerates it, a freeform board keeps its stock, a "made from" part bigger than its stock is flagged, the file round-trips, and the library panel searches, browses and inserts a component, a material and a stock item from a local test server, and still lists cached items offline. Checking against the official server waits until it is deployed. For #54: tests cover that no check downloads anything without the user's click and that an unsigned or wrongly signed installer is refused and deleted; and on Tyrel's Windows desktop, version N says N+1 is available without downloading it, and Download and update installs it.
 
+## M15: macOS build, CI and Mac conventions
+
+From #55 (Tyrel, 2026-12-07): phases 1 and 2. Nobody on the project has a Mac, so everything is built and tested on GitHub's macOS runners; Apple's SDK is never used on Linux (its license allows it only on Apple hardware).
+
+- **Builds:** `aarch64-apple-darwin` and `x86_64-apple-darwin`, both on a GitHub Apple-silicon runner. Tests run natively on arm64.
+- **Platform code:** every `cfg` block for Linux and Windows gets a macOS branch (the per-OS `winit` dependency, picker, portal, desktop entry, updater, update UI, the vendored winit's transient parent). The X11 real-window tests skip on macOS; the `egui_kittest` tests run.
+- **Rendering:** the job finds out whether the runner gives wgpu a Metal adapter. Tests that need one skip on macOS only when there is none, each saying why.
+- **Updates:** no Mac installer yet, so the Mac build behaves like the Linux one for updates until M16.
+- **Screenshots:** the job uploads PNGs of the main window and the main dialogs as an artifact.
+- **Mac conventions:** shortcuts use ⌘ through egui's `command` modifier and menus show ⌘; an app menu with About Drydock, Settings and Quit (⌘Q); settings and recent files under `~/Library/Application Support/Drydock`; the guide opens in the default browser.
+- **Minutes:** the macOS job runs on pushes to main and by hand, not on every pull request (macOS minutes cost 10× on a private repo).
+- **Later (M16):** the `.app` bundle with `Info.plist` and `.icns`, universal binary, `.dmg`, Developer ID signing, notarization and stapling, and Mac updates. Planned once Tyrel has the Apple Developer ID; nothing before that.
+
+| Task | What | Needs |
+| --- | --- | --- |
+| `m15-mac-compile` | macOS branches for every platform `cfg` block and the per-OS `winit` dependency, so `drydock` compiles and its tests pass on macOS; X11-only tests skip there | |
+| `m15-mac-ci` | GitHub Actions macOS job: build both targets, run the workspace tests on arm64, report the wgpu adapter, skip GPU-only tests (with reasons) when there is no Metal adapter | `m15-mac-compile` |
+| `m15-mac-screenshots` | The macOS job saves PNGs of the main window and the main dialogs and uploads them as an artifact | `m15-mac-ci` |
+| `m15-mac-paths` | Config, recent files and caches under `~/Library/Application Support/Drydock` (and `~/Library/Caches/Drydock`) on macOS, through the existing paths helper | `m15-mac-compile` |
+| `m15-mac-shortcuts` | ⌘ instead of Ctrl on macOS through egui's `command` modifier wherever Ctrl is hard-coded; menus and tooltips show ⌘ | `m15-mac-compile` |
+| `m15-mac-app-menu` | The macOS app menu: About Drydock, Settings, Hide, Quit (⌘Q), each doing the same as the in-window menu item | `m15-mac-shortcuts` |
+
+Done when: the macOS job is green on main for both targets, with any GPU-only skips listed and explained; the screenshots artifact shows the main window and the main dialogs with ⌘ shortcuts, and Tyrel says they look right; tests cover the macOS paths and the ⌘ mapping; and in the real window on Linux, Ctrl shortcuts and the menus still work as before.
+
 ## Future (unscheduled)
 
 Ideas parked (woodworking, drawings, CNC export, plugin API, design library and more). Nothing there is planned until Tyrel opens its own issue or asks for it to be scheduled.
