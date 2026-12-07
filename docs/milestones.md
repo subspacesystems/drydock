@@ -432,16 +432,20 @@ Tyrel picked Windows auto-update (2026-11-13); the requirements are. Windows onl
 
 Done when: tests cover manifest parsing, signature and hash checks (good, bad and missing signatures), offline behavior and the unsaved-changes guard; and on Tyrel's Windows desktop, version N finds N+1 published on GitHub Releases, verifies it, updates and restarts into N+1 with his settings intact.
 
-## M14: Cut lists and materials lists
+## M14: Cut lists, woodworking stock and the library client
 
-Tyrel picked cut lists and materials lists for woodworking (2026-12-06), alongside two further items still to be scoped.
+Tyrel picked cut lists and materials lists for woodworking (2026-12-06), then all of the library client and woodworking stock (2026-12-06).
 
 - **Parts:** every component or group instance whose definition has faces of its own, nested ones included; a definition that only holds other instances is an assembly, not a part.
 - **Sizes:** the bounding box of the part's own faces in the definition's axes, scaled by the instance's (accumulated) transform, reported as length ≥ width ≥ thickness.
 - **Grouping:** parts with the same name, material and size (within the model's tolerance) share one row with a quantity.
 - **Stock type per material:** board (the default) or sheet with a sheet size (default 4 × 8 ft); saved in the native file.
 - **Materials list:** boards in board feet of the modeled (actual) sizes; sheet goods grouped by material and thickness, counted as total part area over sheet area, rounded up (a minimum: laying parts out on sheets is a later optimizer).
-- **Out of scope:** the cut-list optimizer, lumber and hardware libraries, pricing.
+- **Stock items:** a model holds stock items (a board's cross-section, or a sheet's thickness and size, with grain and a default material), added by hand or from the library. Any solid group or component can be "made from" one; the cut list names the stock and warns when a part is bigger than it.
+- **Boards and panels:** the Board tool makes a board of a stock item between two points or at a typed length; the Panel tool turns a rectangle into a panel at a sheet's thickness, no bigger than the sheet. A board's fixed parameters (stock, length, rip width, planed thickness, a miter and a bevel angle per end) are edited in Entity Info and regenerate it; identical boards share a definition. No user formulas or attribute sheets. Push/Pull and similar tools turn a board freeform after a confirmation: it keeps its stock and drops its parameters.
+- **Native format v10:** where an inserted definition or material came from (library id, item id, version), typed attributes on definitions, stock items, "made from" and board parameters. Models stay self-contained and open without the network.
+- **Library client:** the protocol is documented in `docs/library-protocol.md`; a `drydock-library` crate (protocol types, limits, sha256 checks, an on-disk cache) tested against a fake server; an HTTP transport shared with the updater, with a Linux implementation; a library source for components on the model-source hook, plus calls for materials and stock; a list of libraries with only the official one built in; a library panel (search, categories, thumbnails, insert or apply) that works offline from the cache.
+- **Out of scope:** the cut-list optimizer, solid tools and joinery, adding other library servers in the UI, accounts, pricing.
 
 | Task | What | Needs |
 | --- | --- | --- |
@@ -450,8 +454,21 @@ Tyrel picked cut lists and materials lists for woodworking (2026-12-06), alongsi
 | `m14-materials-list` | Kernel: board feet per material and sheet counts per material and thickness, from the cut list rows and the materials' stock types | `m14-cutlist`, `m14-material-stock` |
 | `m14-cutlist-ui` | Tools > Cut List: the parts table and the materials list in model units, whole model or selection only, Save as CSV; guide page | `m14-materials-list` |
 | `m14-stock-field-ui` | The Stock field (board or sheet and its size) in the material editor | `m14-material-stock` |
+| `m14-format-source-attr` | Kernel and native format v10: `source` records for definitions and materials, typed `attr` records on definitions | |
+| `m14-stock-items` | Kernel and format: stock items in the model, "made from" on definitions; the cut list names the stock and flags oversize parts | `m14-format-source-attr` |
+| `m14-board-kernel` | Kernel: board and panel parameters, geometry from them, shared definitions, regenerate on edit, turning freeform | `m14-stock-items` |
+| `m14-end-cuts` | Kernel: a miter and a bevel angle per board end, in the geometry and the cut list | `m14-board-kernel` |
+| `m14-stock-ui` | Stock window (stock items in the model, added and edited by hand) and the "Made from" field in Entity Info | `m14-stock-items` |
+| `m14-board-tool` | Board tool: pick a stock item, two points or a typed length | `m14-board-kernel`, `m14-stock-ui` |
+| `m14-panel-tool` | Panel tool: a rectangle on a plane becomes a panel of a sheet stock item | `m14-board-kernel`, `m14-stock-ui` |
+| `m14-board-entity-info` | Entity Info for boards and panels (stock, length, rip, planed thickness, end cuts); freeform confirmation | `m14-end-cuts`, `m14-board-tool` |
+| `m14-net-transport` | Shared HTTP transport crate for the updater and the library, with a Linux implementation | |
+| `m14-library-protocol` | `drydock-library`: protocol types, limits, client calls and sha256 checks against a fake server | `m14-net-transport` |
+| `m14-library-cache` | On-disk cache for the library: blobs by hash, short-lived catalog pages, offline use | `m14-library-protocol` |
+| `m14-library-source` | Library source for components, material and stock calls into the model with `source` records, the library list | `m14-library-cache`, `m14-stock-items` |
+| `m14-library-panel` | Library panel: search, categories, thumbnails, insert or apply, offline from the cache | `m14-library-source` |
 
-Done when: tests cover nested and scaled instances, assemblies, grouping, board feet and sheet counts; and in the real window a small cabinet of boards and plywood panels shows the right parts, quantities, board feet and sheet count, and saves a CSV that opens in a spreadsheet.
+Done when: tests cover nested and scaled instances, assemblies, grouping, board feet and sheet counts; and in the real window a small cabinet of boards and plywood panels shows the right parts, quantities, board feet and sheet count, and saves a CSV that opens in a spreadsheet. Then, in the real window: boards drawn with the Board tool (one with a mitered end) and a panel drawn with the Panel tool show in the cut list under their stock, editing a board's length in Entity Info regenerates it, a freeform board keeps its stock, a "made from" part bigger than its stock is flagged, the file round-trips, and the library panel searches, browses and inserts a component, a material and a stock item from a local test server, and still lists cached items offline. Checking against the official server waits until it is deployed.
 
 ## Future (unscheduled)
 
