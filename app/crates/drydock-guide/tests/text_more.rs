@@ -54,6 +54,22 @@ const PAGES: &[(&str, &str, &[&str], &[&str])] = &[
         ],
     ),
     (
+        "cut-list.md",
+        "Cut List",
+        &["Parts", "Materials"],
+        &[
+            "Tools > Cut List",
+            "Selection only",
+            "bounding box",
+            "board feet",
+            "sheets",
+            "warning",
+            "Stock",
+            "Board",
+            "Sheet",
+        ],
+    ),
+    (
         "materials.md",
         "Materials and painting",
         &[
