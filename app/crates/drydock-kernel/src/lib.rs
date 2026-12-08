@@ -25,6 +25,7 @@
 //! `docs/specs/m14-cutlist.md` (cut list parts and rows).
 
 pub mod background;
+pub mod board;
 pub mod click;
 pub mod component;
 pub mod copy;

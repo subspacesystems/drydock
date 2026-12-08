@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::board::PartParams;
 use crate::meta::{Source, source_is_good};
 use crate::model::{DefinitionId, MaterialId, Model, ModelEdit, ModelError, ModelRecord};
 
@@ -158,6 +159,12 @@ pub enum StockRecord {
         from: Option<StockId>,
         to: Option<StockId>,
     },
+    /// The board or panel values of a definition, `None` for none (`docs/specs/m14-board-kernel.md`).
+    SetBoard {
+        definition: DefinitionId,
+        from: Option<PartParams>,
+        to: Option<PartParams>,
+    },
 }
 
 impl StockRecord {
@@ -180,23 +187,37 @@ impl StockRecord {
                 from: *to,
                 to: *from,
             },
+            StockRecord::SetBoard {
+                definition,
+                from,
+                to,
+            } => StockRecord::SetBoard {
+                definition: *definition,
+                from: to.clone(),
+                to: from.clone(),
+            },
         }
     }
 }
 
-/// The model's stock items and which definition is made from which. Equality compares the
-/// items and the assignments, not the id counter.
+/// The model's stock items, which definition is made from which, and the values of board and
+/// panel definitions. Equality compares the items, the assignments and the values, not the id
+/// counter.
 #[derive(Clone, Debug, Default)]
 pub struct StockItems {
     items: BTreeMap<StockId, StockItem>,
     made_from: BTreeMap<DefinitionId, StockId>,
+    /// Board and panel values by definition (`docs/specs/m14-board-kernel.md`).
+    boards: BTreeMap<DefinitionId, PartParams>,
     /// The id `Model::add_stock_item` hands out next; always past every id ever added.
     next: u64,
 }
 
 impl PartialEq for StockItems {
     fn eq(&self, other: &Self) -> bool {
-        self.items == other.items && self.made_from == other.made_from
+        self.items == other.items
+            && self.made_from == other.made_from
+            && self.boards == other.boards
     }
 }
 
@@ -204,6 +225,17 @@ impl StockItems {
     /// True when there are no stock items (and so no "made from" either).
     pub fn is_empty(&self) -> bool {
         self.items.is_empty() && self.made_from.is_empty()
+    }
+
+    /// Board and panel values by definition.
+    #[allow(dead_code)]
+    pub(crate) fn boards(&self) -> &BTreeMap<DefinitionId, PartParams> {
+        &self.boards
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn boards_mut(&mut self) -> &mut BTreeMap<DefinitionId, PartParams> {
+        &mut self.boards
     }
 }
 
@@ -403,6 +435,11 @@ impl Model {
                 }
                 Ok(())
             }
+            StockRecord::SetBoard {
+                definition,
+                from,
+                to,
+            } => self.apply_board_record(*definition, from.as_ref(), to.as_ref()),
         }
     }
 }
