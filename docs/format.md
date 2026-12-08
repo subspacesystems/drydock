@@ -45,7 +45,7 @@ Then, one per line:
 | `stockitem <id> board <thickness> <width> <grain> <material> <name> <nominal> [<length>]...` | (version 10) a board stock item (`drydock_kernel::stock_items::StockItem`, `docs/specs/m14-stock-items.md`): actual thickness and width in meters; `grain` is `length`, `width` or `none`; `material` is a material id or `-`; `name` and `nominal` are strings; then zero or more lengths in meters, in the item's order; the material must already exist; anywhere before `end` |
 | `stockitem <id> sheet <thickness> <length> <width> <grain> <material> <name> <nominal>` | (version 10) a sheet stock item: thickness, then one sheet's length and width, in meters; the other fields as for a board |
 | `madefrom <definition id> <stock id>` | (version 10) the definition is made from the stock item; both must already exist; at most one per definition; anywhere before `end` |
-| `board <definition id> <stock id> <length> <rip> <planed>` | (version 10) the definition is a board (`drydock_kernel::board::BoardParams`, `docs/specs/m14-board-kernel.md`): cut from the board stock item to `length` meters, ripped to `rip` meters wide and planed to `planed` meters thick, each of those two a real or `-` for the stock's own size; the definition must already be made from that stock item; at most one `board` or `panel` per definition; anywhere before `end` |
+| `board <definition id> <stock id> <length> <rip> <planed> [<miter 0> <bevel 0> <miter 1> <bevel 1>]` | (version 10) the definition is a board (`drydock_kernel::board::BoardParams`, `docs/specs/m14-board-kernel.md`): cut from the board stock item to `length` meters (the long-point length), ripped to `rip` meters wide and planed to `planed` meters thick, each of those two a real or `-` for the stock's own size; then, only when an end isn't square, the miter and bevel angles of end 0 and end 1 in degrees (`drydock_kernel::board::EndCut`, `docs/specs/m14-end-cuts.md`); without them both ends are square; the definition must already be made from that stock item; at most one `board` or `panel` per definition; anywhere before `end` |
 | `panel <definition id> <stock id> <length> <width>` | (version 10) the definition is a panel (`drydock_kernel::board::PanelParams`) cut from the sheet stock item, `length` by `width` meters; otherwise as `board` |
 | `attr <definition id> <key> <type> <value>` | (version 10) a typed attribute of the definition (`drydock_kernel::meta::AttrValue`): `key` is a string following the key grammar below; `type` is `text` (`value` a string), `number` (a real), `length` (a real, meters) or `bool` (`on` or `off`); the definition must already exist; keys are unique per definition; anywhere before `end` |
 | `body root` / `body <definition id>` | the following geometry, paint and instance records belong to this body; each body appears at most once |
@@ -108,15 +108,16 @@ whitespace, a size that isn't `> 0`, more than 64 lengths) are rejected (`IdInUs
 A `madefrom` record has exactly 3 tokens, both `u64` ids, else it is a bad field; a second
 `madefrom` record for the same definition is a bad field too. A definition or stock item that
 doesn't exist yet is rejected (`MissingDefinition`, `MissingStock`).
-A `board` record has exactly 6 tokens and a `panel` record exactly 5: two `u64` ids, then
-finite reals (for a board, the rip and planed values may each be the bare word `-`), else it
-is a bad field; a second `board` or `panel` record for the same definition is a bad field too.
+A `board` record has exactly 6 or 10 tokens and a `panel` record exactly 5: two `u64` ids,
+then finite reals (for a board, the rip and planed values may each be the bare word `-`; the
+four angles may not), else it is a bad field; a second `board` or `panel` record for the same definition is a bad field too.
 A definition that doesn't exist yet is rejected (`MissingDefinition`), so is a stock item
 that doesn't exist (`MissingStock`), and values that don't fit (`BadBoard`): a definition
 not made from that stock item, the wrong kind of item (a `board` needs a board item, a
 `panel` a sheet item), a length or width that isn't `> 0`, a rip wider or a planed value
 thicker than the item, a panel longer or wider than the sheet (by more than the model's
-tolerance, 1e-5 m; the sheet's length and width are not swapped). The geometry of the
+tolerance, 1e-5 m; the sheet's length and width are not swapped), an end angle past 80° either
+way, or end cuts that leave no more than that tolerance along one of the board's long edges. The geometry of the
 definition's body isn't compared with the values.
 An `attr` record has exactly 5 tokens: a `u64` id, the key as a quoted string, the bare type
 word and a value of that type (a quoted string for `text`, a finite real for `number` and
@@ -158,7 +159,7 @@ Exactly this order, one space between tokens, every line ending in `\n`:
    it has a source, then its `attr` records in ascending key order (byte order), then its
    `madefrom` record if it is made from a stock item, then its `board` or `panel` record if
    it has board or panel values (reals with `f64`'s `Display`, `-` for an unset rip or
-   planed value);
+   planed value; a board's four end angles only when one of them isn't 0);
 6. `tag` records, ascending id;
 7. `body root`, then `body <id>` for every definition in ascending id (written even when
    the body is empty); inside each body: `vertex` records, then `edge`, `face`, `curve`,

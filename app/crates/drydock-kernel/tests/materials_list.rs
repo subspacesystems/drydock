@@ -17,6 +17,7 @@ fn row(name: &str, material: Option<MaterialId>, l: f64, w: f64, t: f64, q: usiz
         quantity: q,
         stock: None,
         oversize: false,
+        ends: Default::default(),
     }
 }
 
@@ -118,6 +119,7 @@ fn length_is_grouped_by_thickness() {
             quantity: 3,
             stock: None,
             oversize: false,
+            ends: Default::default(),
         },
     ];
     let list = materials_list(&model, &rows);
@@ -290,6 +292,7 @@ fn a_custom_sheet_size_fits_in_either_axis_order() {
             quantity: 3,
             stock: None,
             oversize: false,
+            ends: Default::default(),
         }];
         let list = materials_list(&model, &rows);
         let MaterialLine::Sheets {

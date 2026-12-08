@@ -4,13 +4,15 @@
 //! Cut list: the parts of a model (component and group instances with faces of their own),
 //! their sizes, names and materials, grouped into rows with quantities
 //! (`docs/specs/m14-cutlist.md`); the stock each part is made from and whether it is bigger
-//! than that stock (`docs/specs/m14-stock-items.md`).
+//! than that stock (`docs/specs/m14-stock-items.md`); a board's end cuts
+//! (`docs/specs/m14-end-cuts.md`).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{DMat4, DVec2, DVec3};
 
+use crate::board::{EndCut, PartParams, ends_match};
 use crate::geom;
 use crate::model::{Body, DefinitionId, Instance, InstanceId, MaterialId, Model, Stock};
 use crate::stock_items::{StockId, StockItem, StockKind};
@@ -43,9 +45,12 @@ pub struct Part {
     pub stock: Option<StockId>,
     /// True when the part is made from a stock item and is bigger than it (`oversize`).
     pub oversize: bool,
+    /// The end cuts of the part's board values (`Model::board_params`); square for a panel,
+    /// a freeform part or any other part.
+    pub ends: [EndCut; 2],
 }
 
-/// Parts with the same name, material, stock and size, counted.
+/// Parts with the same name, material, stock, size and end cuts, counted.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CutRow {
     pub name: String,
@@ -57,6 +62,8 @@ pub struct CutRow {
     pub stock: Option<StockId>,
     /// The `oversize` flag of the row's first part.
     pub oversize: bool,
+    /// The end cuts of the row's first part (`board::end_cut_text` makes the text).
+    pub ends: [EndCut; 2],
 }
 
 /// Whether a part of `size` (length, width, thickness, `x >= y >= z`, meters) is bigger than
@@ -193,6 +200,10 @@ fn part(
     let oversize = item.is_some_and(|item| oversize(size, item));
     let material =
         most_material(body, transform, inherited).or_else(|| item.and_then(|item| item.material));
+    let ends = match model.board_params(instance.definition) {
+        Some(PartParams::Board(board)) => board.ends,
+        _ => [EndCut::SQUARE; 2],
+    };
     Part {
         name,
         definition: instance.definition,
@@ -201,6 +212,7 @@ fn part(
         size,
         stock,
         oversize,
+        ends,
     }
 }
 
@@ -272,6 +284,7 @@ pub fn cut_list(model: &Model, scope: &Scope) -> Vec<CutRow> {
                 && row.material == part.material
                 && row.stock == part.stock
                 && (row.size - part.size).abs().max_element() <= geom::LINEAR_TOL
+                && ends_match(&row.ends, &part.ends)
         });
         match existing {
             Some(row) => row.quantity += 1,
@@ -282,6 +295,7 @@ pub fn cut_list(model: &Model, scope: &Scope) -> Vec<CutRow> {
                 quantity: 1,
                 stock: part.stock,
                 oversize: part.oversize,
+                ends: part.ends,
             }),
         }
     }

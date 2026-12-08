@@ -14,7 +14,7 @@ use std::path::Path;
 use glam::{DMat4, DVec2};
 
 use crate::background::Background;
-use crate::board::{BoardParams, PanelParams, PartParams};
+use crate::board::{BoardParams, EndCut, PanelParams, PartParams};
 use crate::curve::Curve;
 use crate::meta::{AttrValue, MetaRecord, Source, SourceTarget};
 use crate::model::{
@@ -560,6 +560,7 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
                     length,
                     rip,
                     planed,
+                    ends,
                 }) => {
                     check_finite(*length)?;
                     if let Some(rip) = rip {
@@ -572,13 +573,21 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
                         value.map_or_else(|| "-".to_string(), |value| value.to_string())
                     };
                     out.push_str(&format!(
-                        "board {} {} {} {} {}\n",
+                        "board {} {} {} {} {}",
                         id.0,
                         stock.0,
                         length,
                         optional(*rip),
                         optional(*planed)
                     ));
+                    if ends.iter().any(|cut| !cut.is_square()) {
+                        for cut in ends {
+                            check_finite(cut.miter)?;
+                            check_finite(cut.bevel)?;
+                            out.push_str(&format!(" {} {}", cut.miter, cut.bevel));
+                        }
+                    }
+                    out.push('\n');
                 }
                 PartParams::Panel(PanelParams {
                     stock,
@@ -1073,13 +1082,21 @@ fn apply_line(
                 return Err(ReadErrorKind::UnknownRecord);
             }
             let (definition, params) = if name == "board" {
-                expect_count(tokens, 6)?;
+                if tokens.len() != 6 && tokens.len() != 10 {
+                    return Err(ReadErrorKind::BadField);
+                }
                 let definition = DefinitionId(parse_u64(&tokens[1])?);
                 let stock = StockId(parse_u64(&tokens[2])?);
                 let length = parse_f64(&tokens[3])?;
                 let mut params = BoardParams::new(stock, length);
                 params.rip = parse_optional_real(&tokens[4])?;
                 params.planed = parse_optional_real(&tokens[5])?;
+                if tokens.len() == 10 {
+                    for (end, at) in [(0, 6), (1, 8)] {
+                        params.ends[end] =
+                            EndCut::new(parse_f64(&tokens[at])?, parse_f64(&tokens[at + 1])?);
+                    }
+                }
                 (definition, PartParams::Board(params))
             } else {
                 expect_count(tokens, 5)?;
