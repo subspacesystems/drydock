@@ -1,0 +1,523 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Subspace Systems
+
+//! Boards and panels: component definitions whose box is made from a fixed set of values (a
+//! stock item, a length, and for a board an optional rip width and planed thickness, for a
+//! panel a width). Identical values share one definition; changing an instance's values
+//! points it at the matching definition (made when there is none); a definition can be turned
+//! freeform, keeping its stock and dropping the values.
+//!
+//! Behaviour: `docs/specs/m14-board-kernel.md`; in the native file, the `board` and `panel`
+//! records (`docs/format.md`, version 10). The values are stored with the stock items and
+//! changed by `StockRecord::SetBoard`.
+//!
+//! The values are plain numbers and a stock reference: never expressions, and never taken
+//! from another component or from the parent (ADR 005, boards and panels).
+//!
+//! Axes of a board or panel definition: the box runs from the origin to
+//! `(length, width, thickness)`: length along +x, width along +y, thickness along +z. End 0
+//! is the face at x = 0, end 1 the face at x = length.
+
+use std::collections::BTreeMap;
+
+use glam::{DMat4, DVec3};
+
+use crate::component::unique_definition_name;
+use crate::geom::LINEAR_TOL;
+use crate::model::{
+    BodyId, DefinitionId, FaceMaterials, Instance, InstanceId, Model, ModelEdit, ModelError,
+    ModelRecord,
+};
+use crate::stock_items::{StockId, StockKind, StockRecord};
+use crate::topology::{EdgeId, EdgeUse, Face, Loop, TopoError, VertexId};
+
+/// A board's values. Build with `BoardParams::new` and set the optional fields; later tasks
+/// add fields (end cuts), so outside this crate a struct literal isn't possible.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct BoardParams {
+    /// A board stock item (`StockKind::Board`).
+    pub stock: StockId,
+    /// Along x, meters; finite and > 0. May be longer than every length the item lists.
+    pub length: f64,
+    /// Along y, meters: the width ripped to; `None` is the stock's full width. When set,
+    /// finite, > 0 and at most the stock's width (+ `geom::LINEAR_TOL`).
+    pub rip: Option<f64>,
+    /// Along z, meters: the thickness planed to; `None` is the stock's full thickness. When
+    /// set, finite, > 0 and at most the stock's thickness (+ `geom::LINEAR_TOL`).
+    pub planed: Option<f64>,
+}
+
+impl BoardParams {
+    /// A board of `stock` cut to `length`, full width and thickness.
+    pub fn new(stock: StockId, length: f64) -> BoardParams {
+        BoardParams {
+            stock,
+            length,
+            rip: None,
+            planed: None,
+        }
+    }
+}
+
+/// A panel's values. Its thickness is always the sheet's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelParams {
+    /// A sheet stock item (`StockKind::Sheet`).
+    pub stock: StockId,
+    /// Along x, meters; finite, > 0 and at most the sheet's length (+ `geom::LINEAR_TOL`).
+    pub length: f64,
+    /// Along y, meters; finite, > 0 and at most the sheet's width (+ `geom::LINEAR_TOL`).
+    pub width: f64,
+}
+
+impl PanelParams {
+    pub fn new(stock: StockId, length: f64, width: f64) -> PanelParams {
+        PanelParams {
+            stock,
+            length,
+            width,
+        }
+    }
+}
+
+/// What a parametric definition is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PartParams {
+    Board(BoardParams),
+    Panel(PanelParams),
+}
+
+impl PartParams {
+    /// The stock item it is made from.
+    pub fn stock(&self) -> StockId {
+        match self {
+            PartParams::Board(board) => board.stock,
+            PartParams::Panel(panel) => panel.stock,
+        }
+    }
+}
+
+impl From<BoardParams> for PartParams {
+    fn from(board: BoardParams) -> PartParams {
+        PartParams::Board(board)
+    }
+}
+
+impl From<PanelParams> for PartParams {
+    fn from(panel: PanelParams) -> PartParams {
+        PartParams::Panel(panel)
+    }
+}
+
+fn is_positive(value: f64) -> bool {
+    value.is_finite() && value > 0.0
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= LINEAR_TOL
+}
+
+fn optional_close(a: Option<f64>, b: Option<f64>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => close(a, b),
+        _ => false,
+    }
+}
+
+/// Whether two sets of values describe the same board or panel: the same variant and stock
+/// item, every length within `geom::LINEAR_TOL`, and an optional value set on both or on
+/// neither.
+pub fn params_match(a: &PartParams, b: &PartParams) -> bool {
+    match (a, b) {
+        (PartParams::Board(a), PartParams::Board(b)) => {
+            a.stock == b.stock
+                && close(a.length, b.length)
+                && optional_close(a.rip, b.rip)
+                && optional_close(a.planed, b.planed)
+        }
+        (PartParams::Panel(a), PartParams::Panel(b)) => {
+            a.stock == b.stock && close(a.length, b.length) && close(a.width, b.width)
+        }
+        _ => false,
+    }
+}
+
+/// The six faces of the box, outward-facing, in order: bottom, top, front, back, end 1, end 0.
+const BOX_FACES: [&[usize]; 6] = [
+    &[0, 3, 2, 1],
+    &[4, 5, 6, 7],
+    &[0, 1, 5, 4],
+    &[2, 3, 7, 6],
+    &[1, 2, 6, 5],
+    &[3, 0, 4, 7],
+];
+
+/// Put a clean box from the origin to `size` into the definition's fresh body.
+fn insert_box(
+    model: &mut Model,
+    definition: DefinitionId,
+    size: DVec3,
+    log: &mut ModelEdit,
+) -> Result<(), ModelError> {
+    let body = BodyId::Definition(definition);
+    model
+        .edit_geometry(body, log, |ctx, edit| -> Result<(), TopoError> {
+            let mut points = Vec::with_capacity(8);
+            for z in [0.0, size.z] {
+                for (x, y) in [(0.0, 0.0), (size.x, 0.0), (size.x, size.y), (0.0, size.y)] {
+                    points.push(DVec3::new(x, y, z));
+                }
+            }
+            let vertices: Vec<VertexId> = points
+                .iter()
+                .map(|&position| ctx.insert_vertex(position, edit))
+                .collect();
+            let mut edges: BTreeMap<(usize, usize), EdgeId> = BTreeMap::new();
+            for face in BOX_FACES {
+                let mut uses = Vec::with_capacity(face.len());
+                for i in 0..face.len() {
+                    let (a, b) = (face[i], face[(i + 1) % face.len()]);
+                    let key = (a.min(b), a.max(b));
+                    let edge = match edges.get(&key) {
+                        Some(&edge) => edge,
+                        None => {
+                            let edge = ctx.insert_edge(vertices[key.0], vertices[key.1], edit)?;
+                            edges.insert(key, edge);
+                            edge
+                        }
+                    };
+                    uses.push(if a < b {
+                        EdgeUse::forward(edge)
+                    } else {
+                        EdgeUse::backward(edge)
+                    });
+                }
+                ctx.insert_face(
+                    Face {
+                        outer: Loop { uses },
+                        inner: Vec::new(),
+                    },
+                    edit,
+                )?;
+            }
+            Ok(())
+        })?
+        .map_err(ModelError::Topo)?;
+    Ok(())
+}
+
+impl Model {
+    /// The values of a board or panel definition; `None` for any other definition or an
+    /// unknown id.
+    pub fn board_params(&self, definition: DefinitionId) -> Option<&PartParams> {
+        self.stock_store().boards().get(&definition)
+    }
+
+    /// Whether the definition is a board or panel (has values). Tools that change a
+    /// definition's geometry ask this first and turn it freeform (`turn_freeform`).
+    pub fn is_parametric(&self, definition: DefinitionId) -> bool {
+        self.board_params(definition).is_some()
+    }
+
+    /// Every board or panel definition with its values, ascending definition id.
+    pub fn board_definitions(&self) -> impl Iterator<Item = (DefinitionId, &PartParams)> + '_ {
+        self.stock_store()
+            .boards()
+            .iter()
+            .map(|(definition, params)| (*definition, params))
+    }
+
+    /// The box the values make: (length, width, thickness) in meters, along x, y and z. A
+    /// board's width and thickness are its rip and planed values, or the stock's width and
+    /// thickness when unset; a panel's thickness is the sheet's. Errors: `MissingStock`; then
+    /// `BadBoard` when the stock item is the wrong kind or a value breaks its rule.
+    pub fn board_size(&self, params: &PartParams) -> Result<DVec3, ModelError> {
+        let item = self
+            .stock_item(params.stock())
+            .ok_or(ModelError::MissingStock(params.stock()))?;
+        match params {
+            PartParams::Board(board) => {
+                let StockKind::Board { width, .. } = &item.kind else {
+                    return Err(ModelError::BadBoard);
+                };
+                if !is_positive(board.length) {
+                    return Err(ModelError::BadBoard);
+                }
+                if let Some(rip) = board.rip
+                    && !(is_positive(rip) && rip <= *width + LINEAR_TOL)
+                {
+                    return Err(ModelError::BadBoard);
+                }
+                if let Some(planed) = board.planed
+                    && !(is_positive(planed) && planed <= item.thickness + LINEAR_TOL)
+                {
+                    return Err(ModelError::BadBoard);
+                }
+                Ok(DVec3::new(
+                    board.length,
+                    board.rip.unwrap_or(*width),
+                    board.planed.unwrap_or(item.thickness),
+                ))
+            }
+            PartParams::Panel(panel) => {
+                let StockKind::Sheet { length, width } = &item.kind else {
+                    return Err(ModelError::BadBoard);
+                };
+                if !is_positive(panel.length)
+                    || !is_positive(panel.width)
+                    || panel.length > *length + LINEAR_TOL
+                    || panel.width > *width + LINEAR_TOL
+                {
+                    return Err(ModelError::BadBoard);
+                }
+                Ok(DVec3::new(panel.length, panel.width, item.thickness))
+            }
+        }
+    }
+
+    /// The lowest-id board or panel definition whose values match `params` (`params_match`).
+    pub fn find_board_definition(&self, params: &PartParams) -> Option<DefinitionId> {
+        self.board_definitions()
+            .find(|(_, other)| params_match(other, params))
+            .map(|(definition, _)| definition)
+    }
+
+    /// The definition for `params`: the existing match, or a new component definition named
+    /// after the stock item (`component::unique_definition_name`) holding the box, made from
+    /// the stock item, with these values. Appends nothing when a match exists. Errors (nothing
+    /// changes): as `board_size`.
+    pub fn board_definition(
+        &mut self,
+        params: &PartParams,
+        log: &mut ModelEdit,
+    ) -> Result<DefinitionId, ModelError> {
+        let size = self.board_size(params)?;
+        if let Some(definition) = self.find_board_definition(params) {
+            return Ok(definition);
+        }
+        let stock = params.stock();
+        let base = self
+            .stock_item(stock)
+            .map(|item| item.name.clone())
+            .unwrap_or_default();
+        let name = unique_definition_name(self, &base, false);
+        let mut local = ModelEdit::new();
+        let definition = self.add_definition(
+            crate::model::DefinitionInfo { name, group: false },
+            &mut local,
+        );
+        let outcome = (|| -> Result<(), ModelError> {
+            insert_box(self, definition, size, &mut local)?;
+            self.set_made_from(definition, Some(stock), &mut local)?;
+            let record = ModelRecord::Stock(StockRecord::SetBoard {
+                definition,
+                from: None,
+                to: Some(params.clone()),
+            });
+            self.apply(&record)?;
+            local.records.push(record);
+            Ok(())
+        })();
+        if let Err(error) = outcome {
+            let _ = self.apply_edit(&local.inverse());
+            return Err(error);
+        }
+        log.records.extend(local.records);
+        Ok(definition)
+    }
+
+    /// Place a board or panel in `body` at `transform` (definition coordinates into the
+    /// body's): `board_definition`, then one unnamed, unpainted instance. Returns the
+    /// instance. Errors (nothing changes): `MissingBody`, then as `board_size`.
+    pub fn add_board(
+        &mut self,
+        body: BodyId,
+        params: &PartParams,
+        transform: DMat4,
+        log: &mut ModelEdit,
+    ) -> Result<InstanceId, ModelError> {
+        if self.body(body).is_none() {
+            return Err(ModelError::MissingBody(body));
+        }
+        self.board_size(params)?;
+        let mut local = ModelEdit::new();
+        let outcome = (|| -> Result<InstanceId, ModelError> {
+            let definition = self.board_definition(params, &mut local)?;
+            let instance = Instance {
+                definition,
+                transform,
+                name: String::new(),
+                material: None,
+            };
+            self.add_instance(body, instance, &mut local)
+        })();
+        match outcome {
+            Ok(instance) => {
+                log.records.extend(local.records);
+                Ok(instance)
+            }
+            Err(error) => {
+                let _ = self.apply_edit(&local.inverse());
+                Err(error)
+            }
+        }
+    }
+
+    /// Give one instance of a board or panel new values: point it at `board_definition(params)`
+    /// (its transform, name, material and tag stay). Nothing is appended when that is already
+    /// its definition. The definition it leaves is removed when nothing uses it any more (see
+    /// the spec). Errors (nothing changes): `UnknownInstance`, `NotBoard` (its definition has
+    /// no values), then as `board_size`.
+    pub fn set_board_params(
+        &mut self,
+        instance: InstanceId,
+        params: &PartParams,
+        log: &mut ModelEdit,
+    ) -> Result<(), ModelError> {
+        let location = self
+            .instance_location(instance)
+            .ok_or(ModelError::UnknownInstance(instance))?;
+        let definition = self
+            .body(location)
+            .and_then(|body| body.instance(instance))
+            .map(|instance| instance.definition)
+            .ok_or(ModelError::UnknownInstance(instance))?;
+        if self.board_params(definition).is_none() {
+            return Err(ModelError::NotBoard(definition));
+        }
+        self.board_size(params)?;
+        let mut local = ModelEdit::new();
+        let outcome = (|| -> Result<(), ModelError> {
+            let new_definition = self.board_definition(params, &mut local)?;
+            if new_definition == definition {
+                return Ok(());
+            }
+            let mut updated = self
+                .body(location)
+                .and_then(|body| body.instance(instance))
+                .cloned()
+                .ok_or(ModelError::UnknownInstance(instance))?;
+            updated.definition = new_definition;
+            self.set_instance(location, instance, updated, &mut local)?;
+
+            if self.instances_of(definition).is_empty() {
+                let old_body = BodyId::Definition(definition);
+                let removable = self.body(old_body).is_some_and(|body| {
+                    body.instances().next().is_none() && body.guides().is_empty()
+                });
+                if removable {
+                    let (curves, faces, edges, vertices, materials) = {
+                        let body = self.body(old_body).expect("body checked");
+                        let geometry = body.geometry();
+                        (
+                            geometry.curves().map(|(id, _)| id).collect::<Vec<_>>(),
+                            geometry.faces().map(|(id, _)| id).collect::<Vec<_>>(),
+                            geometry.edges().map(|(id, _)| id).collect::<Vec<_>>(),
+                            geometry.vertices().map(|(id, _)| id).collect::<Vec<_>>(),
+                            body.face_material_entries().collect::<Vec<_>>(),
+                        )
+                    };
+                    self.edit_geometry(
+                        old_body,
+                        &mut local,
+                        |ctx, edit| -> Result<(), TopoError> {
+                            for curve in curves {
+                                ctx.delete_curve(curve, edit)?;
+                            }
+                            for face in faces {
+                                ctx.delete_face(face, edit)?;
+                            }
+                            for edge in edges {
+                                ctx.delete_edge(edge, edit)?;
+                            }
+                            for vertex in vertices {
+                                ctx.delete_vertex(vertex, edit)?;
+                            }
+                            Ok(())
+                        },
+                    )?
+                    .map_err(ModelError::Topo)?;
+                    for (face, _) in materials {
+                        self.set_face_materials(
+                            old_body,
+                            face,
+                            FaceMaterials::default(),
+                            &mut local,
+                        )?;
+                    }
+                    self.remove_definition(definition, &mut local)?;
+                }
+            }
+            Ok(())
+        })();
+        match outcome {
+            Ok(()) => {
+                log.records.extend(local.records);
+                Ok(())
+            }
+            Err(error) => {
+                let _ = self.apply_edit(&local.inverse());
+                Err(error)
+            }
+        }
+    }
+
+    /// Drop the definition's values, keeping its geometry and its "made from" stock item.
+    /// Returns whether it had values; nothing is appended when it had none. Errors:
+    /// `MissingDefinition`.
+    pub fn turn_freeform(
+        &mut self,
+        definition: DefinitionId,
+        log: &mut ModelEdit,
+    ) -> Result<bool, ModelError> {
+        if self.definition(definition).is_none() {
+            return Err(ModelError::MissingDefinition(definition));
+        }
+        let Some(from) = self.board_params(definition).cloned() else {
+            return Ok(false);
+        };
+        let record = ModelRecord::Stock(StockRecord::SetBoard {
+            definition,
+            from: Some(from),
+            to: None,
+        });
+        self.apply(&record)?;
+        log.records.push(record);
+        Ok(true)
+    }
+
+    /// Apply a `StockRecord::SetBoard` (called by `apply_stock_record`). On error, nothing
+    /// changes.
+    pub(crate) fn apply_board_record(
+        &mut self,
+        definition: DefinitionId,
+        from: Option<&PartParams>,
+        to: Option<&PartParams>,
+    ) -> Result<(), ModelError> {
+        if self.definition(definition).is_none() {
+            return Err(ModelError::MissingDefinition(definition));
+        }
+        if let Some(params) = to {
+            self.board_size(params)?;
+            if self.made_from(definition) != Some(params.stock()) {
+                return Err(ModelError::BadBoard);
+            }
+        }
+        if self.stock_store().boards().get(&definition) != from {
+            return Err(ModelError::Mismatch);
+        }
+        match to {
+            Some(params) => {
+                self.stock_store_mut()
+                    .boards_mut()
+                    .insert(definition, params.clone());
+            }
+            None => {
+                self.stock_store_mut().boards_mut().remove(&definition);
+            }
+        }
+        Ok(())
+    }
+}

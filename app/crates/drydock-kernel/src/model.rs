@@ -428,8 +428,8 @@ pub enum ModelError {
     BadAttrKey,
     /// A non-finite number or length, or a text that is too long (`meta::attr_value_is_good`).
     BadAttrValue,
-    /// A `RemoveDefinition` record for a definition that still has a source, an attribute or
-    /// a stock item it is made from.
+    /// A `RemoveDefinition` record for a definition that still has a source, an attribute,
+    /// a stock item it is made from, or board or panel values.
     DefinitionHasMeta(DefinitionId),
     /// A `RemoveMaterial` record for a material that still has a source.
     MaterialHasSource(MaterialId),
@@ -438,8 +438,19 @@ pub enum ModelError {
     /// A stock item with a blank name or a size that isn't finite and > 0, or too many
     /// lengths (`stock_items::stock_item_is_good`).
     BadStockItem,
-    /// A `RemoveStock` record while a definition is still made from the item.
+    /// A `RemoveStock` record while a definition is still made from the item; a `SetStock`
+    /// that changes the kind or a size of an item a board or panel is made from
+    /// (`docs/specs/m14-board-kernel.md`).
     StockInUse(StockId),
+    /// Board or panel values that don't fit their stock item: the wrong kind of item, a
+    /// length that isn't finite and > 0, or a rip, planed thickness or panel size bigger than
+    /// the stock (`docs/specs/m14-board-kernel.md`). Also a `SetBoard` record for a
+    /// definition not made from the values' stock item.
+    BadBoard,
+    /// The definition has no board or panel values.
+    NotBoard(DefinitionId),
+    /// A `SetMadeFrom` record that would change the stock item of a board or panel definition.
+    DefinitionIsBoard(DefinitionId),
 }
 
 /// A broken model invariant found by `Model::validate`.
@@ -1032,6 +1043,7 @@ impl Model {
         for key in keys {
             self.remove_attr(id, &key, &mut clearing)?;
         }
+        self.turn_freeform(id, &mut clearing)?;
         self.set_made_from(id, None, &mut clearing)?;
         let record = ModelRecord::RemoveDefinition(id, info);
         if let Err(error) = self.apply(&record) {
@@ -1308,6 +1320,7 @@ impl Model {
                 if self.source(SourceTarget::Definition(*id)).is_some()
                     || self.attrs(*id).next().is_some()
                     || self.made_from(*id).is_some()
+                    || self.stock_store().boards().contains_key(id)
                 {
                     return Err(ModelError::DefinitionHasMeta(*id));
                 }

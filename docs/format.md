@@ -45,6 +45,8 @@ Then, one per line:
 | `stockitem <id> board <thickness> <width> <grain> <material> <name> <nominal> [<length>]...` | (version 10) a board stock item (`drydock_kernel::stock_items::StockItem`, `docs/specs/m14-stock-items.md`): actual thickness and width in meters; `grain` is `length`, `width` or `none`; `material` is a material id or `-`; `name` and `nominal` are strings; then zero or more lengths in meters, in the item's order; the material must already exist; anywhere before `end` |
 | `stockitem <id> sheet <thickness> <length> <width> <grain> <material> <name> <nominal>` | (version 10) a sheet stock item: thickness, then one sheet's length and width, in meters; the other fields as for a board |
 | `madefrom <definition id> <stock id>` | (version 10) the definition is made from the stock item; both must already exist; at most one per definition; anywhere before `end` |
+| `board <definition id> <stock id> <length> <rip> <planed>` | (version 10) the definition is a board (`drydock_kernel::board::BoardParams`, `docs/specs/m14-board-kernel.md`): cut from the board stock item to `length` meters, ripped to `rip` meters wide and planed to `planed` meters thick, each of those two a real or `-` for the stock's own size; the definition must already be made from that stock item; at most one `board` or `panel` per definition; anywhere before `end` |
+| `panel <definition id> <stock id> <length> <width>` | (version 10) the definition is a panel (`drydock_kernel::board::PanelParams`) cut from the sheet stock item, `length` by `width` meters; otherwise as `board` |
 | `attr <definition id> <key> <type> <value>` | (version 10) a typed attribute of the definition (`drydock_kernel::meta::AttrValue`): `key` is a string following the key grammar below; `type` is `text` (`value` a string), `number` (a real), `length` (a real, meters) or `bool` (`on` or `off`); the definition must already exist; keys are unique per definition; anywhere before `end` |
 | `body root` / `body <definition id>` | the following geometry, paint and instance records belong to this body; each body appears at most once |
 | `vertex <id> <x> <y> <z>` | a vertex |
@@ -71,8 +73,8 @@ values. A `guide` record in a version 1 file is an unknown record; a `texmap` re
 version 1 or 2 file is too, a `geolocation` or `sun` record in a version 1 to 3 file, and a
 `units` record in a version 1 to 4 file, a `curve` record in a version 1 to 5 file, and a
 `tag` or `tagged` record in a version 1 to 6 file, a `background` record in a version 1 to 7
-file, a `stock` record in a version 1 to 8 file, and a `source`, `attr`, `stockitem` or `madefrom` record in a
-version 1 to 9 file.
+file, a `stock` record in a version 1 to 8 file, and a `source`, `attr`, `stockitem`, `madefrom`,
+`board` or `panel` record in a version 1 to 9 file.
 A `curve` record needs at least 17 tokens, finite numbers and `u64` ids; its vertices must
 exist in the current body (else it is rejected with the first missing one), and the curve
 must fit them (`curve::fits`: vertices on the circle in order from `start` to `end`, each
@@ -106,6 +108,16 @@ whitespace, a size that isn't `> 0`, more than 64 lengths) are rejected (`IdInUs
 A `madefrom` record has exactly 3 tokens, both `u64` ids, else it is a bad field; a second
 `madefrom` record for the same definition is a bad field too. A definition or stock item that
 doesn't exist yet is rejected (`MissingDefinition`, `MissingStock`).
+A `board` record has exactly 6 tokens and a `panel` record exactly 5: two `u64` ids, then
+finite reals (for a board, the rip and planed values may each be the bare word `-`), else it
+is a bad field; a second `board` or `panel` record for the same definition is a bad field too.
+A definition that doesn't exist yet is rejected (`MissingDefinition`), so is a stock item
+that doesn't exist (`MissingStock`), and values that don't fit (`BadBoard`): a definition
+not made from that stock item, the wrong kind of item (a `board` needs a board item, a
+`panel` a sheet item), a length or width that isn't `> 0`, a rip wider or a planed value
+thicker than the item, a panel longer or wider than the sheet (by more than the model's
+tolerance, 1e-5 m; the sheet's length and width are not swapped). The geometry of the
+definition's body isn't compared with the values.
 An `attr` record has exactly 5 tokens: a `u64` id, the key as a quoted string, the bare type
 word and a value of that type (a quoted string for `text`, a finite real for `number` and
 `length`, the bare word `on` or `off` for `bool`), else it is a bad field; a second `attr`
@@ -144,7 +156,9 @@ Exactly this order, one space between tokens, every line ending in `\n`:
    a source;
 5. `definition` records, ascending id; each is followed by its `source definition` record if
    it has a source, then its `attr` records in ascending key order (byte order), then its
-   `madefrom` record if it is made from a stock item;
+   `madefrom` record if it is made from a stock item, then its `board` or `panel` record if
+   it has board or panel values (reals with `f64`'s `Display`, `-` for an unset rip or
+   planed value);
 6. `tag` records, ascending id;
 7. `body root`, then `body <id>` for every definition in ascending id (written even when
    the body is empty); inside each body: `vertex` records, then `edge`, `face`, `curve`,
@@ -172,6 +186,6 @@ the target. If anything fails, the temporary file is removed and the target is u
 - 7 (M10): adds `tag` and `tagged` records.
 - 8 (M10): adds the `background` record.
 - 9 (M14): adds the `stock` record.
-- 10 (M14): adds the `source`, `attr`, `stockitem` and `madefrom` records.
+- 10 (M14): adds the `source`, `attr`, `stockitem`, `madefrom`, `board` and `panel` records.
 
 A later version may add records; a reader for version N reads every version up to N.
