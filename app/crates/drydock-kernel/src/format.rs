@@ -560,6 +560,7 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
                     length,
                     rip,
                     planed,
+                    ends: _,
                 }) => {
                     check_finite(*length)?;
                     if let Some(rip) = rip {

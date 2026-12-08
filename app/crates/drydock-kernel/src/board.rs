@@ -17,6 +17,11 @@
 //! Axes of a board or panel definition: the box runs from the origin to
 //! `(length, width, thickness)`: length along +x, width along +y, thickness along +z. End 0
 //! is the face at x = 0, end 1 the face at x = length.
+//!
+//! A board's ends may be cut at an angle (`EndCut`, `docs/specs/m14-end-cuts.md`): each end
+//! face then leans, but the board still spans x = 0 to x = length (the long-point length),
+//! keeps its 8 corners, 12 edges and 6 faces in the same order, and stays a closed solid
+//! with planar faces.
 
 use std::collections::BTreeMap;
 
@@ -31,14 +36,60 @@ use crate::model::{
 use crate::stock_items::{StockId, StockKind, StockRecord};
 use crate::topology::{EdgeId, EdgeUse, Face, Loop, TopoError, VertexId};
 
-/// A board's values. Build with `BoardParams::new` and set the optional fields; later tasks
-/// add fields (end cuts), so outside this crate a struct literal isn't possible.
+/// The largest miter or bevel angle, in degrees, either sign (inclusive).
+pub const MAX_END_ANGLE: f64 = 80.0;
+
+/// Two end cut angles match when they differ by at most this many degrees; an angle within
+/// this of 0 counts as no cut in `end_cut_text`.
+pub const END_ANGLE_TOL: f64 = 1e-6;
+
+/// How one end of a board is cut, in degrees; both 0 (the default) is a square end. Each
+/// angle is finite and at most `MAX_END_ANGLE` either way.
+///
+/// The end face is the plane through the end's long point that leans by `miter` about the
+/// thickness axis (z) and by `bevel` about the width axis (y). Measured inward from the end's
+/// long point along x, the cut takes away `inset(y, z) = tan(miter)·y + tan(bevel)·z` less
+/// its smallest value over the four corners of the cross-section (so the least inset is 0):
+/// a positive miter makes the end shorter along the back face (y = width), a
+/// negative one along the front face (y = 0); a positive bevel makes it shorter along the
+/// top face (z = thickness), a negative one along the bottom (z = 0). The same rule holds at
+/// both ends, so a board with the same positive miter at both ends is shorter along its back
+/// (a picture frame side), and one with opposite miters is a parallelogram.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EndCut {
+    /// About the thickness axis (z), cutting across the width; degrees.
+    pub miter: f64,
+    /// About the width axis (y), cutting across the thickness; degrees.
+    pub bevel: f64,
+}
+
+impl EndCut {
+    /// A square end.
+    pub const SQUARE: EndCut = EndCut {
+        miter: 0.0,
+        bevel: 0.0,
+    };
+
+    pub fn new(miter: f64, bevel: f64) -> EndCut {
+        EndCut { miter, bevel }
+    }
+
+    /// Both angles exactly 0.
+    pub fn is_square(&self) -> bool {
+        self.miter == 0.0 && self.bevel == 0.0
+    }
+}
+
+/// A board's values. Build with `BoardParams::new` and set the other fields; later tasks may
+/// add fields, so outside this crate a struct literal isn't possible.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct BoardParams {
     /// A board stock item (`StockKind::Board`).
     pub stock: StockId,
-    /// Along x, meters; finite and > 0. May be longer than every length the item lists.
+    /// Along x, meters; finite and > 0: the long-point length, from the farthest point of
+    /// end 0 (x = 0) to the farthest point of end 1 (x = length), whatever the end cuts. May
+    /// be longer than every length the item lists.
     pub length: f64,
     /// Along y, meters: the width ripped to; `None` is the stock's full width. When set,
     /// finite, > 0 and at most the stock's width (+ `geom::LINEAR_TOL`).
@@ -46,16 +97,20 @@ pub struct BoardParams {
     /// Along z, meters: the thickness planed to; `None` is the stock's full thickness. When
     /// set, finite, > 0 and at most the stock's thickness (+ `geom::LINEAR_TOL`).
     pub planed: Option<f64>,
+    /// The cuts at end 0 (x = 0) and end 1 (x = length). The cuts may not meet: along each of
+    /// the four long edges, more than `geom::LINEAR_TOL` of the board is left between them.
+    pub ends: [EndCut; 2],
 }
 
 impl BoardParams {
-    /// A board of `stock` cut to `length`, full width and thickness.
+    /// A board of `stock` cut to `length`, full width and thickness, square ends.
     pub fn new(stock: StockId, length: f64) -> BoardParams {
         BoardParams {
             stock,
             length,
             rip: None,
             planed: None,
+            ends: [EndCut::SQUARE; 2],
         }
     }
 }
@@ -126,9 +181,33 @@ fn optional_close(a: Option<f64>, b: Option<f64>) -> bool {
     }
 }
 
+/// Whether two pairs of end cuts match: each of the four angles, end by end, within
+/// `END_ANGLE_TOL`. (Ends are not swapped and signs are not flipped.)
+pub fn ends_match(a: &[EndCut; 2], b: &[EndCut; 2]) -> bool {
+    let _ = (a, b);
+    unimplemented!("m14-end-cuts")
+}
+
+/// The end cuts as the cut list shows them (see the spec): `""` for square ends,
+/// `"45° miter one end"`, `"45° miter, 30° bevel both ends"`,
+/// `"45° miter one end; 22.5° miter other end"`.
+pub fn end_cut_text(ends: &[EndCut; 2]) -> String {
+    let _ = ends;
+    unimplemented!("m14-end-cuts")
+}
+
+/// The eight corners of a board of `size` (length, width, thickness) with these end cuts, in
+/// the box's vertex order: (end 0, y 0), (end 1, y 0), (end 1, y W), (end 0, y W) at z = 0,
+/// then the same four at z = T. With square ends, the corners of the box from the origin to
+/// `size`. Doesn't check the values.
+pub fn board_corners(size: DVec3, ends: &[EndCut; 2]) -> [DVec3; 8] {
+    let _ = (size, ends);
+    unimplemented!("m14-end-cuts")
+}
+
 /// Whether two sets of values describe the same board or panel: the same variant and stock
-/// item, every length within `geom::LINEAR_TOL`, and an optional value set on both or on
-/// neither.
+/// item, every length within `geom::LINEAR_TOL`, an optional value set on both or on
+/// neither, and a board's end cuts matching (`ends_match`).
 pub fn params_match(a: &PartParams, b: &PartParams) -> bool {
     match (a, b) {
         (PartParams::Board(a), PartParams::Board(b)) => {
@@ -231,8 +310,10 @@ impl Model {
 
     /// The box the values make: (length, width, thickness) in meters, along x, y and z. A
     /// board's width and thickness are its rip and planed values, or the stock's width and
-    /// thickness when unset; a panel's thickness is the sheet's. Errors: `MissingStock`; then
-    /// `BadBoard` when the stock item is the wrong kind or a value breaks its rule.
+    /// thickness when unset; a panel's thickness is the sheet's. End cuts don't change it
+    /// (the length is the long-point length). Errors: `MissingStock`; then `BadBoard` when the
+    /// stock item is the wrong kind or a value breaks its rule (end cuts too: an angle past
+    /// `MAX_END_ANGLE`, or cuts that meet).
     pub fn board_size(&self, params: &PartParams) -> Result<DVec3, ModelError> {
         let item = self
             .stock_item(params.stock())

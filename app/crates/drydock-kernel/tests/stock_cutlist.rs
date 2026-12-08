@@ -68,6 +68,7 @@ fn row(
         quantity: q,
         stock,
         oversize: false,
+        ends: Default::default(),
     }
 }
 
