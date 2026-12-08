@@ -38,6 +38,7 @@ mod faces;
 pub mod format;
 pub mod geom;
 pub mod infer;
+pub mod meta;
 pub mod model;
 pub mod movemerge;
 pub mod offset;

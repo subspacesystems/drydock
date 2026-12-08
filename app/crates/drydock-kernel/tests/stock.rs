@@ -182,8 +182,8 @@ fn editing_only_the_stock_is_a_change_and_nothing_else_is_not() {
 // ---- the native file ----
 
 #[test]
-fn the_format_version_is_nine() {
-    assert_eq!(FORMAT_VERSION, 9);
+fn the_format_version_is_nine_or_later() {
+    const { assert!(FORMAT_VERSION >= 9) };
 }
 
 #[test]

@@ -1,9 +1,9 @@
-# Native model file, version 9
+# Native model file, version 10
 
 The native file stores a whole `Model` (`drydock-kernel`, `src/model.rs`): materials,
 definitions, and for the root and every definition its geometry (vertices, edges, faces,
 curves),
-face materials, instances and guides, plus the model's tags and which instances carry them, its geolocation, shadow settings, length format and background. Code: `drydock_kernel::format`. Owner: orchestrator.
+face materials, instances and guides, plus the model's tags and which instances carry them, where library items came from, the attributes of definitions, its geolocation, shadow settings, length format and background. Code: `drydock_kernel::format`. Owner: orchestrator.
 
 Design goals: exact round trip (ids and every number come back bit for bit), readable and
 diffable, no dependencies, easy to extend. Lengths are meters.
@@ -41,6 +41,8 @@ Then, one per line:
 | `material <id> <r> <g> <b> <a> <name> <texture> <width> <height>` | (version 3) the material's texture and the size one copy of it covers, in meters; both finite and `> 0` |
 | `stock <material id> sheet <width> <height>` | (version 9) the material's stock is sheets of that size, in meters, both finite and `> 0`; the material must already exist; at most one per material; a material without one is stock `Board` |
 | `definition <id> <kind> <name>` | `kind` is `component` or `group`; the new definition's body is empty |
+| `source definition <id> <library> <item> <version>` / `source material <id> <library> <item> <version>` | (version 10) the library item the definition or material was inserted from (`drydock_kernel::meta::Source`, `docs/specs/m14-format-source-attr.md`): three strings, the library's stable id, the item's id in that library and its version; the definition or material must already exist; at most one per definition and one per material; anywhere before `end` |
+| `attr <definition id> <key> <type> <value>` | (version 10) a typed attribute of the definition (`drydock_kernel::meta::AttrValue`): `key` is a string following the key grammar below; `type` is `text` (`value` a string), `number` (a real), `length` (a real, meters) or `bool` (`on` or `off`); the definition must already exist; keys are unique per definition; anywhere before `end` |
 | `body root` / `body <definition id>` | the following geometry, paint and instance records belong to this body; each body appears at most once |
 | `vertex <id> <x> <y> <z>` | a vertex |
 | `edge <id> <v1> <v2>` | an edge from `v1` to `v2` (order kept) |
@@ -66,7 +68,8 @@ values. A `guide` record in a version 1 file is an unknown record; a `texmap` re
 version 1 or 2 file is too, a `geolocation` or `sun` record in a version 1 to 3 file, and a
 `units` record in a version 1 to 4 file, a `curve` record in a version 1 to 5 file, and a
 `tag` or `tagged` record in a version 1 to 6 file, a `background` record in a version 1 to 7
-file, and a `stock` record in a version 1 to 8 file.
+file, a `stock` record in a version 1 to 8 file, and a `source` or `attr` record in a version 1
+to 9 file.
 A `curve` record needs at least 17 tokens, finite numbers and `u64` ids; its vertices must
 exist in the current body (else it is rejected with the first missing one), and the curve
 must fit them (`curve::fits`: vertices on the circle in order from `start` to `end`, each
@@ -85,6 +88,21 @@ reals, else it is a bad field; a second `stock` record for the same material is 
 too. A material that doesn't exist yet is rejected (`MissingMaterial`), and a size the
 model refuses (non-finite, or not positive on both axes) is rejected (`BadStock`). Files of
 version 8 and older load every material as `Board`.
+A `source` record has exactly 6 tokens: the bare word `definition` or `material`, a `u64` id
+and three quoted strings, else it is a bad field; a second `source` record for the same
+definition or the same material is a bad field too. A definition or material that doesn't
+exist yet is rejected (`MissingDefinition`, `MissingMaterial`), and so is a field that is
+empty, longer than 256 bytes or holds a control character (`BadSource`).
+An `attr` record has exactly 5 tokens: a `u64` id, the key as a quoted string, the bare type
+word and a value of that type (a quoted string for `text`, a finite real for `number` and
+`length`, the bare word `on` or `off` for `bool`), else it is a bad field; a second `attr`
+record with the same key for the same definition is a bad field too. A definition that
+doesn't exist yet is rejected (`MissingDefinition`), a key outside the grammar is rejected
+(`BadAttrKey`), and a text longer than 4096 bytes is rejected (`BadAttrValue`).
+Key grammar: 1 to 64 bytes, one or more segments joined by single dots; a segment starts with
+a lowercase ASCII letter and goes on with lowercase ASCII letters, digits, `_` or `-`
+(`width`, `shop.finish`, `board.rip-width_2`). Files of version 9 and older load with no
+sources and no attributes.
 Values the model refuses (out of range, an invalid date, 7 decimals, a 1/3 fraction, a
 color channel below 0 or above 1) are rejected with `BadSettings`.
 
@@ -95,7 +113,8 @@ model refuses (non-finite or not positive) is rejected.
 
 ## What writers produce
 Exactly this order, one space between tokens, every line ending in `\n`:
-1. the header, with the lowest version that holds the model: `9` when a material's stock
+1. the header, with the lowest version that holds the model: `10` when a definition or
+   material has a source or a definition has an attribute; else `9` when a material's stock
    is a sheet; else `8` when the background settings differ from their defaults; else `7`
    when the model has a tag;
    else `6` when a body has a curve;
@@ -107,8 +126,9 @@ Exactly this order, one space between tokens, every line ending in `\n`:
    from its default;
 3. `material` records, ascending id; in version 3 a texture also writes its width and
    height; a `stock` record follows its `material`, only for a material whose stock is a
-   sheet;
-4. `definition` records, ascending id;
+   sheet; then, for a material with a source, its `source material` record;
+4. `definition` records, ascending id; each is followed by its `source definition` record if
+   it has a source, then its `attr` records in ascending key order (byte order);
 5. `tag` records, ascending id;
 6. `body root`, then `body <id>` for every definition in ascending id (written even when
    the body is empty); inside each body: `vertex` records, then `edge`, `face`, `curve`,
@@ -136,5 +156,6 @@ the target. If anything fails, the temporary file is removed and the target is u
 - 7 (M10): adds `tag` and `tagged` records.
 - 8 (M10): adds the `background` record.
 - 9 (M14): adds the `stock` record.
+- 10 (M14): adds the `source` and `attr` records.
 
 A later version may add records; a reader for version N reads every version up to N.
