@@ -30,12 +30,14 @@ pub mod click;
 pub mod component;
 pub mod copy;
 pub mod curve;
+#[path = "cutlist_end_cuts.rs"]
 pub mod cutlist;
 pub mod editpath;
 pub mod erase;
 pub mod explode;
 pub mod faceoffset;
 mod faces;
+#[path = "format_end_cuts.rs"]
 pub mod format;
 pub mod geom;
 pub mod infer;

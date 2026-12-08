@@ -181,19 +181,52 @@ fn optional_close(a: Option<f64>, b: Option<f64>) -> bool {
     }
 }
 
+/// How far in from an end's long point the end face is at (y, z) of the cross-section.
+fn end_inset(cut: EndCut, y: f64, z: f64, width: f64, thickness: f64) -> f64 {
+    let m = cut.miter.to_radians().tan();
+    let b = cut.bevel.to_radians().tan();
+    m * y + b * z - (m * width).min(0.0) - (b * thickness).min(0.0)
+}
+
 /// Whether two pairs of end cuts match: each of the four angles, end by end, within
 /// `END_ANGLE_TOL`. (Ends are not swapped and signs are not flipped.)
 pub fn ends_match(a: &[EndCut; 2], b: &[EndCut; 2]) -> bool {
-    let _ = (a, b);
-    unimplemented!("m14-end-cuts")
+    a.iter().zip(b.iter()).all(|(a, b)| {
+        (a.miter - b.miter).abs() <= END_ANGLE_TOL && (a.bevel - b.bevel).abs() <= END_ANGLE_TOL
+    })
+}
+
+/// One end's description: the miter and bevel that are not within `END_ANGLE_TOL` of 0,
+/// miter first, joined by `", "`.
+fn end_description(cut: EndCut) -> String {
+    let angle = |value: f64| {
+        let text = format!("{:.1}", value.abs());
+        let text = text.strip_suffix(".0").unwrap_or(&text);
+        format!("{text}°")
+    };
+    let mut parts = Vec::new();
+    if cut.miter.abs() > END_ANGLE_TOL {
+        parts.push(format!("{} miter", angle(cut.miter)));
+    }
+    if cut.bevel.abs() > END_ANGLE_TOL {
+        parts.push(format!("{} bevel", angle(cut.bevel)));
+    }
+    parts.join(", ")
 }
 
 /// The end cuts as the cut list shows them (see the spec): `""` for square ends,
 /// `"45° miter one end"`, `"45° miter, 30° bevel both ends"`,
 /// `"45° miter one end; 22.5° miter other end"`.
 pub fn end_cut_text(ends: &[EndCut; 2]) -> String {
-    let _ = ends;
-    unimplemented!("m14-end-cuts")
+    let first = end_description(ends[0]);
+    let second = end_description(ends[1]);
+    match (first.is_empty(), second.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => format!("{first} one end"),
+        (true, false) => format!("{second} one end"),
+        (false, false) if first == second => format!("{first} both ends"),
+        (false, false) => format!("{first} one end; {second} other end"),
+    }
 }
 
 /// The eight corners of a board of `size` (length, width, thickness) with these end cuts, in
@@ -201,8 +234,18 @@ pub fn end_cut_text(ends: &[EndCut; 2]) -> String {
 /// then the same four at z = T. With square ends, the corners of the box from the origin to
 /// `size`. Doesn't check the values.
 pub fn board_corners(size: DVec3, ends: &[EndCut; 2]) -> [DVec3; 8] {
-    let _ = (size, ends);
-    unimplemented!("m14-end-cuts")
+    let (width, thickness) = (size.y, size.z);
+    let mut corners = [DVec3::ZERO; 8];
+    let mut index = 0;
+    for z in [0.0, thickness] {
+        for (end, y) in [(0, 0.0), (1, 0.0), (1, width), (0, width)] {
+            let inset = end_inset(ends[end], y, z, width, thickness);
+            let x = if end == 0 { inset } else { size.x - inset };
+            corners[index] = DVec3::new(x, y, z);
+            index += 1;
+        }
+    }
+    corners
 }
 
 /// Whether two sets of values describe the same board or panel: the same variant and stock
@@ -215,6 +258,7 @@ pub fn params_match(a: &PartParams, b: &PartParams) -> bool {
                 && close(a.length, b.length)
                 && optional_close(a.rip, b.rip)
                 && optional_close(a.planed, b.planed)
+                && ends_match(&a.ends, &b.ends)
         }
         (PartParams::Panel(a), PartParams::Panel(b)) => {
             a.stock == b.stock && close(a.length, b.length) && close(a.width, b.width)
@@ -233,23 +277,18 @@ const BOX_FACES: [&[usize]; 6] = [
     &[3, 0, 4, 7],
 ];
 
-/// Put a clean box from the origin to `size` into the definition's fresh body.
+/// Put a clean hexahedron with these eight corners (`board_corners` order) into the
+/// definition's fresh body.
 fn insert_box(
     model: &mut Model,
     definition: DefinitionId,
-    size: DVec3,
+    corners: [DVec3; 8],
     log: &mut ModelEdit,
 ) -> Result<(), ModelError> {
     let body = BodyId::Definition(definition);
     model
         .edit_geometry(body, log, |ctx, edit| -> Result<(), TopoError> {
-            let mut points = Vec::with_capacity(8);
-            for z in [0.0, size.z] {
-                for (x, y) in [(0.0, 0.0), (size.x, 0.0), (size.x, size.y), (0.0, size.y)] {
-                    points.push(DVec3::new(x, y, z));
-                }
-            }
-            let vertices: Vec<VertexId> = points
+            let vertices: Vec<VertexId> = corners
                 .iter()
                 .map(|&position| ctx.insert_vertex(position, edit))
                 .collect();
@@ -336,11 +375,29 @@ impl Model {
                 {
                     return Err(ModelError::BadBoard);
                 }
-                Ok(DVec3::new(
+                for cut in &board.ends {
+                    if !cut.miter.is_finite()
+                        || !cut.bevel.is_finite()
+                        || cut.miter.abs() > MAX_END_ANGLE
+                        || cut.bevel.abs() > MAX_END_ANGLE
+                    {
+                        return Err(ModelError::BadBoard);
+                    }
+                }
+                let size = DVec3::new(
                     board.length,
                     board.rip.unwrap_or(*width),
                     board.planed.unwrap_or(item.thickness),
-                ))
+                );
+                for (y, z) in [(0.0, 0.0), (size.y, 0.0), (0.0, size.z), (size.y, size.z)] {
+                    let remaining = board.length
+                        - end_inset(board.ends[0], y, z, size.y, size.z)
+                        - end_inset(board.ends[1], y, z, size.y, size.z);
+                    if remaining.is_nan() || remaining <= LINEAR_TOL {
+                        return Err(ModelError::BadBoard);
+                    }
+                }
+                Ok(size)
             }
             PartParams::Panel(panel) => {
                 let StockKind::Sheet { length, width } = &item.kind else {
@@ -389,8 +446,12 @@ impl Model {
             crate::model::DefinitionInfo { name, group: false },
             &mut local,
         );
+        let corners = match params {
+            PartParams::Board(board) => board_corners(size, &board.ends),
+            PartParams::Panel(_) => board_corners(size, &[EndCut::SQUARE; 2]),
+        };
         let outcome = (|| -> Result<(), ModelError> {
-            insert_box(self, definition, size, &mut local)?;
+            insert_box(self, definition, corners, &mut local)?;
             self.set_made_from(definition, Some(stock), &mut local)?;
             let record = ModelRecord::Stock(StockRecord::SetBoard {
                 definition,
