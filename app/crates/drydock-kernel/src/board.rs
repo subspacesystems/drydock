@@ -12,7 +12,7 @@
 //! changed by `StockRecord::SetBoard`.
 //!
 //! The values are plain numbers and a stock reference: never expressions, and never taken
-//! from another component or from the parent (ADR 005, boards and panels).
+//! from another component or from the parent (`docs/specs/m14-board-kernel.md`, design limit).
 //!
 //! Axes of a board or panel definition: the box runs from the origin to
 //! `(length, width, thickness)`: length along +x, width along +y, thickness along +z. End 0
