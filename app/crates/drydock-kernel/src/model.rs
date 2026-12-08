@@ -5,7 +5,8 @@
 //! instances placing definitions with a transform, and materials.
 //!
 //! Behaviour: `docs/specs/m1-model.md`, guides: `docs/specs/m3-guides-model.md`, tags:
-//! `docs/specs/m10-tags-kernel.md`. Like `topology`, every change is a `ModelRecord`
+//! `docs/specs/m10-tags-kernel.md`, sources and attributes: `docs/specs/m14-format-source-attr.md`.
+//! Like `topology`, every change is a `ModelRecord`
 //! that `ModelRecord::inverse` undoes; `UndoStack` keeps labelled `ModelEdit`s.
 
 use std::collections::BTreeMap;
@@ -14,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use glam::{DMat4, DVec2};
 
 use crate::background::Background;
+use crate::meta::{Meta, MetaRecord};
 use crate::sun::{Geolocation, ShadowSettings};
 use crate::tags::{TagId, TagRecord, Tags};
 use crate::tape::{Guide, GuideId, Guides};
@@ -268,6 +270,9 @@ pub enum ModelRecord {
         from: crate::background::Background,
         to: crate::background::Background,
     },
+    /// A change to a definition's or material's source, or to a definition's attributes
+    /// (`docs/specs/m14-format-source-attr.md`).
+    Meta(MetaRecord),
 }
 
 impl ModelRecord {
@@ -335,6 +340,7 @@ impl ModelRecord {
                 from: *to,
                 to: *from,
             },
+            ModelRecord::Meta(record) => ModelRecord::Meta(record.inverse()),
         }
     }
 }
@@ -410,6 +416,17 @@ pub enum ModelError {
     InstanceTagged(InstanceId),
     /// No instance with this id in any body.
     UnknownInstance(InstanceId),
+    /// A source with an empty or too long field, or a control character
+    /// (`meta::source_is_good`).
+    BadSource,
+    /// An attribute key that doesn't follow the key grammar (`meta::attr_key_is_good`).
+    BadAttrKey,
+    /// A non-finite number or length, or a text that is too long (`meta::attr_value_is_good`).
+    BadAttrValue,
+    /// A `RemoveDefinition` record for a definition that still has a source or an attribute.
+    DefinitionHasMeta(DefinitionId),
+    /// A `RemoveMaterial` record for a material that still has a source.
+    MaterialHasSource(MaterialId),
 }
 
 /// A broken model invariant found by `Model::validate`.
@@ -423,7 +440,7 @@ pub enum ModelViolation {
 }
 
 /// A whole model. Equality compares the root, definitions, materials, geolocation, shadow
-/// settings, length format and tags, not id counters.
+/// settings, length format, tags, background, sources and attributes, not id counters.
 #[derive(Clone, Debug, Default)]
 pub struct Model {
     root: Body,
@@ -439,6 +456,7 @@ pub struct Model {
     length_format: LengthFormat,
     tags: Tags,
     background: Background,
+    meta: Meta,
 }
 
 /// A process-unique identity; a clone takes a fresh one, so caches keyed on it never
@@ -470,6 +488,7 @@ impl PartialEq for Model {
             && self.length_format == other.length_format
             && self.tags == other.tags
             && self.background == other.background
+            && self.meta == other.meta
     }
 }
 
@@ -685,6 +704,16 @@ impl Model {
     /// The model's tags and their assignments (`docs/specs/m10-tags-kernel.md`).
     pub fn tags(&self) -> &Tags {
         &self.tags
+    }
+
+    /// The model's sources and attributes (`docs/specs/m14-format-source-attr.md`).
+    pub fn meta(&self) -> &Meta {
+        &self.meta
+    }
+
+    #[allow(dead_code)] // for `apply_meta_record` (m14-format-source-attr)
+    pub(crate) fn meta_mut(&mut self) -> &mut Meta {
+        &mut self.meta
     }
 
     pub(crate) fn tags_mut(&mut self) -> &mut Tags {
@@ -1402,6 +1431,7 @@ impl Model {
                 Ok(())
             }
             ModelRecord::Tag(record) => self.apply_tag_record(record),
+            ModelRecord::Meta(record) => self.apply_meta_record(record),
             ModelRecord::SetBackground { from, to } => {
                 if !to.is_valid() {
                     return Err(ModelError::BadSettings);
