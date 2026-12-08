@@ -143,7 +143,7 @@ pub fn cut_list_table(model: &Model, scope: &Scope, format: LengthFormat) -> Cut
                 oversize_parts,
                 ..
             } => {
-                let name = material_name(model, Some(material))
+                let name = material_name(model, material)
                     .unwrap_or("No material")
                     .to_string();
                 let thickness = size_cell(thickness, format);

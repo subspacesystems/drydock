@@ -15,6 +15,8 @@ fn row(name: &str, material: Option<MaterialId>, l: f64, w: f64, t: f64, q: usiz
         material,
         size: DVec3::new(l * IN, w * IN, t * IN),
         quantity: q,
+        stock: None,
+        oversize: false,
     }
 }
 
@@ -114,6 +116,8 @@ fn length_is_grouped_by_thickness() {
             material: Some(oak),
             size: DVec3::new(10.0 * IN, 3.0 * IN, 0.75 * IN + 1e-7),
             quantity: 3,
+            stock: None,
+            oversize: false,
         },
     ];
     let list = materials_list(&model, &rows);
@@ -164,6 +168,7 @@ fn sheets_are_counted_by_area_rounded_up() {
     assert_eq!(list.len(), 1);
     let MaterialLine::Sheets {
         material,
+        sheet_size,
         thickness,
         sheets,
         area,
@@ -172,7 +177,8 @@ fn sheets_are_counted_by_area_rounded_up() {
     else {
         panic!("{:?}", list[0]);
     };
-    assert_eq!(*material, ply);
+    assert_eq!(*material, Some(ply));
+    assert_eq!(*sheet_size, DVec2::new(2.4384, 1.2192));
     assert!(near(*thickness, 0.75 * IN));
     assert_eq!(*sheets, 2);
     assert!(near(*area, 5760.0 * IN * IN), "{area}");
@@ -282,6 +288,8 @@ fn a_custom_sheet_size_fits_in_either_axis_order() {
             material: Some(m),
             size: DVec3::new(0.9, 0.45, 0.01),
             quantity: 3,
+            stock: None,
+            oversize: false,
         }];
         let list = materials_list(&model, &rows);
         let MaterialLine::Sheets {

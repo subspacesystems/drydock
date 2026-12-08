@@ -3,7 +3,8 @@
 
 //! Cut list: the parts of a model (component and group instances with faces of their own),
 //! their sizes, names and materials, grouped into rows with quantities
-//! (`docs/specs/m14-cutlist.md`).
+//! (`docs/specs/m14-cutlist.md`); the stock each part is made from and whether it is bigger
+//! than that stock (`docs/specs/m14-stock-items.md`).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +13,7 @@ use glam::{DMat4, DVec2, DVec3};
 
 use crate::geom;
 use crate::model::{Body, DefinitionId, Instance, InstanceId, MaterialId, Model, Stock};
+use crate::stock_items::{StockId, StockItem};
 use crate::topology::{Face, Loop};
 
 /// What a cut list covers.
@@ -32,13 +34,18 @@ pub struct Part {
     pub definition: DefinitionId,
     /// The instances from a root-level instance down to this part's own instance (last).
     pub path: Vec<InstanceId>,
-    /// The material covering the most of the part's own face area on the front side.
+    /// The material covering the most of the part's own face area on the front side; when
+    /// that is none, the material of the stock item the part is made from (if any).
     pub material: Option<MaterialId>,
     /// Length, width and thickness in meters (`x >= y >= z`).
     pub size: DVec3,
+    /// The stock item the part's definition is made from.
+    pub stock: Option<StockId>,
+    /// True when the part is made from a stock item and is bigger than it (`oversize`).
+    pub oversize: bool,
 }
 
-/// Parts with the same name, material and size, counted.
+/// Parts with the same name, material, stock and size, counted.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CutRow {
     pub name: String,
@@ -46,6 +53,21 @@ pub struct CutRow {
     /// Length, width and thickness in meters (`x >= y >= z`).
     pub size: DVec3,
     pub quantity: usize,
+    /// The stock item the row's parts are made from.
+    pub stock: Option<StockId>,
+    /// The `oversize` flag of the row's first part.
+    pub oversize: bool,
+}
+
+/// Whether a part of `size` (length, width, thickness, `x >= y >= z`, meters) is bigger than
+/// `item`: the item's three extents (thickness, then a board's width and longest listed
+/// length, or infinity when it lists none; a sheet's length and width), sorted longest
+/// first, are compared one by one with the part's, and any part extent more than
+/// `geom::LINEAR_TOL` over the matching item extent makes it oversize. Grain is not looked
+/// at.
+pub fn oversize(size: DVec3, item: &StockItem) -> bool {
+    let _ = (size, item);
+    unimplemented!()
 }
 
 /// The parts in `scope`, in walk order (depth first, ascending instance id at each level).
@@ -158,6 +180,10 @@ fn part(
         path: path.to_vec(),
         material: most_material(body, transform, inherited),
         size,
+        // TODO(m14-stock-items): the definition's stock, the oversize flag and the stock's
+        // material when the part has none.
+        stock: None,
+        oversize: false,
     }
 }
 
@@ -236,6 +262,9 @@ pub fn cut_list(model: &Model, scope: &Scope) -> Vec<CutRow> {
                 material: part.material,
                 size: part.size,
                 quantity: 1,
+                // TODO(m14-stock-items): group by stock too.
+                stock: part.stock,
+                oversize: part.oversize,
             }),
         }
     }
@@ -287,9 +316,14 @@ pub enum MaterialLine {
         /// the group), ascending.
         length_by_thickness: Vec<(f64, f64)>,
     },
-    /// Sheet stock of one thickness.
+    /// Sheet stock of one sheet size and one thickness: rows made from a sheet stock item, and
+    /// rows without a stock item whose material's stock type is a sheet.
     Sheets {
-        material: MaterialId,
+        /// The rows' material; `None` only for rows made from a sheet stock item that have no
+        /// material.
+        material: Option<MaterialId>,
+        /// One sheet's size in meters, the longer side first (`x >= y`).
+        sheet_size: DVec2,
         /// The group's thickness in meters (the smallest of the group).
         thickness: f64,
         /// `ceil(area / sheet area)`; 0 when no part fits.
@@ -380,7 +414,9 @@ pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
             };
 
             out.push(MaterialLine::Sheets {
-                material: *material,
+                // TODO(m14-stock-items): sheet stock items, groups by material and sheet size.
+                material: Some(*material),
+                sheet_size: DVec2::new(long, short),
                 thickness: first_t,
                 sheets,
                 area,
