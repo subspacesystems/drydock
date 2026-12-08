@@ -685,7 +685,11 @@ impl Model {
                 || b.face_material_entries()
                     .any(|(_, fm)| fm.front == Some(id) || fm.back == Some(id))
         };
-        used_by_body(&self.root) || self.definitions.values().any(|(_, b)| used_by_body(b))
+        used_by_body(&self.root)
+            || self.definitions.values().any(|(_, b)| used_by_body(b))
+            || self
+                .stock_items()
+                .any(|(_, item)| item.material == Some(id))
     }
 
     /// Whether placing an instance of `definition` in `body` would close a cycle.
@@ -732,12 +736,10 @@ impl Model {
     }
 
     /// The model's stock items and "made from" assignments (`docs/specs/m14-stock-items.md`).
-    #[allow(dead_code)]
     pub(crate) fn stock_store(&self) -> &StockItems {
         &self.stock
     }
 
-    #[allow(dead_code)]
     pub(crate) fn stock_store_mut(&mut self) -> &mut StockItems {
         &mut self.stock
     }
@@ -1030,6 +1032,7 @@ impl Model {
         for key in keys {
             self.remove_attr(id, &key, &mut clearing)?;
         }
+        self.set_made_from(id, None, &mut clearing)?;
         let record = ModelRecord::RemoveDefinition(id, info);
         if let Err(error) = self.apply(&record) {
             let _ = self.apply_edit(&clearing.inverse());
@@ -1304,6 +1307,7 @@ impl Model {
                 }
                 if self.source(SourceTarget::Definition(*id)).is_some()
                     || self.attrs(*id).next().is_some()
+                    || self.made_from(*id).is_some()
                 {
                     return Err(ModelError::DefinitionHasMeta(*id));
                 }

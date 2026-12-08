@@ -11,8 +11,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::meta::Source;
-use crate::model::{DefinitionId, MaterialId, Model, ModelEdit, ModelError};
+use crate::meta::{Source, source_is_good};
+use crate::model::{DefinitionId, MaterialId, Model, ModelEdit, ModelError, ModelRecord};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct StockId(pub u64);
@@ -106,8 +106,39 @@ impl StockItem {
 /// and a sheet's length and width are finite and > 0; a board lists at most
 /// `MAX_STOCK_LENGTHS` lengths. The nominal, grain, material and source are not looked at.
 pub fn stock_item_is_good(item: &StockItem) -> bool {
-    let _ = item;
-    unimplemented!()
+    if item.name.is_empty() || item.name.chars().all(char::is_whitespace) {
+        return false;
+    }
+    let positive = |value: f64| value.is_finite() && value > 0.0;
+    if !positive(item.thickness) {
+        return false;
+    }
+    match &item.kind {
+        StockKind::Board { width, lengths } => {
+            positive(*width)
+                && lengths.len() <= MAX_STOCK_LENGTHS
+                && lengths.iter().all(|length| positive(*length))
+        }
+        StockKind::Sheet { length, width } => positive(*length) && positive(*width),
+    }
+}
+
+/// The `AddStock` checks shared by adding and replacing an item.
+fn item_checks(model: &Model, item: &StockItem) -> Result<(), ModelError> {
+    if !stock_item_is_good(item) {
+        return Err(ModelError::BadStockItem);
+    }
+    if let Some(source) = &item.source
+        && !source_is_good(source)
+    {
+        return Err(ModelError::BadSource);
+    }
+    if let Some(material) = item.material
+        && model.material(material).is_none()
+    {
+        return Err(ModelError::MissingMaterial(material));
+    }
+    Ok(())
 }
 
 /// One primitive change to the stock items. `Remove*` and `Set*` records carry the old data.
@@ -160,7 +191,6 @@ pub struct StockItems {
     items: BTreeMap<StockId, StockItem>,
     made_from: BTreeMap<DefinitionId, StockId>,
     /// The id `Model::add_stock_item` hands out next; always past every id ever added.
-    #[allow(dead_code)]
     next: u64,
 }
 
@@ -180,35 +210,39 @@ impl StockItems {
 impl Model {
     /// The stock item with this id.
     pub fn stock_item(&self, id: StockId) -> Option<&StockItem> {
-        let _ = id;
-        unimplemented!()
+        self.stock_store().items.get(&id)
     }
 
     /// Every stock item, ascending id.
-    #[allow(unreachable_code)]
     pub fn stock_items(&self) -> impl Iterator<Item = (StockId, &StockItem)> + '_ {
-        unimplemented!();
-        std::iter::empty()
+        self.stock_store()
+            .items
+            .iter()
+            .map(|(id, item)| (*id, item))
     }
 
     /// The stock item the definition is made from; `None` when none or the definition doesn't
     /// exist.
     pub fn made_from(&self, definition: DefinitionId) -> Option<StockId> {
-        let _ = definition;
-        unimplemented!()
+        self.stock_store().made_from.get(&definition).copied()
     }
 
     /// Every (definition, stock item) "made from" pair, ascending definition id.
-    #[allow(unreachable_code)]
     pub fn made_from_entries(&self) -> impl Iterator<Item = (DefinitionId, StockId)> + '_ {
-        unimplemented!();
-        std::iter::empty()
+        self.stock_store()
+            .made_from
+            .iter()
+            .map(|(definition, stock)| (*definition, *stock))
     }
 
     /// The definitions made from `stock`, ascending.
     pub fn made_from_stock(&self, stock: StockId) -> Vec<DefinitionId> {
-        let _ = stock;
-        unimplemented!()
+        self.stock_store()
+            .made_from
+            .iter()
+            .filter(|(_, id)| **id == stock)
+            .map(|(definition, _)| *definition)
+            .collect()
     }
 
     /// Add a stock item as one record; returns its id (never one used before in this model).
@@ -218,8 +252,11 @@ impl Model {
         item: StockItem,
         log: &mut ModelEdit,
     ) -> Result<StockId, ModelError> {
-        let _ = (item, log);
-        unimplemented!()
+        let id = StockId(self.stock_store().next);
+        let record = StockRecord::AddStock(id, item);
+        self.apply(&ModelRecord::Stock(record.clone()))?;
+        log.records.push(ModelRecord::Stock(record));
+        Ok(id)
     }
 
     /// Replace the item as one record; nothing when it is unchanged. Errors (nothing
@@ -230,8 +267,18 @@ impl Model {
         item: StockItem,
         log: &mut ModelEdit,
     ) -> Result<(), ModelError> {
-        let _ = (id, item, log);
-        unimplemented!()
+        let from = self
+            .stock_item(id)
+            .cloned()
+            .ok_or(ModelError::MissingStock(id))?;
+        item_checks(self, &item)?;
+        if from == item {
+            return Ok(());
+        }
+        let record = StockRecord::SetStock { id, from, to: item };
+        self.apply(&ModelRecord::Stock(record.clone()))?;
+        log.records.push(ModelRecord::Stock(record));
+        Ok(())
     }
 
     /// Remove the item: first clear "made from" on every definition made from it (ascending
@@ -241,8 +288,17 @@ impl Model {
         id: StockId,
         log: &mut ModelEdit,
     ) -> Result<StockItem, ModelError> {
-        let _ = (id, log);
-        unimplemented!()
+        let item = self
+            .stock_item(id)
+            .cloned()
+            .ok_or(ModelError::MissingStock(id))?;
+        for definition in self.made_from_stock(id) {
+            self.set_made_from(definition, None, log)?;
+        }
+        let record = StockRecord::RemoveStock(id, item.clone());
+        self.apply(&ModelRecord::Stock(record.clone()))?;
+        log.records.push(ModelRecord::Stock(record));
+        Ok(item)
     }
 
     /// Make the definition made from `stock`, or from nothing with `None`, as one record;
@@ -253,13 +309,100 @@ impl Model {
         stock: Option<StockId>,
         log: &mut ModelEdit,
     ) -> Result<(), ModelError> {
-        let _ = (definition, stock, log);
-        unimplemented!()
+        if self.definition(definition).is_none() {
+            return Err(ModelError::MissingDefinition(definition));
+        }
+        if let Some(id) = stock
+            && self.stock_item(id).is_none()
+        {
+            return Err(ModelError::MissingStock(id));
+        }
+        let from = self.made_from(definition);
+        if from == stock {
+            return Ok(());
+        }
+        let record = StockRecord::SetMadeFrom {
+            definition,
+            from,
+            to: stock,
+        };
+        self.apply(&ModelRecord::Stock(record.clone()))?;
+        log.records.push(ModelRecord::Stock(record));
+        Ok(())
     }
 
     /// Apply one stock record (called by `Model::apply`). On error, nothing changes.
     pub(crate) fn apply_stock_record(&mut self, record: &StockRecord) -> Result<(), ModelError> {
-        let _ = record;
-        unimplemented!()
+        match record {
+            StockRecord::AddStock(id, item) => {
+                item_checks(self, item)?;
+                if self.stock_store().items.contains_key(id) {
+                    return Err(ModelError::IdInUse);
+                }
+                let store = self.stock_store_mut();
+                store.items.insert(*id, item.clone());
+                store.next = store.next.max(id.0.saturating_add(1));
+                Ok(())
+            }
+            StockRecord::RemoveStock(id, item) => {
+                let stored = self
+                    .stock_store()
+                    .items
+                    .get(id)
+                    .ok_or(ModelError::MissingStock(*id))?;
+                if stored != item {
+                    return Err(ModelError::Mismatch);
+                }
+                if self
+                    .stock_store()
+                    .made_from
+                    .values()
+                    .any(|stock| stock == id)
+                {
+                    return Err(ModelError::StockInUse(*id));
+                }
+                self.stock_store_mut().items.remove(id);
+                Ok(())
+            }
+            StockRecord::SetStock { id, from, to } => {
+                if !self.stock_store().items.contains_key(id) {
+                    return Err(ModelError::MissingStock(*id));
+                }
+                item_checks(self, to)?;
+                let stored = self.stock_store().items.get(id).expect("checked");
+                if stored != from {
+                    return Err(ModelError::Mismatch);
+                }
+                self.stock_store_mut().items.insert(*id, to.clone());
+                Ok(())
+            }
+            StockRecord::SetMadeFrom {
+                definition,
+                from,
+                to,
+            } => {
+                if self.definition(*definition).is_none() {
+                    return Err(ModelError::MissingDefinition(*definition));
+                }
+                if let Some(stock) = to
+                    && !self.stock_store().items.contains_key(stock)
+                {
+                    return Err(ModelError::MissingStock(*stock));
+                }
+                let stored = self.stock_store().made_from.get(definition).copied();
+                if stored != *from {
+                    return Err(ModelError::Mismatch);
+                }
+                match to {
+                    Some(stock) => {
+                        self.stock_store_mut().made_from.insert(*definition, *stock);
+                    }
+                    None => {
+                        self.stock_store_mut().made_from.remove(definition);
+                    }
+                }
+                Ok(())
+            }
+        }
     }
 }
