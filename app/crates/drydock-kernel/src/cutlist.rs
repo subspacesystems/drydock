@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{DMat4, DVec2, DVec3};
 
-use crate::board::EndCut;
+use crate::board::{EndCut, PartParams, ends_match};
 use crate::geom;
 use crate::model::{Body, DefinitionId, Instance, InstanceId, MaterialId, Model, Stock};
 use crate::stock_items::{StockId, StockItem, StockKind};
@@ -200,8 +200,10 @@ fn part(
     let oversize = item.is_some_and(|item| oversize(size, item));
     let material =
         most_material(body, transform, inherited).or_else(|| item.and_then(|item| item.material));
-    // m14-end-cuts: the board values' end cuts.
-    let ends = [EndCut::SQUARE; 2];
+    let ends = match model.board_params(instance.definition) {
+        Some(PartParams::Board(board)) => board.ends,
+        _ => [EndCut::SQUARE; 2],
+    };
     Part {
         name,
         definition: instance.definition,
@@ -282,6 +284,7 @@ pub fn cut_list(model: &Model, scope: &Scope) -> Vec<CutRow> {
                 && row.material == part.material
                 && row.stock == part.stock
                 && (row.size - part.size).abs().max_element() <= geom::LINEAR_TOL
+                && ends_match(&row.ends, &part.ends)
         });
         match existing {
             Some(row) => row.quantity += 1,
