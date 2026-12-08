@@ -21,6 +21,7 @@ use crate::model::{
     MaterialId, Model, ModelError, ModelRecord, Stock, Texture,
 };
 use crate::paint::Side;
+use crate::stock_items::{Grain, StockId, StockItem, StockKind, StockRecord};
 use crate::sun::{Geolocation, LocalTime, ShadowSettings};
 use crate::tags::{Tag, TagId, TagRecord};
 use crate::tape::{Guide, GuideId};
@@ -119,6 +120,23 @@ fn write_source(out: &mut String, source: &Source) {
     out.push(' ');
     push_quoted(out, &source.version);
     out.push('\n');
+}
+
+fn grain_word(grain: Grain) -> &'static str {
+    match grain {
+        Grain::Length => "length",
+        Grain::Width => "width",
+        Grain::None => "none",
+    }
+}
+
+fn parse_grain(token: &Token) -> Result<Grain, ReadErrorKind> {
+    match bare(token)? {
+        "length" => Ok(Grain::Length),
+        "width" => Ok(Grain::Width),
+        "none" => Ok(Grain::None),
+        _ => Err(ReadErrorKind::BadField),
+    }
 }
 
 fn push_optional_id(out: &mut String, id: Option<u64>) {
@@ -316,7 +334,8 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
         .materials()
         .any(|(_, material)| !matches!(material.stock, Stock::Board));
     let has_meta = !model.meta().is_empty();
-    let version = if has_meta {
+    let has_stock = model.stock_items().next().is_some();
+    let version = if has_meta || has_stock {
         10
     } else if has_sheets {
         9
@@ -448,6 +467,53 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
         }
     }
 
+    for (id, item) in model.stock_items() {
+        check_finite(item.thickness)?;
+        out.push_str(&format!("stockitem {} ", id.0));
+        match &item.kind {
+            StockKind::Board { width, lengths } => {
+                check_finite(*width)?;
+                out.push_str(&format!(
+                    "board {} {} {} ",
+                    item.thickness,
+                    width,
+                    grain_word(item.grain)
+                ));
+                push_optional_id(&mut out, item.material.map(|material| material.0));
+                out.push(' ');
+                push_quoted(&mut out, &item.name);
+                out.push(' ');
+                push_quoted(&mut out, &item.nominal);
+                for length in lengths {
+                    check_finite(*length)?;
+                    out.push(' ');
+                    out.push_str(&length.to_string());
+                }
+            }
+            StockKind::Sheet { length, width } => {
+                check_finite(*length)?;
+                check_finite(*width)?;
+                out.push_str(&format!(
+                    "sheet {} {} {} {} ",
+                    item.thickness,
+                    length,
+                    width,
+                    grain_word(item.grain)
+                ));
+                push_optional_id(&mut out, item.material.map(|material| material.0));
+                out.push(' ');
+                push_quoted(&mut out, &item.name);
+                out.push(' ');
+                push_quoted(&mut out, &item.nominal);
+            }
+        }
+        out.push('\n');
+        if let Some(source) = &item.source {
+            out.push_str(&format!("source stock {} ", id.0));
+            write_source(&mut out, source);
+        }
+    }
+
     for (id, info) in model.definitions() {
         out.push_str(&format!(
             "definition {} {} ",
@@ -482,6 +548,9 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
                 }
             }
             out.push('\n');
+        }
+        if let Some(stock) = model.made_from(id) {
+            out.push_str(&format!("madefrom {} {}\n", id.0, stock.0));
         }
     }
 
@@ -790,6 +859,25 @@ fn apply_line(
                 return Err(ReadErrorKind::UnknownRecord);
             }
             expect_count(tokens, 6)?;
+            if bare(&tokens[1])? == "stock" {
+                let id = StockId(parse_u64(&tokens[2])?);
+                let Some(item) = model.stock_item(id) else {
+                    return Err(rejected(ModelError::MissingStock(id)));
+                };
+                if item.source.is_some() {
+                    return Err(ReadErrorKind::BadField);
+                }
+                let library = quoted(&tokens[3])?.to_string();
+                let item_text = quoted(&tokens[4])?.to_string();
+                let version_text = quoted(&tokens[5])?.to_string();
+                let from = item.clone();
+                let mut to = from.clone();
+                to.source = Some(Source::new(&library, &item_text, &version_text));
+                model
+                    .apply(&ModelRecord::Stock(StockRecord::SetStock { id, from, to }))
+                    .map_err(rejected)?;
+                return Ok(false);
+            }
             let target = match bare(&tokens[1])? {
                 "definition" => SourceTarget::Definition(DefinitionId(parse_u64(&tokens[2])?)),
                 "material" => SourceTarget::Material(MaterialId(parse_u64(&tokens[2])?)),
@@ -845,6 +933,88 @@ fn apply_line(
                     key,
                     from: None,
                     to: Some(value),
+                }))
+                .map_err(rejected)?;
+            Ok(false)
+        }
+        "stockitem" => {
+            if version < 10 {
+                return Err(ReadErrorKind::UnknownRecord);
+            }
+            if tokens.len() < 3 {
+                return Err(ReadErrorKind::BadField);
+            }
+            let word = bare(&tokens[2])?;
+            let id = StockId(parse_u64(&tokens[1])?);
+            let item = match word {
+                "board" => {
+                    if tokens.len() < 9 {
+                        return Err(ReadErrorKind::BadField);
+                    }
+                    let thickness = parse_f64(&tokens[3])?;
+                    let width = parse_f64(&tokens[4])?;
+                    let grain = parse_grain(&tokens[5])?;
+                    let material = parse_optional_id(&tokens[6])?.map(MaterialId);
+                    let name = quoted(&tokens[7])?.to_string();
+                    let nominal = quoted(&tokens[8])?.to_string();
+                    let mut lengths = Vec::new();
+                    for token in &tokens[9..] {
+                        lengths.push(parse_f64(token)?);
+                    }
+                    StockItem {
+                        name,
+                        nominal,
+                        thickness,
+                        kind: StockKind::Board { width, lengths },
+                        grain,
+                        material,
+                        source: None,
+                    }
+                }
+                "sheet" => {
+                    expect_count(tokens, 10)?;
+                    let thickness = parse_f64(&tokens[3])?;
+                    let length = parse_f64(&tokens[4])?;
+                    let width = parse_f64(&tokens[5])?;
+                    let grain = parse_grain(&tokens[6])?;
+                    let material = parse_optional_id(&tokens[7])?.map(MaterialId);
+                    let name = quoted(&tokens[8])?.to_string();
+                    let nominal = quoted(&tokens[9])?.to_string();
+                    StockItem {
+                        name,
+                        nominal,
+                        thickness,
+                        kind: StockKind::Sheet { length, width },
+                        grain,
+                        material,
+                        source: None,
+                    }
+                }
+                _ => return Err(ReadErrorKind::BadField),
+            };
+            model
+                .apply(&ModelRecord::Stock(StockRecord::AddStock(id, item)))
+                .map_err(rejected)?;
+            Ok(false)
+        }
+        "madefrom" => {
+            if version < 10 {
+                return Err(ReadErrorKind::UnknownRecord);
+            }
+            expect_count(tokens, 3)?;
+            let definition = DefinitionId(parse_u64(&tokens[1])?);
+            let stock = StockId(parse_u64(&tokens[2])?);
+            if model.definition(definition).is_none() {
+                return Err(rejected(ModelError::MissingDefinition(definition)));
+            }
+            if model.made_from(definition).is_some() {
+                return Err(ReadErrorKind::BadField);
+            }
+            model
+                .apply(&ModelRecord::Stock(StockRecord::SetMadeFrom {
+                    definition,
+                    from: None,
+                    to: Some(stock),
                 }))
                 .map_err(rejected)?;
             Ok(false)

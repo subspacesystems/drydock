@@ -3,7 +3,8 @@
 
 //! Cut list: the parts of a model (component and group instances with faces of their own),
 //! their sizes, names and materials, grouped into rows with quantities
-//! (`docs/specs/m14-cutlist.md`).
+//! (`docs/specs/m14-cutlist.md`); the stock each part is made from and whether it is bigger
+//! than that stock (`docs/specs/m14-stock-items.md`).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +13,7 @@ use glam::{DMat4, DVec2, DVec3};
 
 use crate::geom;
 use crate::model::{Body, DefinitionId, Instance, InstanceId, MaterialId, Model, Stock};
+use crate::stock_items::{StockId, StockItem, StockKind};
 use crate::topology::{Face, Loop};
 
 /// What a cut list covers.
@@ -32,13 +34,18 @@ pub struct Part {
     pub definition: DefinitionId,
     /// The instances from a root-level instance down to this part's own instance (last).
     pub path: Vec<InstanceId>,
-    /// The material covering the most of the part's own face area on the front side.
+    /// The material covering the most of the part's own face area on the front side; when
+    /// that is none, the material of the stock item the part is made from (if any).
     pub material: Option<MaterialId>,
     /// Length, width and thickness in meters (`x >= y >= z`).
     pub size: DVec3,
+    /// The stock item the part's definition is made from.
+    pub stock: Option<StockId>,
+    /// True when the part is made from a stock item and is bigger than it (`oversize`).
+    pub oversize: bool,
 }
 
-/// Parts with the same name, material and size, counted.
+/// Parts with the same name, material, stock and size, counted.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CutRow {
     pub name: String,
@@ -46,6 +53,35 @@ pub struct CutRow {
     /// Length, width and thickness in meters (`x >= y >= z`).
     pub size: DVec3,
     pub quantity: usize,
+    /// The stock item the row's parts are made from.
+    pub stock: Option<StockId>,
+    /// The `oversize` flag of the row's first part.
+    pub oversize: bool,
+}
+
+/// Whether a part of `size` (length, width, thickness, `x >= y >= z`, meters) is bigger than
+/// `item`: the item's three extents (thickness, then a board's width and longest listed
+/// length, or infinity when it lists none; a sheet's length and width), sorted longest
+/// first, are compared one by one with the part's, and any part extent more than
+/// `geom::LINEAR_TOL` over the matching item extent makes it oversize. Grain is not looked
+/// at.
+pub fn oversize(size: DVec3, item: &StockItem) -> bool {
+    let mut extents = match &item.kind {
+        StockKind::Board { width, lengths } => {
+            let longest = if lengths.is_empty() {
+                f64::INFINITY
+            } else {
+                lengths.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+            };
+            [item.thickness, *width, longest]
+        }
+        StockKind::Sheet { length, width } => [item.thickness, *length, *width],
+    };
+    extents.sort_by(|a, b| b.total_cmp(a));
+    let part = [size.x, size.y, size.z];
+    part.iter()
+        .zip(extents.iter())
+        .any(|(part, item)| *part > *item + geom::LINEAR_TOL)
 }
 
 /// The parts in `scope`, in walk order (depth first, ascending instance id at each level).
@@ -152,12 +188,19 @@ fn part(
     let mut axes = [scaled.x, scaled.y, scaled.z];
     axes.sort_by(|a, b| b.total_cmp(a));
     let size = DVec3::new(axes[0], axes[1], axes[2]);
+    let stock = model.made_from(instance.definition);
+    let item = stock.and_then(|id| model.stock_item(id));
+    let oversize = item.is_some_and(|item| oversize(size, item));
+    let material =
+        most_material(body, transform, inherited).or_else(|| item.and_then(|item| item.material));
     Part {
         name,
         definition: instance.definition,
         path: path.to_vec(),
-        material: most_material(body, transform, inherited),
+        material,
         size,
+        stock,
+        oversize,
     }
 }
 
@@ -227,6 +270,7 @@ pub fn cut_list(model: &Model, scope: &Scope) -> Vec<CutRow> {
         let existing = rows.iter_mut().find(|row| {
             row.name == part.name
                 && row.material == part.material
+                && row.stock == part.stock
                 && (row.size - part.size).abs().max_element() <= geom::LINEAR_TOL
         });
         match existing {
@@ -236,6 +280,8 @@ pub fn cut_list(model: &Model, scope: &Scope) -> Vec<CutRow> {
                 material: part.material,
                 size: part.size,
                 quantity: 1,
+                stock: part.stock,
+                oversize: part.oversize,
             }),
         }
     }
@@ -245,6 +291,7 @@ pub fn cut_list(model: &Model, scope: &Scope) -> Vec<CutRow> {
 
 fn compare_rows(model: &Model, a: &CutRow, b: &CutRow) -> Ordering {
     compare_materials(model, a.material, b.material)
+        .then_with(|| compare_stocks(model, a.stock, b.stock))
         .then_with(|| compare_desc(a.size.z, b.size.z))
         .then_with(|| compare_desc(a.size.y, b.size.y))
         .then_with(|| compare_desc(a.size.x, b.size.x))
@@ -258,6 +305,23 @@ fn compare_desc(a: f64, b: f64) -> Ordering {
         Ordering::Equal
     } else {
         b.total_cmp(&a)
+    }
+}
+
+fn compare_stocks(model: &Model, a: Option<StockId>, b: Option<StockId>) -> Ordering {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let name = |id| {
+                model
+                    .stock_item(id)
+                    .map(|item| item.name.as_str())
+                    .unwrap_or("")
+            };
+            name(a).cmp(name(b)).then_with(|| a.cmp(&b))
+        }
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
     }
 }
 
@@ -287,9 +351,14 @@ pub enum MaterialLine {
         /// the group), ascending.
         length_by_thickness: Vec<(f64, f64)>,
     },
-    /// Sheet stock of one thickness.
+    /// Sheet stock of one sheet size and one thickness: rows made from a sheet stock item, and
+    /// rows without a stock item whose material's stock type is a sheet.
     Sheets {
-        material: MaterialId,
+        /// The rows' material; `None` only for rows made from a sheet stock item that have no
+        /// material.
+        material: Option<MaterialId>,
+        /// One sheet's size in meters, the longer side first (`x >= y`).
+        sheet_size: DVec2,
         /// The group's thickness in meters (the smallest of the group).
         thickness: f64,
         /// `ceil(area / sheet area)`; 0 when no part fits.
@@ -302,6 +371,9 @@ pub enum MaterialLine {
     },
 }
 
+type SheetKey = (Option<MaterialId>, (u64, u64));
+type SheetGroup<'a> = (DVec2, Vec<&'a CutRow>);
+
 /// The materials list for cut list `rows` (see `docs/specs/m14-materials-list.md`).
 pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
     if rows.is_empty() {
@@ -309,27 +381,35 @@ pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
     }
 
     let mut board_rows: BTreeMap<Option<MaterialId>, Vec<&CutRow>> = BTreeMap::new();
-    let mut sheet_rows: BTreeMap<MaterialId, Vec<&CutRow>> = BTreeMap::new();
-    let mut sheet_sizes: BTreeMap<MaterialId, DVec2> = BTreeMap::new();
+    let mut sheet_groups: BTreeMap<SheetKey, SheetGroup> = BTreeMap::new();
 
     for row in rows {
-        let is_sheet = match row.material {
-            Some(id) => matches!(
-                model.material(id).map(|m| m.stock),
-                Some(Stock::Sheet { .. })
-            ),
-            None => false,
+        let stock_item = row.stock.and_then(|id| model.stock_item(id));
+        let sheet = match stock_item {
+            Some(item) => match &item.kind {
+                StockKind::Board { .. } => None,
+                StockKind::Sheet { length, width } => Some(DVec2::new(*length, *width)),
+            },
+            None => match row.material {
+                Some(id) => match model.material(id).map(|material| material.stock) {
+                    Some(Stock::Sheet { size }) => Some(size),
+                    _ => None,
+                },
+                None => None,
+            },
         };
-        if is_sheet {
-            let id = row.material.unwrap();
-            let size = match model.material(id).unwrap().stock {
-                Stock::Sheet { size } => size,
-                _ => unreachable!(),
-            };
-            sheet_rows.entry(id).or_default().push(row);
-            sheet_sizes.insert(id, size);
-        } else {
-            board_rows.entry(row.material).or_default().push(row);
+        match sheet {
+            Some(size) => {
+                let long = size.x.max(size.y);
+                let short = size.x.min(size.y);
+                let key = (row.material, (long.to_bits(), short.to_bits()));
+                sheet_groups
+                    .entry(key)
+                    .or_insert_with(|| (DVec2::new(long, short), Vec::new()))
+                    .1
+                    .push(row);
+            }
+            None => board_rows.entry(row.material).or_default().push(row),
         }
     }
 
@@ -344,10 +424,10 @@ pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
         });
     }
 
-    for (material, group) in &sheet_rows {
-        let size = sheet_sizes[material];
-        let long = size.x.max(size.y);
-        let short = size.x.min(size.y);
+    for (key, (ordered, group)) in &sheet_groups {
+        let size = *ordered;
+        let long = size.x;
+        let short = size.y;
         let sheet_area = size.x * size.y;
 
         let mut sorted: Vec<&CutRow> = group.to_vec();
@@ -380,7 +460,8 @@ pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
             };
 
             out.push(MaterialLine::Sheets {
-                material: *material,
+                material: key.0,
+                sheet_size: DVec2::new(long, short),
                 thickness: first_t,
                 sheets,
                 area,

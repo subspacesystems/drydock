@@ -16,6 +16,7 @@ use glam::{DMat4, DVec2};
 
 use crate::background::Background;
 use crate::meta::{Meta, MetaRecord, SourceTarget};
+use crate::stock_items::{StockId, StockItems, StockRecord};
 use crate::sun::{Geolocation, ShadowSettings};
 use crate::tags::{TagId, TagRecord, Tags};
 use crate::tape::{Guide, GuideId, Guides};
@@ -273,6 +274,9 @@ pub enum ModelRecord {
     /// A change to a definition's or material's source, or to a definition's attributes
     /// (`docs/specs/m14-format-source-attr.md`).
     Meta(MetaRecord),
+    /// A change to the stock items or to the stock item a definition is made from
+    /// (`docs/specs/m14-stock-items.md`).
+    Stock(StockRecord),
 }
 
 impl ModelRecord {
@@ -341,6 +345,7 @@ impl ModelRecord {
                 to: *from,
             },
             ModelRecord::Meta(record) => ModelRecord::Meta(record.inverse()),
+            ModelRecord::Stock(record) => ModelRecord::Stock(record.inverse()),
         }
     }
 }
@@ -423,10 +428,18 @@ pub enum ModelError {
     BadAttrKey,
     /// A non-finite number or length, or a text that is too long (`meta::attr_value_is_good`).
     BadAttrValue,
-    /// A `RemoveDefinition` record for a definition that still has a source or an attribute.
+    /// A `RemoveDefinition` record for a definition that still has a source, an attribute or
+    /// a stock item it is made from.
     DefinitionHasMeta(DefinitionId),
     /// A `RemoveMaterial` record for a material that still has a source.
     MaterialHasSource(MaterialId),
+    /// No stock item with this id (`docs/specs/m14-stock-items.md`).
+    MissingStock(StockId),
+    /// A stock item with a blank name or a size that isn't finite and > 0, or too many
+    /// lengths (`stock_items::stock_item_is_good`).
+    BadStockItem,
+    /// A `RemoveStock` record while a definition is still made from the item.
+    StockInUse(StockId),
 }
 
 /// A broken model invariant found by `Model::validate`.
@@ -440,7 +453,8 @@ pub enum ModelViolation {
 }
 
 /// A whole model. Equality compares the root, definitions, materials, geolocation, shadow
-/// settings, length format, tags, background, sources and attributes, not id counters.
+/// settings, length format, tags, background, sources and attributes, stock items and "made
+/// from", not id counters.
 #[derive(Clone, Debug, Default)]
 pub struct Model {
     root: Body,
@@ -457,6 +471,7 @@ pub struct Model {
     tags: Tags,
     background: Background,
     meta: Meta,
+    stock: StockItems,
 }
 
 /// A process-unique identity; a clone takes a fresh one, so caches keyed on it never
@@ -489,6 +504,7 @@ impl PartialEq for Model {
             && self.tags == other.tags
             && self.background == other.background
             && self.meta == other.meta
+            && self.stock == other.stock
     }
 }
 
@@ -669,7 +685,11 @@ impl Model {
                 || b.face_material_entries()
                     .any(|(_, fm)| fm.front == Some(id) || fm.back == Some(id))
         };
-        used_by_body(&self.root) || self.definitions.values().any(|(_, b)| used_by_body(b))
+        used_by_body(&self.root)
+            || self.definitions.values().any(|(_, b)| used_by_body(b))
+            || self
+                .stock_items()
+                .any(|(_, item)| item.material == Some(id))
     }
 
     /// Whether placing an instance of `definition` in `body` would close a cycle.
@@ -713,6 +733,15 @@ impl Model {
 
     pub(crate) fn meta_mut(&mut self) -> &mut Meta {
         &mut self.meta
+    }
+
+    /// The model's stock items and "made from" assignments (`docs/specs/m14-stock-items.md`).
+    pub(crate) fn stock_store(&self) -> &StockItems {
+        &self.stock
+    }
+
+    pub(crate) fn stock_store_mut(&mut self) -> &mut StockItems {
+        &mut self.stock
     }
 
     pub(crate) fn tags_mut(&mut self) -> &mut Tags {
@@ -1003,6 +1032,7 @@ impl Model {
         for key in keys {
             self.remove_attr(id, &key, &mut clearing)?;
         }
+        self.set_made_from(id, None, &mut clearing)?;
         let record = ModelRecord::RemoveDefinition(id, info);
         if let Err(error) = self.apply(&record) {
             let _ = self.apply_edit(&clearing.inverse());
@@ -1277,6 +1307,7 @@ impl Model {
                 }
                 if self.source(SourceTarget::Definition(*id)).is_some()
                     || self.attrs(*id).next().is_some()
+                    || self.made_from(*id).is_some()
                 {
                     return Err(ModelError::DefinitionHasMeta(*id));
                 }
@@ -1455,6 +1486,7 @@ impl Model {
             }
             ModelRecord::Tag(record) => self.apply_tag_record(record),
             ModelRecord::Meta(record) => self.apply_meta_record(record),
+            ModelRecord::Stock(record) => self.apply_stock_record(record),
             ModelRecord::SetBackground { from, to } => {
                 if !to.is_valid() {
                     return Err(ModelError::BadSettings);

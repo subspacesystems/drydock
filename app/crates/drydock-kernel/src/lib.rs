@@ -49,6 +49,7 @@ pub mod select;
 pub mod shapes;
 pub mod solid;
 pub mod sticky;
+pub mod stock_items;
 pub mod sun;
 pub mod sweep;
 pub mod sweepcurve;
