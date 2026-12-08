@@ -15,6 +15,7 @@ use glam::{DMat4, DVec2};
 
 use crate::background::Background;
 use crate::curve::Curve;
+use crate::meta::{AttrValue, MetaRecord, Source, SourceTarget};
 use crate::model::{
     Body, BodyId, DefinitionId, DefinitionInfo, FaceMaterials, Instance, InstanceId, Material,
     MaterialId, Model, ModelError, ModelRecord, Stock, Texture,
@@ -29,7 +30,7 @@ use crate::topology::{
 use crate::units::{LengthFormat, Unit};
 
 /// The version this code writes, and the newest it reads.
-pub const FORMAT_VERSION: u32 = 9;
+pub const FORMAT_VERSION: u32 = 10;
 
 /// Why a model can't be written. Nothing was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,6 +110,15 @@ fn push_quoted(out: &mut String, text: &str) {
 fn push_edge_use(out: &mut String, use_: EdgeUse) {
     out.push(if use_.reversed { '-' } else { '+' });
     out.push_str(&use_.edge.0.to_string());
+}
+
+fn write_source(out: &mut String, source: &Source) {
+    push_quoted(out, &source.library);
+    out.push(' ');
+    push_quoted(out, &source.item);
+    out.push(' ');
+    push_quoted(out, &source.version);
+    out.push('\n');
 }
 
 fn push_optional_id(out: &mut String, id: Option<u64>) {
@@ -305,7 +315,10 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
     let has_sheets = model
         .materials()
         .any(|(_, material)| !matches!(material.stock, Stock::Board));
-    let version = if has_sheets {
+    let has_meta = !model.meta().is_empty();
+    let version = if has_meta {
+        10
+    } else if has_sheets {
         9
     } else if has_background {
         8
@@ -429,6 +442,10 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
             out.push_str(&size.y.to_string());
             out.push('\n');
         }
+        if let Some(source) = model.source(SourceTarget::Material(id)) {
+            out.push_str(&format!("source material {} ", id.0));
+            write_source(&mut out, source);
+        }
     }
 
     for (id, info) in model.definitions() {
@@ -439,6 +456,33 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
         ));
         push_quoted(&mut out, &info.name);
         out.push('\n');
+        if let Some(source) = model.source(SourceTarget::Definition(id)) {
+            out.push_str(&format!("source definition {} ", id.0));
+            write_source(&mut out, source);
+        }
+        for (key, value) in model.attrs(id) {
+            out.push_str(&format!("attr {} ", id.0));
+            push_quoted(&mut out, key);
+            out.push(' ');
+            match value {
+                AttrValue::Text(text) => {
+                    out.push_str("text ");
+                    push_quoted(&mut out, text);
+                }
+                AttrValue::Number(number) => {
+                    check_finite(*number)?;
+                    out.push_str(&format!("number {number}"));
+                }
+                AttrValue::Length(number) => {
+                    check_finite(*number)?;
+                    out.push_str(&format!("length {number}"));
+                }
+                AttrValue::Bool(value) => {
+                    out.push_str(if *value { "bool on" } else { "bool off" });
+                }
+            }
+            out.push('\n');
+        }
     }
 
     for (id, tag) in model.tags().iter() {
@@ -738,6 +782,70 @@ fn apply_line(
             to.stock = Stock::Sheet { size };
             model
                 .apply(&ModelRecord::SetMaterial { id, from, to })
+                .map_err(rejected)?;
+            Ok(false)
+        }
+        "source" => {
+            if version < 10 {
+                return Err(ReadErrorKind::UnknownRecord);
+            }
+            expect_count(tokens, 6)?;
+            let target = match bare(&tokens[1])? {
+                "definition" => SourceTarget::Definition(DefinitionId(parse_u64(&tokens[2])?)),
+                "material" => SourceTarget::Material(MaterialId(parse_u64(&tokens[2])?)),
+                _ => return Err(ReadErrorKind::BadField),
+            };
+            match target {
+                SourceTarget::Definition(id) if model.definition(id).is_none() => {
+                    return Err(rejected(ModelError::MissingDefinition(id)));
+                }
+                SourceTarget::Material(id) if model.material(id).is_none() => {
+                    return Err(rejected(ModelError::MissingMaterial(id)));
+                }
+                _ => {}
+            }
+            if model.source(target).is_some() {
+                return Err(ReadErrorKind::BadField);
+            }
+            let library = quoted(&tokens[3])?.to_string();
+            let item = quoted(&tokens[4])?.to_string();
+            let version_text = quoted(&tokens[5])?.to_string();
+            model
+                .apply(&ModelRecord::Meta(MetaRecord::SetSource {
+                    target,
+                    from: None,
+                    to: Some(Source::new(&library, &item, &version_text)),
+                }))
+                .map_err(rejected)?;
+            Ok(false)
+        }
+        "attr" => {
+            if version < 10 {
+                return Err(ReadErrorKind::UnknownRecord);
+            }
+            expect_count(tokens, 5)?;
+            let definition = DefinitionId(parse_u64(&tokens[1])?);
+            let key = quoted(&tokens[2])?.to_string();
+            let value = match bare(&tokens[3])? {
+                "text" => AttrValue::Text(quoted(&tokens[4])?.to_string()),
+                "number" => AttrValue::Number(parse_f64(&tokens[4])?),
+                "length" => AttrValue::Length(parse_f64(&tokens[4])?),
+                "bool" => AttrValue::Bool(parse_flag(&tokens[4])?),
+                _ => return Err(ReadErrorKind::BadField),
+            };
+            if model.definition(definition).is_none() {
+                return Err(rejected(ModelError::MissingDefinition(definition)));
+            }
+            if model.attr(definition, &key).is_some() {
+                return Err(ReadErrorKind::BadField);
+            }
+            model
+                .apply(&ModelRecord::Meta(MetaRecord::SetAttr {
+                    definition,
+                    key,
+                    from: None,
+                    to: Some(value),
+                }))
                 .map_err(rejected)?;
             Ok(false)
         }

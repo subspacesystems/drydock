@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use glam::{DMat4, DVec2};
 
 use crate::background::Background;
-use crate::meta::{Meta, MetaRecord};
+use crate::meta::{Meta, MetaRecord, SourceTarget};
 use crate::sun::{Geolocation, ShadowSettings};
 use crate::tags::{TagId, TagRecord, Tags};
 use crate::tape::{Guide, GuideId, Guides};
@@ -711,7 +711,6 @@ impl Model {
         &self.meta
     }
 
-    #[allow(dead_code)] // for `apply_meta_record` (m14-format-source-attr)
     pub(crate) fn meta_mut(&mut self) -> &mut Meta {
         &mut self.meta
     }
@@ -885,8 +884,14 @@ impl Model {
             .get(&id)
             .ok_or(ModelError::MissingMaterial(id))?
             .clone();
+        let mut clearing = ModelEdit::new();
+        self.set_source(SourceTarget::Material(id), None, &mut clearing)?;
         let record = ModelRecord::RemoveMaterial(id, data);
-        self.apply(&record)?;
+        if let Err(error) = self.apply(&record) {
+            let _ = self.apply_edit(&clearing.inverse());
+            return Err(error);
+        }
+        log.records.extend(clearing.records);
         log.records.push(record);
         Ok(())
     }
@@ -992,8 +997,18 @@ impl Model {
             .get(&id)
             .map(|(i, _)| i.clone())
             .ok_or(ModelError::MissingDefinition(id))?;
+        let mut clearing = ModelEdit::new();
+        self.set_source(SourceTarget::Definition(id), None, &mut clearing)?;
+        let keys: Vec<String> = self.attrs(id).map(|(key, _)| key.to_string()).collect();
+        for key in keys {
+            self.remove_attr(id, &key, &mut clearing)?;
+        }
         let record = ModelRecord::RemoveDefinition(id, info);
-        self.apply(&record)?;
+        if let Err(error) = self.apply(&record) {
+            let _ = self.apply_edit(&clearing.inverse());
+            return Err(error);
+        }
+        log.records.extend(clearing.records);
         log.records.push(record);
         Ok(())
     }
@@ -1212,6 +1227,9 @@ impl Model {
                 if self.material_in_use(*id) {
                     return Err(ModelError::MaterialInUse(*id));
                 }
+                if self.source(SourceTarget::Material(*id)).is_some() {
+                    return Err(ModelError::MaterialHasSource(*id));
+                }
                 self.materials.remove(id);
                 Ok(())
             }
@@ -1256,6 +1274,11 @@ impl Model {
                 let empty = self.definitions.get(id).is_some_and(|(_, b)| b.is_empty());
                 if !empty {
                     return Err(ModelError::DefinitionNotEmpty(*id));
+                }
+                if self.source(SourceTarget::Definition(*id)).is_some()
+                    || self.attrs(*id).next().is_some()
+                {
+                    return Err(ModelError::DefinitionHasMeta(*id));
                 }
                 self.definitions.remove(id);
                 Ok(())
