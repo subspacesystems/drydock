@@ -14,6 +14,7 @@ use std::path::Path;
 use glam::{DMat4, DVec2};
 
 use crate::background::Background;
+use crate::board::{BoardParams, PanelParams, PartParams};
 use crate::curve::Curve;
 use crate::meta::{AttrValue, MetaRecord, Source, SourceTarget};
 use crate::model::{
@@ -552,6 +553,47 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
         if let Some(stock) = model.made_from(id) {
             out.push_str(&format!("madefrom {} {}\n", id.0, stock.0));
         }
+        if let Some(params) = model.board_params(id) {
+            match params {
+                PartParams::Board(BoardParams {
+                    stock,
+                    length,
+                    rip,
+                    planed,
+                }) => {
+                    check_finite(*length)?;
+                    if let Some(rip) = rip {
+                        check_finite(*rip)?;
+                    }
+                    if let Some(planed) = planed {
+                        check_finite(*planed)?;
+                    }
+                    let optional = |value: Option<f64>| {
+                        value.map_or_else(|| "-".to_string(), |value| value.to_string())
+                    };
+                    out.push_str(&format!(
+                        "board {} {} {} {} {}\n",
+                        id.0,
+                        stock.0,
+                        length,
+                        optional(*rip),
+                        optional(*planed)
+                    ));
+                }
+                PartParams::Panel(PanelParams {
+                    stock,
+                    length,
+                    width,
+                }) => {
+                    check_finite(*length)?;
+                    check_finite(*width)?;
+                    out.push_str(&format!(
+                        "panel {} {} {} {}\n",
+                        id.0, stock.0, length, width
+                    ));
+                }
+            }
+        }
     }
 
     for (id, tag) in model.tags().iter() {
@@ -747,6 +789,13 @@ fn parse_optional_id(token: &Token) -> Result<Option<u64>, ReadErrorKind> {
             .parse::<u64>()
             .map(Some)
             .map_err(|_| ReadErrorKind::BadField),
+    }
+}
+
+fn parse_optional_real(token: &Token) -> Result<Option<f64>, ReadErrorKind> {
+    match bare(token)? {
+        "-" => Ok(None),
+        _ => parse_f64(token).map(Some),
     }
 }
 
@@ -1015,6 +1064,45 @@ fn apply_line(
                     definition,
                     from: None,
                     to: Some(stock),
+                }))
+                .map_err(rejected)?;
+            Ok(false)
+        }
+        "board" | "panel" => {
+            if version < 10 {
+                return Err(ReadErrorKind::UnknownRecord);
+            }
+            let (definition, params) = if name == "board" {
+                expect_count(tokens, 6)?;
+                let definition = DefinitionId(parse_u64(&tokens[1])?);
+                let stock = StockId(parse_u64(&tokens[2])?);
+                let length = parse_f64(&tokens[3])?;
+                let mut params = BoardParams::new(stock, length);
+                params.rip = parse_optional_real(&tokens[4])?;
+                params.planed = parse_optional_real(&tokens[5])?;
+                (definition, PartParams::Board(params))
+            } else {
+                expect_count(tokens, 5)?;
+                let definition = DefinitionId(parse_u64(&tokens[1])?);
+                let stock = StockId(parse_u64(&tokens[2])?);
+                let length = parse_f64(&tokens[3])?;
+                let width = parse_f64(&tokens[4])?;
+                (
+                    definition,
+                    PartParams::Panel(PanelParams::new(stock, length, width)),
+                )
+            };
+            if model.definition(definition).is_none() {
+                return Err(rejected(ModelError::MissingDefinition(definition)));
+            }
+            if model.board_params(definition).is_some() {
+                return Err(ReadErrorKind::BadField);
+            }
+            model
+                .apply(&ModelRecord::Stock(StockRecord::SetBoard {
+                    definition,
+                    from: None,
+                    to: Some(params),
                 }))
                 .map_err(rejected)?;
             Ok(false)

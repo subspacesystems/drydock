@@ -124,6 +124,35 @@ pub fn stock_item_is_good(item: &StockItem) -> bool {
     }
 }
 
+/// Whether replacing `from` with `to` changes the item's kind or a size: its thickness, a
+/// board's width, or a sheet's length or width. A board's listed lengths don't count.
+fn stock_size_changed(from: &StockItem, to: &StockItem) -> bool {
+    if from.thickness != to.thickness {
+        return true;
+    }
+    match (&from.kind, &to.kind) {
+        (
+            StockKind::Board {
+                width: from_width, ..
+            },
+            StockKind::Board {
+                width: to_width, ..
+            },
+        ) => from_width != to_width,
+        (
+            StockKind::Sheet {
+                length: from_length,
+                width: from_width,
+            },
+            StockKind::Sheet {
+                length: to_length,
+                width: to_width,
+            },
+        ) => from_length != to_length || from_width != to_width,
+        _ => true,
+    }
+}
+
 /// The `AddStock` checks shared by adding and replacing an item.
 fn item_checks(model: &Model, item: &StockItem) -> Result<(), ModelError> {
     if !stock_item_is_good(item) {
@@ -228,12 +257,10 @@ impl StockItems {
     }
 
     /// Board and panel values by definition.
-    #[allow(dead_code)]
     pub(crate) fn boards(&self) -> &BTreeMap<DefinitionId, PartParams> {
         &self.boards
     }
 
-    #[allow(dead_code)]
     pub(crate) fn boards_mut(&mut self) -> &mut BTreeMap<DefinitionId, PartParams> {
         &mut self.boards
     }
@@ -325,6 +352,9 @@ impl Model {
             .cloned()
             .ok_or(ModelError::MissingStock(id))?;
         for definition in self.made_from_stock(id) {
+            if self.is_parametric(definition) {
+                self.turn_freeform(definition, log)?;
+            }
             self.set_made_from(definition, None, log)?;
         }
         let record = StockRecord::RemoveStock(id, item.clone());
@@ -405,6 +435,15 @@ impl Model {
                 if stored != from {
                     return Err(ModelError::Mismatch);
                 }
+                if stock_size_changed(from, to)
+                    && self
+                        .stock_store()
+                        .boards()
+                        .keys()
+                        .any(|definition| self.stock_store().made_from.get(definition) == Some(id))
+                {
+                    return Err(ModelError::StockInUse(*id));
+                }
                 self.stock_store_mut().items.insert(*id, to.clone());
                 Ok(())
             }
@@ -424,6 +463,11 @@ impl Model {
                 let stored = self.stock_store().made_from.get(definition).copied();
                 if stored != *from {
                     return Err(ModelError::Mismatch);
+                }
+                if let Some(values) = self.stock_store().boards().get(definition)
+                    && *to != Some(values.stock())
+                {
+                    return Err(ModelError::DefinitionIsBoard(*definition));
                 }
                 match to {
                     Some(stock) => {

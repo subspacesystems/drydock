@@ -1043,6 +1043,7 @@ impl Model {
         for key in keys {
             self.remove_attr(id, &key, &mut clearing)?;
         }
+        self.turn_freeform(id, &mut clearing)?;
         self.set_made_from(id, None, &mut clearing)?;
         let record = ModelRecord::RemoveDefinition(id, info);
         if let Err(error) = self.apply(&record) {
@@ -1319,6 +1320,7 @@ impl Model {
                 if self.source(SourceTarget::Definition(*id)).is_some()
                     || self.attrs(*id).next().is_some()
                     || self.made_from(*id).is_some()
+                    || self.stock_store().boards().contains_key(id)
                 {
                     return Err(ModelError::DefinitionHasMeta(*id));
                 }
