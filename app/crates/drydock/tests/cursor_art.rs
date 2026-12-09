@@ -96,7 +96,7 @@ fn select_has_no_cursor_image() {
 
 #[test]
 fn every_other_toolbar_tool_has_an_image_and_a_hotspot() {
-    assert_eq!(with_image().len(), 17);
+    assert_eq!(with_image().len(), 18);
     for tool in with_image() {
         let png = cursors::image_png(tool).unwrap_or_else(|| panic!("{tool:?} has no image"));
         let (w, h, _) = decode(png);
@@ -116,13 +116,13 @@ fn file_names_are_the_icon_names_and_distinct() {
         .map(|t| cursors::file_name(t).unwrap())
         .collect();
     for expected in [
-        "line", "erase", "paint", "pushpull", "followme", "arc3", "zoom",
+        "line", "erase", "paint", "pushpull", "followme", "arc3", "board", "zoom",
     ] {
         assert!(names.contains(&expected), "{expected}");
     }
     names.sort();
     names.dedup();
-    assert_eq!(names.len(), 17);
+    assert_eq!(names.len(), 18);
     for n in names {
         assert!(svg_path(n).exists(), "{n}.svg missing");
         assert!(png_path(n).exists(), "{n}.png missing");
@@ -137,6 +137,7 @@ fn hotspots_follow_the_milestone_table() {
         (Tool::Circle, (16, 16)),
         (Tool::Arc, (16, 12)),
         (Tool::Arc3, (26, 22)),
+        (Tool::Board, (4, 12)),
         (Tool::Offset, (22, 22)),
         (Tool::FollowMe, (25, 7)),
         (Tool::Move, (16, 16)),
@@ -150,7 +151,7 @@ fn hotspots_follow_the_milestone_table() {
         (Tool::Pan, (16, 18)),
         (Tool::Zoom, (13, 13)),
     ];
-    assert_eq!(table.len(), 17);
+    assert_eq!(table.len(), 18);
     for (tool, want) in table {
         assert_eq!(cursors::hotspot(tool), Some(want), "{tool:?}");
     }

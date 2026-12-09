@@ -24,11 +24,11 @@ fn tools(layout: &ToolbarLayout) -> Vec<Tool> {
 fn available_is_everything_else_in_button_order() {
     let layout = ToolbarLayout::default();
     let free = available_tools(&layout, DRAWING);
-    assert_eq!(free.len(), 18 - 5);
+    assert_eq!(free.len(), 19 - 6);
     assert_eq!(free[0], Tool::Select);
     assert_eq!(free[1], Tool::PushPull);
     assert!(!free.contains(&Tool::Line));
-    assert_eq!(available_tools(&layout, 99).len(), 18);
+    assert_eq!(available_tools(&layout, 99).len(), 19);
 }
 
 #[test]
@@ -48,7 +48,8 @@ fn drop_a_new_tool_inserts_it() {
             Tool::Move,
             Tool::Circle,
             Tool::Arc,
-            Tool::Arc3
+            Tool::Arc3,
+            Tool::Board
         ]
     );
     assert!(apply_customize_drop(
@@ -76,7 +77,8 @@ fn drop_within_the_list_reorders() {
             Tool::Circle,
             Tool::Line,
             Tool::Arc,
-            Tool::Arc3
+            Tool::Arc3,
+            Tool::Board
         ]
     );
     assert!(apply_customize_drop(
@@ -114,7 +116,13 @@ fn drop_on_available_removes_only_from_this_toolbar() {
     ));
     assert_eq!(
         tools(&layout),
-        vec![Tool::Line, Tool::Rectangle, Tool::Arc, Tool::Arc3]
+        vec![
+            Tool::Line,
+            Tool::Rectangle,
+            Tool::Arc,
+            Tool::Arc3,
+            Tool::Board
+        ]
     );
     assert!(!apply_customize_drop(
         &mut layout,
@@ -246,7 +254,8 @@ fn dragging_a_row_down_reorders() {
             Tool::Circle,
             Tool::Line,
             Tool::Arc,
-            Tool::Arc3
+            Tool::Arc3,
+            Tool::Board
         ]
     );
 }
@@ -259,7 +268,13 @@ fn dragging_a_row_to_available_removes_it() {
     drag(&mut h, from, to);
     assert_eq!(
         tools(&h.state().layout),
-        vec![Tool::Line, Tool::Rectangle, Tool::Arc, Tool::Arc3]
+        vec![
+            Tool::Line,
+            Tool::Rectangle,
+            Tool::Arc,
+            Tool::Arc3,
+            Tool::Board
+        ]
     );
 }
 

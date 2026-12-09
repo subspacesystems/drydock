@@ -117,21 +117,24 @@ fn docking_or_floating_shows_a_hidden_toolbar() {
 fn add_tool_inserts_or_moves_within_a_toolbar() {
     let mut layout = ToolbarLayout::default();
     use Tool::*;
-    assert_eq!(tools(&layout, 1), vec![Line, Rectangle, Circle, Arc, Arc3]);
+    assert_eq!(
+        tools(&layout, 1),
+        vec![Line, Rectangle, Circle, Arc, Arc3, Board]
+    );
     layout.add_tool(1, Move, 0);
     assert_eq!(
         tools(&layout, 1),
-        vec![Move, Line, Rectangle, Circle, Arc, Arc3]
+        vec![Move, Line, Rectangle, Circle, Arc, Arc3, Board]
     );
     layout.add_tool(1, Line, 99);
     assert_eq!(
         tools(&layout, 1),
-        vec![Move, Rectangle, Circle, Arc, Arc3, Line]
+        vec![Move, Rectangle, Circle, Arc, Arc3, Board, Line]
     );
     layout.add_tool(1, Circle, 0);
     assert_eq!(
         tools(&layout, 1),
-        vec![Circle, Move, Rectangle, Arc, Arc3, Line]
+        vec![Circle, Move, Rectangle, Arc, Arc3, Board, Line]
     );
     assert_eq!(
         tools(&layout, 2),
@@ -148,15 +151,15 @@ fn remove_and_move_tools() {
     let mut layout = ToolbarLayout::default();
     use Tool::*;
     layout.remove_tool(1, 0);
-    assert_eq!(tools(&layout, 1), vec![Rectangle, Circle, Arc, Arc3]);
+    assert_eq!(tools(&layout, 1), vec![Rectangle, Circle, Arc, Arc3, Board]);
     layout.remove_tool(1, 99);
-    assert_eq!(tools(&layout, 1), vec![Rectangle, Circle, Arc, Arc3]);
+    assert_eq!(tools(&layout, 1), vec![Rectangle, Circle, Arc, Arc3, Board]);
     layout.move_tool(1, 0, 2);
-    assert_eq!(tools(&layout, 1), vec![Circle, Arc, Rectangle, Arc3]);
+    assert_eq!(tools(&layout, 1), vec![Circle, Arc, Rectangle, Arc3, Board]);
     layout.move_tool(1, 0, 99);
-    assert_eq!(tools(&layout, 1), vec![Arc, Rectangle, Arc3, Circle]);
+    assert_eq!(tools(&layout, 1), vec![Arc, Rectangle, Arc3, Board, Circle]);
     layout.move_tool(1, 7, 0);
-    assert_eq!(tools(&layout, 1), vec![Arc, Rectangle, Arc3, Circle]);
+    assert_eq!(tools(&layout, 1), vec![Arc, Rectangle, Arc3, Board, Circle]);
     layout.remove_tool(0, 0);
     assert!(tools(&layout, 0).is_empty(), "a toolbar may be empty");
 }
@@ -230,6 +233,7 @@ fn tool_keys() {
         "circle",
         "arc",
         "arc3",
+        "board",
         "pushpull",
         "offset",
         "followme",

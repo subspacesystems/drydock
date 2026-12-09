@@ -12,7 +12,9 @@
 
 use std::collections::BTreeSet;
 
+use crate::board_tool::{self, BoardTool};
 use crate::follow_tool::{FollowTool, Under};
+use drydock_kernel::board::{BoardParams, PartParams};
 use drydock_kernel::click::{self, ClickMods};
 use drydock_kernel::component::make_component;
 use drydock_kernel::copy::{self, Clipboard, copy_selection};
@@ -28,6 +30,7 @@ use drydock_kernel::model::{
 use drydock_kernel::paint::{self, Side};
 use drydock_kernel::pushpull::push_pull;
 use drydock_kernel::select::{self, BoxMode, Entity};
+use drydock_kernel::stock_items::StockId;
 use drydock_kernel::sun::{Geolocation, ShadowSettings};
 use drydock_kernel::tags::TagId;
 use drydock_kernel::tape::Guide;
@@ -168,6 +171,7 @@ fn is_drawing(tool: Tool) -> bool {
 
 fn takes_text(tool: Tool) -> bool {
     is_drawing(tool)
+        || tool == Tool::Board
         || tool == Tool::PushPull
         || tool == Tool::Rotate
         || tool == Tool::Move
@@ -319,6 +323,7 @@ pub struct Editor {
     push: Option<PushState>,
     push_hover: Option<FaceId>,
     follow: FollowTool,
+    board: BoardTool,
     last_push: Option<LastPush>,
     offset: Option<OffsetState>,
     offset_hover: Option<FaceId>,
@@ -500,6 +505,7 @@ impl Editor {
             push: None,
             push_hover: None,
             follow: FollowTool::new(),
+            board: BoardTool::new(),
             last_push: None,
             offset: None,
             offset_hover: None,
@@ -660,6 +666,7 @@ impl Editor {
         self.push_hover = None;
         self.idle_offset();
         self.follow.reset();
+        self.board.reset();
         self.rotate = RotateTool::new(plane_for_normal(DVec3::Z));
         self.rotate_segments.clear();
         self.translate = MoveTool::new();
@@ -788,6 +795,28 @@ impl Editor {
             self.move_tape(model, view, cursor);
             return;
         }
+        if self.tool == Tool::Board {
+            self.update_shift_lock(mods);
+            match self.infer_at(model, view, cursor) {
+                Some(inf) => {
+                    self.hint = Some(inf);
+                    if let Some((start, _)) = self.board.start {
+                        let length = (inf.point - start).length();
+                        self.board.toward = Some(inf.point);
+                        self.board.size = if length <= TOL {
+                            None
+                        } else {
+                            board_tool::effective_stock(self.board.stock, model).and_then(|stock| {
+                                let params = PartParams::Board(BoardParams::new(stock, length));
+                                model.board_size(&params).ok()
+                            })
+                        };
+                    }
+                }
+                None => self.hint = None,
+            }
+            return;
+        }
         if self.tool != Tool::Line {
             self.hint = None;
             return;
@@ -903,6 +932,7 @@ impl Editor {
             Tool::Orbit | Tool::Pan | Tool::Zoom => false,
             Tool::PushPull => self.click_push(model, view, cursor, count),
             Tool::Offset => self.click_offset(model, view, cursor),
+            Tool::Board => self.click_board(model, view, cursor),
             Tool::Rotate => self.click_rotate(model, view, cursor),
             Tool::Move => self.click_move(model, view, cursor),
             Tool::Scale => self.click_scale(model, view, cursor, mods),
@@ -1041,6 +1071,7 @@ impl Editor {
         match key {
             EditKey::Cancel => {
                 self.follow.reset();
+                self.board.reset();
                 if self.paste.take().is_some() {
                     self.hint = None;
                     return false;
@@ -1110,6 +1141,9 @@ impl Editor {
                 if self.tool == Tool::Offset {
                     return self.enter_offset(text, model);
                 }
+                if self.tool == Tool::Board {
+                    return self.enter_board(text, model);
+                }
                 if !is_drawing(self.tool) {
                     return false;
                 }
@@ -1165,6 +1199,7 @@ impl Editor {
                 self.push = None;
                 self.idle_offset();
                 self.follow.reset();
+                self.board.reset();
                 if matches!(self.tool, Tool::PushPull | Tool::Offset) {
                     self.hint = None;
                 }
@@ -1191,6 +1226,7 @@ impl Editor {
                 self.push = None;
                 self.idle_offset();
                 self.follow.reset();
+                self.board.reset();
                 if matches!(self.tool, Tool::PushPull | Tool::Offset) {
                     self.hint = None;
                 }
@@ -1258,6 +1294,14 @@ impl Editor {
                     None => String::new(),
                 };
                 Some(("Dimensions", value))
+            }
+            // The tool's measurement box: `("Length", ..)`, empty until the start is placed.
+            Tool::Board => {
+                let value = match (self.board.start, self.board.toward) {
+                    (Some((start, _)), Some(toward)) => length((toward - start).length()),
+                    _ => String::new(),
+                };
+                Some(("Length", value))
             }
             Tool::Circle => {
                 if self.circle.anchor().is_none() {
@@ -1525,6 +1569,23 @@ impl Editor {
                 Vec::new()
             }
             Tool::FollowMe => self.follow.preview().to_vec(),
+            Tool::Board => {
+                let (Some((start, normal)), Some(toward), Some(size)) =
+                    (self.board.start, self.board.toward, self.board.size)
+                else {
+                    return Vec::new();
+                };
+                let Some(matrix) = board_tool::board_transform(start, toward, normal) else {
+                    return Vec::new();
+                };
+                box_edges(Bounds {
+                    min: DVec3::ZERO,
+                    max: size,
+                })
+                .into_iter()
+                .map(|(a, b)| (matrix.transform_point3(a), matrix.transform_point3(b)))
+                .collect()
+            }
         }
     }
 
@@ -1541,6 +1602,7 @@ impl Editor {
             | Tool::Zoom
             | Tool::Select
             | Tool::Line
+            | Tool::Board
             | Tool::PushPull
             | Tool::Move
             | Tool::Scale
@@ -1619,6 +1681,39 @@ impl Editor {
             return Vec::new();
         }
         self.follow.path().to_vec()
+    }
+
+    /// Board: the stock item the next board is made from (`board_tool::effective_stock` of the
+    /// one picked), `None` when the model has no board stock.
+    pub fn board_stock(&self, model: &Model) -> Option<StockId> {
+        board_tool::effective_stock(self.board.stock, model)
+    }
+
+    /// Board: pick the stock item (the options' combo box does this); it stays picked for the
+    /// next boards, and a model without it falls back as in `board_stock`.
+    pub fn set_board_stock(&mut self, stock: Option<StockId>) {
+        self.board.stock = stock;
+    }
+
+    /// Board: the start point once clicked, in world coordinates.
+    pub fn board_start(&self) -> Option<DVec3> {
+        self.board.start.map(|(start, _)| self.to_world(start))
+    }
+
+    /// Board: the status-bar hint: `board_tool::NO_STOCK_TEXT` while the model has no board
+    /// stock, else `HINT_START` or `HINT_END`; `None` when the tool isn't Board.
+    pub fn board_hint(&self, model: &Model) -> Option<&'static str> {
+        if self.tool != Tool::Board {
+            return None;
+        }
+        if board_tool::effective_stock(self.board.stock, model).is_none() {
+            return Some(board_tool::NO_STOCK_TEXT);
+        }
+        Some(if self.board.start.is_some() {
+            board_tool::HINT_END
+        } else {
+            board_tool::HINT_START
+        })
     }
 
     /// Follow Me: what the status bar tells the user to do next; `None` for other tools.
@@ -3685,6 +3780,67 @@ impl Editor {
         self.message.as_deref()
     }
 
+    /// Add one board from `start` to `end`, made from `stock`, as one undo step; `false` and
+    /// no change when the line has no length or the model refuses the board.
+    fn add_board_between(
+        &mut self,
+        model: &mut Model,
+        stock: StockId,
+        start: DVec3,
+        end: DVec3,
+        normal: Option<DVec3>,
+    ) -> bool {
+        let Some(transform) = board_tool::board_transform(start, end, normal) else {
+            return false;
+        };
+        let params = PartParams::Board(BoardParams::new(stock, (end - start).length()));
+        let body = self.body(model);
+        let mut edit = ModelEdit::new();
+        match model.add_board(body, &params, transform, &mut edit) {
+            Ok(instance) => {
+                self.undo.push(board_tool::LABEL, edit);
+                self.selection = vec![Entity::Instance(instance)];
+                self.board.reset();
+                self.message = None;
+                true
+            }
+            Err(_) => {
+                self.message = Some("Can't add that board".to_string());
+                false
+            }
+        }
+    }
+
+    /// Board: a click (`docs/specs/m14-board-tool.md`, "Clicks"). True when the model changed.
+    fn click_board(&mut self, model: &mut Model, view: &Viewport, cursor: DVec2) -> bool {
+        let Some(stock) = board_tool::effective_stock(self.board.stock, model) else {
+            self.message = Some(board_tool::NO_STOCK_TEXT.to_string());
+            return false;
+        };
+        let Some(inf) = self.infer_at(model, view, cursor) else {
+            return false;
+        };
+        self.hint = Some(inf);
+        match self.board.start {
+            None => {
+                let (_, dir) = self.body_ray(view, cursor);
+                let normal = self.face_under(model, view, cursor).map(|(_, _, normal)| {
+                    if normal.dot(dir) > 0.0 {
+                        -normal
+                    } else {
+                        normal
+                    }
+                });
+                self.board.start = Some((inf.point, normal));
+                self.board.toward = None;
+                self.board.size = None;
+                self.message = None;
+                false
+            }
+            Some((start, normal)) => self.add_board_between(model, stock, start, inf.point, normal),
+        }
+    }
+
     /// The face under the cursor at `cursor`, with where the ray met it and its front normal.
     fn face_under(
         &self,
@@ -4038,6 +4194,35 @@ impl Editor {
                 false
             }
         }
+    }
+
+    fn enter_board(&mut self, text: String, model: &mut Model) -> bool {
+        let Some(stock) = board_tool::effective_stock(self.board.stock, model) else {
+            self.message = Some(board_tool::NO_STOCK_TEXT.to_string());
+            return false;
+        };
+        let Some((start, normal)) = self.board.start else {
+            self.message = Some(board_tool::HINT_START.to_string());
+            return false;
+        };
+        let Some(toward) = self.board.toward else {
+            self.message = Some("Move the pointer first".to_string());
+            return false;
+        };
+        let length = match units::parse_length(&text, model.length_format().input_unit()) {
+            Ok(length) if length > 0.0 => length,
+            _ => {
+                self.message = Some("Not a length".to_string());
+                return false;
+            }
+        };
+        let direction = toward - start;
+        if direction.length() <= TOL {
+            self.message = Some("Move the pointer first".to_string());
+            return false;
+        }
+        let end = start + direction.normalize() * length;
+        self.add_board_between(model, stock, start, end, normal)
     }
 
     fn enter_offset(&mut self, text: String, model: &mut Model) -> bool {

@@ -21,11 +21,13 @@ fn the_tools_menu_has_cut_list_and_it_asks_the_app() {
     let seen: Rc<RefCell<Vec<Action>>> = Rc::default();
     let sink = seen.clone();
     let state = MenuState::default();
-    let mut h = Harness::new_ui(move |ui| {
-        if let Some(action) = menu_bar(ui, &state) {
-            sink.borrow_mut().push(action);
-        }
-    });
+    let mut h = Harness::builder()
+        .with_size(eframe::egui::vec2(800.0, 1200.0))
+        .build_ui(move |ui| {
+            if let Some(action) = menu_bar(ui, &state) {
+                sink.borrow_mut().push(action);
+            }
+        });
     h.run();
     h.get_by_label("Tools").click();
     h.run();

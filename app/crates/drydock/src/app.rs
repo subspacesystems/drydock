@@ -9,6 +9,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use drydock::background_ui;
+use drydock::board_tool;
 use drydock::chrome::{self, MenuState};
 use drydock::clearance_offset::selected_instances;
 use drydock::components_panel::{ComponentAction, ComponentsPanel, components_panel};
@@ -1360,6 +1361,35 @@ impl App {
         }
     }
 
+    /// The Board tool's stock options, in a small window at the viewport's top right.
+    fn board_options_window(&mut self, ctx: &egui::Context) {
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        if editor.tool() != Tool::Board {
+            return;
+        }
+        let Some(model) = self
+            .model
+            .as_ref()
+            .and_then(|document| document.kernel.as_ref())
+        else {
+            return;
+        };
+        let mut picked = editor.board_stock(model);
+        let mut changed = false;
+        egui::Window::new("Board")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0))
+            .show(ctx, |ui| {
+                changed = board_tool::board_options_ui(ui, &mut picked, model);
+            });
+        if changed {
+            editor.set_board_stock(picked);
+        }
+    }
+
     fn print_setup_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         if !self.print_setup_open {
             return;
@@ -1948,6 +1978,7 @@ impl App {
                 | Tool::Circle
                 | Tool::Arc
                 | Tool::Arc3
+                | Tool::Board
                 | Tool::PushPull
                 | Tool::Offset
                 | Tool::Rotate
@@ -2563,6 +2594,7 @@ impl App {
                     Tool::Circle => "Circle",
                     Tool::Arc => "Arc",
                     Tool::Arc3 => "3-Point Arc",
+                    Tool::Board => "Board",
                     Tool::PushPull => "Extrude",
                     Tool::Rotate => "Rotate",
                     Tool::Move => "Move",
@@ -2579,6 +2611,20 @@ impl App {
                 }
                 if self.view.tool == Tool::FollowMe
                     && let Some(hint) = self.editor.as_ref().and_then(Editor::follow_hint)
+                {
+                    ui.separator();
+                    ui.label(hint);
+                }
+                if self.view.tool == Tool::Board
+                    && let Some(hint) = self
+                        .editor
+                        .as_ref()
+                        .zip(
+                            self.model
+                                .as_ref()
+                                .and_then(|document| document.kernel.as_ref()),
+                        )
+                        .and_then(|(editor, model)| editor.board_hint(model))
                 {
                     ui.separator();
                     ui.label(hint);
@@ -3403,6 +3449,7 @@ impl eframe::App for App {
         self.print_setup_window(&ctx, frame);
         self.cut_list_window(&ctx);
         self.stock_window(&ctx, frame);
+        self.board_options_window(&ctx);
         chrome::about_window(&ctx, &mut self.about_open);
         if self.customize_open {
             let mut open = true;
