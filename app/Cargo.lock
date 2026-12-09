@@ -721,6 +721,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "drydock-net"
+version = "0.13.4"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "drydock-release"
 version = "0.13.4"
 dependencies = [
@@ -749,6 +756,7 @@ dependencies = [
 name = "drydock-update"
 version = "0.13.4"
 dependencies = [
+ "drydock-net",
  "ed25519-dalek",
  "proptest",
  "sha2 0.10.9",

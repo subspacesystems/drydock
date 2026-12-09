@@ -17,30 +17,26 @@
 
 mod channel;
 mod manifest;
-mod net;
 mod shell;
-mod transport;
 mod updater;
 mod verify;
 mod version;
-#[cfg(windows)]
-mod winhttp;
 #[cfg(windows)]
 mod winshell;
 
 pub use channel::{Channel, ChannelError};
 pub use manifest::{Manifest, ParseError, hex_decode_32, hex_encode};
-pub use net::{
+// The transport lives in `drydock-net`; re-exported so callers keep their paths.
+#[cfg(windows)]
+pub use drydock_net::WinHttpTransport;
+pub use drydock_net::{
     BodyBudget, CHUNK_BYTES, CONNECT_TIMEOUT_MS, GET_TOTAL_TIMEOUT, HttpsUrl, RECEIVE_TIMEOUT_MS,
-    RESOLVE_TIMEOUT_MS, SEND_TIMEOUT_MS, USER_AGENT, check_status, error_from_win32, header_block,
-    parse_https_url,
+    RESOLVE_TIMEOUT_MS, SEND_TIMEOUT_MS, Transport, TransportError, USER_AGENT, check_status,
+    error_from_win32, header_block, parse_https_url,
 };
 pub use shell::{ERROR_CANCELLED, LAUNCH_CANCELLED, join_parameters, launch_failure, quote_arg};
-pub use transport::{Transport, TransportError};
 pub use updater::{Background, Config, Mode, State, Updater};
 pub use verify::{FileCheckError, VerifyError, verify, verify_file_sha256};
 pub use version::Version;
-#[cfg(windows)]
-pub use winhttp::WinHttpTransport;
 #[cfg(windows)]
 pub use winshell::run_elevated;
