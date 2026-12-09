@@ -7,6 +7,7 @@
 //! pointer, click, key and preview code; the board itself is `Model::add_board`
 //! (`drydock_kernel::board`).
 
+use drydock_kernel::geom;
 use drydock_kernel::model::Model;
 use drydock_kernel::stock_items::{StockId, StockKind};
 use eframe::egui;
@@ -68,8 +69,15 @@ pub fn board_stock_items(model: &Model) -> Vec<(StockId, String)> {
 /// The stock item the tool uses: `picked` when the model still has it and it is a board item,
 /// else the lowest-id board item, else `None`.
 pub fn effective_stock(picked: Option<StockId>, model: &Model) -> Option<StockId> {
-    let _ = (picked, model);
-    unimplemented!("m14-board-tool")
+    let mut board_items = board_stock_items(model).into_iter().map(|(id, _)| id);
+    if let Some(picked) = picked
+        && model
+            .stock_item(picked)
+            .is_some_and(|item| matches!(item.kind, StockKind::Board { .. }))
+    {
+        return Some(picked);
+    }
+    board_items.next()
 }
 
 /// The frame placing a board: definition coordinates (x along the length, y across the width,
@@ -78,8 +86,23 @@ pub fn effective_stock(picked: Option<StockId>, model: &Model) -> Option<StockId
 /// start point, already turned to face the viewer, or `None` when the start is on no face.
 /// `None` when `start` and `end` are closer than `drydock_kernel::geom::LINEAR_TOL`.
 pub fn board_transform(start: DVec3, end: DVec3, face_normal: Option<DVec3>) -> Option<DMat4> {
-    let _ = (start, end, face_normal);
-    unimplemented!("m14-board-tool")
+    let delta = end - start;
+    if delta.length() <= geom::LINEAR_TOL {
+        return None;
+    }
+    let x = delta.normalize();
+    let r = face_normal
+        .filter(|r| r.cross(x).length() > 1e-6)
+        .or_else(|| (DVec3::Z.cross(x).length() > 1e-6).then_some(DVec3::Z))
+        .unwrap_or(DVec3::X);
+    let z = (r - x * x.dot(r)).normalize();
+    let y = z.cross(x);
+    Some(DMat4::from_cols(
+        x.extend(0.0),
+        y.extend(0.0),
+        z.extend(0.0),
+        start.extend(1.0),
+    ))
 }
 
 /// The tool's options, drawn by the app in a small window while the Board tool is current: a
@@ -88,6 +111,33 @@ pub fn board_transform(start: DVec3, end: DVec3, face_normal: Option<DVec3>) -> 
 /// has no board stock, the label `NO_STOCK_TEXT` and no combo box. Choosing another item sets
 /// `*picked` to it and returns true; choosing the one already shown changes nothing.
 pub fn board_options_ui(ui: &mut egui::Ui, picked: &mut Option<StockId>, model: &Model) -> bool {
-    let _ = (ui, picked, model);
-    unimplemented!("m14-board-tool")
+    let items = board_stock_items(model);
+    if items.is_empty() {
+        ui.label(NO_STOCK_TEXT);
+        return false;
+    }
+    let effective = effective_stock(*picked, model);
+    let shown = effective
+        .and_then(|id| items.iter().find(|(item, _)| *item == id))
+        .map(|(_, name)| name.clone())
+        .unwrap_or_default();
+    let enabled = ui.is_enabled();
+    let mut changed = false;
+    let combo = egui::ComboBox::from_id_salt("board_tool_stock")
+        .selected_text(shown.clone())
+        .show_ui(ui, |ui| {
+            for (id, name) in &items {
+                let current = effective == Some(*id);
+                if ui.selectable_label(current, name).clicked() && !current {
+                    *picked = Some(*id);
+                    changed = true;
+                }
+            }
+        });
+    combo.response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, enabled, "Stock:");
+        info.current_text_value = Some(shown.clone());
+        info
+    });
+    changed
 }
