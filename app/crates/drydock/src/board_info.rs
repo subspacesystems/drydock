@@ -1,0 +1,449 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Subspace Systems
+
+//! The board and panel rows of Entity Info: the form's text, turning it into values, and the
+//! rows themselves (`docs/specs/m14-board-entity-info.md`). `entity_info_panel` calls
+//! `board_rows` for one selected instance whose definition has values.
+
+use drydock_kernel::board::{
+    BoardParams, EndCut, MAX_END_ANGLE, PanelParams, PartParams, params_match,
+};
+use drydock_kernel::geom::LINEAR_TOL;
+use drydock_kernel::model::{BodyId, DefinitionId, InstanceId, Model};
+use drydock_kernel::select::Entity;
+use drydock_kernel::stock_items::{StockId, StockKind};
+use drydock_kernel::units;
+use eframe::egui;
+
+use crate::entity_info::InfoAction;
+
+/// The one selected board or panel: its instance, its definition and its values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoardInfo {
+    pub instance: InstanceId,
+    pub definition: DefinitionId,
+    pub params: PartParams,
+}
+
+/// `Some` when `selection` is exactly one `Entity::Instance` of `body` whose definition has
+/// values (`Model::board_params`); `None` for anything else, including a freeform board.
+pub fn board_info(model: &Model, body: BodyId, selection: &[Entity]) -> Option<BoardInfo> {
+    let [Entity::Instance(instance)] = selection else {
+        return None;
+    };
+    let definition = model.body(body)?.instance(*instance)?.definition;
+    let params = model.board_params(definition)?.clone();
+    Some(BoardInfo {
+        instance: *instance,
+        definition,
+        params,
+    })
+}
+
+/// The text of the board and panel fields, kept between frames in `EntityInfoPanel::board`.
+/// Lengths are in the model's input unit as `units::format_with` writes them; angles are plain
+/// numbers of degrees. Tests set these strings, as they do the name fields.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BoardForm {
+    /// The instance and the values the fields were last filled from; the fields are filled
+    /// again when the selection or the values differ from this.
+    pub shown: Option<(InstanceId, PartParams)>,
+    /// The Stock dropdown's choice.
+    pub stock: Option<StockId>,
+    /// "Length" (a board's and a panel's).
+    pub length: String,
+    /// "Rip width" (a board's); blank is the stock's full width.
+    pub rip: String,
+    /// "Planed thickness" (a board's); blank is the stock's full thickness.
+    pub planed: String,
+    /// "Width" (a panel's).
+    pub width: String,
+    /// "Start miter" and "End miter", in degrees; blank counts as 0.
+    pub miter: [String; 2],
+    /// "Start bevel" and "End bevel", in degrees; blank counts as 0.
+    pub bevel: [String; 2],
+    /// Why the last edit was refused, shown under the fields; cleared by the next edit that
+    /// is accepted, by Escape, and when the fields are filled again.
+    pub error: Option<String>,
+    /// Set after a field commits, so the frame egui keeps reporting the old focus as lost
+    /// doesn't commit the same values again; cleared when a field gains focus.
+    pub committed: bool,
+}
+
+impl BoardForm {
+    /// Fill every field from `info.params` (lengths with `units::format_with` in
+    /// `model.length_format()`, a board's `rip` and `planed` blank when `None`, angles as
+    /// `{}` of the f64 with an exact 0 written `0`), set `stock`, clear `error`, and record
+    /// `shown`.
+    pub fn load(&mut self, model: &Model, info: &BoardInfo) {
+        let format = model.length_format();
+        self.stock = Some(info.params.stock());
+        match &info.params {
+            PartParams::Board(board) => {
+                self.length = units::format_with(board.length, format);
+                self.rip = board
+                    .rip
+                    .map(|v| units::format_with(v, format))
+                    .unwrap_or_default();
+                self.planed = board
+                    .planed
+                    .map(|v| units::format_with(v, format))
+                    .unwrap_or_default();
+                self.width.clear();
+                self.miter = [
+                    angle_text(board.ends[0].miter),
+                    angle_text(board.ends[1].miter),
+                ];
+                self.bevel = [
+                    angle_text(board.ends[0].bevel),
+                    angle_text(board.ends[1].bevel),
+                ];
+            }
+            PartParams::Panel(panel) => {
+                self.length = units::format_with(panel.length, format);
+                self.width = units::format_with(panel.width, format);
+                self.rip.clear();
+                self.planed.clear();
+                self.miter = Default::default();
+                self.bevel = Default::default();
+            }
+        }
+        self.error = None;
+        self.committed = false;
+        self.shown = Some((info.instance, info.params.clone()));
+    }
+}
+
+/// A stored angle as the form's text: an exact 0 is `0`, else the plain number.
+fn angle_text(angle: f64) -> String {
+    if angle == 0.0 {
+        "0".to_string()
+    } else {
+        format!("{angle}")
+    }
+}
+
+fn parse_field_length(text: &str, unit: units::Unit, field: &str) -> Result<f64, String> {
+    units::parse_length(text, unit).map_err(|_| format!("{field} isn't a valid number."))
+}
+
+fn parse_optional_length(
+    text: &str,
+    unit: units::Unit,
+    field: &str,
+) -> Result<Option<f64>, String> {
+    if text.trim().is_empty() {
+        Ok(None)
+    } else {
+        parse_field_length(text, unit, field).map(Some)
+    }
+}
+
+fn parse_angle(text: &str, field: &str) -> Result<f64, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(0.0);
+    }
+    let number = text.strip_suffix('°').unwrap_or(text).trim();
+    match number.parse::<f64>() {
+        Ok(value) if value.is_finite() => Ok(value),
+        _ => Err(format!("{field} isn't a valid number.")),
+    }
+}
+
+/// The values the form describes, built on `original` (so a board stays a board and a panel a
+/// panel; `form.stock` replaces its stock). Lengths are read with `units::parse_length` in
+/// `model.length_format().input_unit()`; an angle is a number with an optional trailing `°`.
+/// A rip or planed value within `geom::LINEAR_TOL` of the stock's own width or thickness is
+/// stored as `None`.
+///
+/// Errors are the text to show, each naming its field (`Length`, `Rip width`,
+/// `Planed thickness`, `Width`, `Start miter`, `Start bevel`, `End miter`, `End bevel`,
+/// `Stock`), checked in the field order of the form; the first that applies is returned:
+/// - a field that isn't a number: "<Field> isn't a valid number." (a blank length or panel
+///   width too; a blank rip, planed or angle is fine);
+/// - "<Field> must be more than zero." for a length, rip, planed or panel width of 0 or less;
+/// - "Rip width is more than the stock's width.", "Planed thickness is more than the stock's
+///   thickness.", and for a panel "Length is more than the sheet's length." and "Width is
+///   more than the sheet's width." (each with `geom::LINEAR_TOL` of slack);
+/// - an angle past `MAX_END_ANGLE` either way: "<Field> can't be more than 80 degrees.";
+/// - "Stock isn't a <board|sheet> item." when `form.stock` is missing from the model or the
+///   wrong kind for `original`;
+/// - anything else `Model::board_size` refuses (end cuts that meet): "Those values can't make
+///   a board." ("a panel" for a panel).
+pub fn board_form_params(
+    model: &Model,
+    original: &PartParams,
+    form: &BoardForm,
+) -> Result<PartParams, String> {
+    let unit = model.length_format().input_unit();
+    match original {
+        PartParams::Board(_) => {
+            let length = parse_field_length(&form.length, unit, "Length")?;
+            if length <= 0.0 {
+                return Err("Length must be more than zero.".to_string());
+            }
+            let rip = parse_optional_length(&form.rip, unit, "Rip width")?;
+            if let Some(value) = rip
+                && value <= 0.0
+            {
+                return Err("Rip width must be more than zero.".to_string());
+            }
+            let planed = parse_optional_length(&form.planed, unit, "Planed thickness")?;
+            if let Some(value) = planed
+                && value <= 0.0
+            {
+                return Err("Planed thickness must be more than zero.".to_string());
+            }
+            let stock = form.stock;
+            let item = stock.and_then(|id| model.stock_item(id));
+            let stock_ok = matches!(
+                (stock, item),
+                (Some(_), Some(item)) if matches!(item.kind, StockKind::Board { .. })
+            );
+            if stock_ok {
+                let item = model
+                    .stock_item(stock.expect("stock checked"))
+                    .expect("stock checked");
+                let StockKind::Board { width, .. } = &item.kind else {
+                    unreachable!("stock checked")
+                };
+                if let Some(value) = rip
+                    && value > *width + LINEAR_TOL
+                {
+                    return Err("Rip width is more than the stock's width.".to_string());
+                }
+                if let Some(value) = planed
+                    && value > item.thickness + LINEAR_TOL
+                {
+                    return Err("Planed thickness is more than the stock's thickness.".to_string());
+                }
+            }
+            let start_miter = parse_angle(&form.miter[0], "Start miter")?;
+            let start_bevel = parse_angle(&form.bevel[0], "Start bevel")?;
+            let end_miter = parse_angle(&form.miter[1], "End miter")?;
+            let end_bevel = parse_angle(&form.bevel[1], "End bevel")?;
+            for (field, angle) in [
+                ("Start miter", start_miter),
+                ("Start bevel", start_bevel),
+                ("End miter", end_miter),
+                ("End bevel", end_bevel),
+            ] {
+                if angle.abs() > MAX_END_ANGLE {
+                    return Err(format!("{field} can't be more than 80 degrees."));
+                }
+            }
+            let Some(stock) = stock.filter(|_| stock_ok) else {
+                return Err("Stock isn't a board item.".to_string());
+            };
+            let item = model.stock_item(stock).expect("stock checked");
+            let StockKind::Board { width, .. } = &item.kind else {
+                unreachable!("stock checked")
+            };
+            let rip = rip.filter(|value| (*value - *width).abs() > LINEAR_TOL);
+            let planed = planed.filter(|value| (*value - item.thickness).abs() > LINEAR_TOL);
+            let mut board = BoardParams::new(stock, length);
+            board.rip = rip;
+            board.planed = planed;
+            board.ends = [
+                EndCut::new(start_miter, start_bevel),
+                EndCut::new(end_miter, end_bevel),
+            ];
+            let params = PartParams::Board(board);
+            model
+                .board_size(&params)
+                .map_err(|_| "Those values can't make a board.".to_string())?;
+            Ok(params)
+        }
+        PartParams::Panel(_) => {
+            let length = parse_field_length(&form.length, unit, "Length")?;
+            if length <= 0.0 {
+                return Err("Length must be more than zero.".to_string());
+            }
+            let width = parse_field_length(&form.width, unit, "Width")?;
+            if width <= 0.0 {
+                return Err("Width must be more than zero.".to_string());
+            }
+            let stock = form.stock;
+            let item = stock.and_then(|id| model.stock_item(id));
+            let stock_ok = matches!(
+                (stock, item),
+                (Some(_), Some(item)) if matches!(item.kind, StockKind::Sheet { .. })
+            );
+            if stock_ok {
+                let item = model
+                    .stock_item(stock.expect("stock checked"))
+                    .expect("stock checked");
+                let StockKind::Sheet {
+                    length: sheet_length,
+                    width: sheet_width,
+                    ..
+                } = &item.kind
+                else {
+                    unreachable!("stock checked")
+                };
+                if length > *sheet_length + LINEAR_TOL {
+                    return Err("Length is more than the sheet's length.".to_string());
+                }
+                if width > *sheet_width + LINEAR_TOL {
+                    return Err("Width is more than the sheet's width.".to_string());
+                }
+            }
+            let Some(stock) = stock.filter(|_| stock_ok) else {
+                return Err("Stock isn't a sheet item.".to_string());
+            };
+            let params = PartParams::Panel(PanelParams::new(stock, length, width));
+            model
+                .board_size(&params)
+                .map_err(|_| "Those values can't make a panel.".to_string())?;
+            Ok(params)
+        }
+    }
+}
+
+/// Draw the rows for `info` below the Made from row: a Stock dropdown (labelled "Stock"; board
+/// items for a board, sheet items for a panel; the item's name as its text), then text fields
+/// labelled as `BoardForm` says (a board: Length, Rip width, Planed thickness, Start miter,
+/// Start bevel, End miter, End bevel; a panel: Length, Width), then `form.error` as a red
+/// label when set. The form is filled again first when `form.shown` isn't
+/// `(info.instance, info.params)`.
+///
+/// A field commits like the name fields do: when it loses focus (Enter or leaving it) and not
+/// on Escape, which restores every field from `info`. A commit builds `board_form_params`;
+/// `Err(text)` sets `form.error` and gives no action; `Ok(params)` clears `form.error` and,
+/// unless `params_match(&params, &info.params)`, sets `action` to
+/// `InfoAction::SetBoard(info.instance, params)`. Picking another Stock item sets
+/// `form.stock` and commits the same way; picking the current one does nothing.
+pub fn board_rows(
+    ui: &mut egui::Ui,
+    form: &mut BoardForm,
+    info: &BoardInfo,
+    model: &Model,
+    action: &mut Option<InfoAction>,
+) {
+    let current = (info.instance, info.params.clone());
+    if form.shown.as_ref() != Some(&current) {
+        form.load(model, info);
+    }
+    stock_row(ui, form, info, model, action);
+    match &info.params {
+        PartParams::Board(_) => {
+            let response = name_field(ui, "Length", &mut form.length);
+            commit_text(ui, form, info, model, action, response);
+            let response = name_field(ui, "Rip width", &mut form.rip);
+            commit_text(ui, form, info, model, action, response);
+            let response = name_field(ui, "Planed thickness", &mut form.planed);
+            commit_text(ui, form, info, model, action, response);
+            let response = name_field(ui, "Start miter", &mut form.miter[0]);
+            commit_text(ui, form, info, model, action, response);
+            let response = name_field(ui, "Start bevel", &mut form.bevel[0]);
+            commit_text(ui, form, info, model, action, response);
+            let response = name_field(ui, "End miter", &mut form.miter[1]);
+            commit_text(ui, form, info, model, action, response);
+            let response = name_field(ui, "End bevel", &mut form.bevel[1]);
+            commit_text(ui, form, info, model, action, response);
+        }
+        PartParams::Panel(_) => {
+            let response = name_field(ui, "Length", &mut form.length);
+            commit_text(ui, form, info, model, action, response);
+            let response = name_field(ui, "Width", &mut form.width);
+            commit_text(ui, form, info, model, action, response);
+        }
+    }
+    if let Some(error) = &form.error {
+        ui.colored_label(ui.visuals().error_fg_color, error);
+    }
+}
+
+fn name_field(ui: &mut egui::Ui, label: &str, text: &mut String) -> egui::Response {
+    ui.horizontal(|ui| {
+        let label = ui.label(label);
+        ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY))
+            .labelled_by(label.id)
+    })
+    .inner
+}
+
+fn field_escape(ui: &egui::Ui, response: &egui::Response) -> bool {
+    (response.has_focus() || response.lost_focus())
+        && ui.input(|input| input.key_pressed(egui::Key::Escape))
+}
+
+fn commit_text(
+    ui: &egui::Ui,
+    form: &mut BoardForm,
+    info: &BoardInfo,
+    model: &Model,
+    action: &mut Option<InfoAction>,
+    response: egui::Response,
+) {
+    if response.gained_focus() {
+        form.committed = false;
+    }
+    if field_escape(ui, &response) {
+        form.load(model, info);
+        form.committed = true;
+    } else if response.lost_focus() && !form.committed {
+        form.committed = true;
+        commit_values(form, info, model, action);
+    }
+}
+
+fn commit_values(
+    form: &mut BoardForm,
+    info: &BoardInfo,
+    model: &Model,
+    action: &mut Option<InfoAction>,
+) {
+    match board_form_params(model, &info.params, form) {
+        Ok(params) => {
+            form.error = None;
+            if !params_match(&params, &info.params) && action.is_none() {
+                *action = Some(InfoAction::SetBoard(info.instance, params));
+            }
+        }
+        Err(text) => form.error = Some(text),
+    }
+}
+
+fn stock_row(
+    ui: &mut egui::Ui,
+    form: &mut BoardForm,
+    info: &BoardInfo,
+    model: &Model,
+    action: &mut Option<InfoAction>,
+) {
+    let text = crate::entity_info::made_from_label(model, form.stock);
+    ui.horizontal(|ui| {
+        ui.label("Stock");
+        let width = ui.available_width().max(60.0);
+        let enabled = ui.is_enabled();
+        let current = form.stock;
+        let combo = egui::ComboBox::from_id_salt("entity_info_board_stock")
+            .width(width)
+            .truncate()
+            .selected_text(text.clone())
+            .show_ui(ui, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                let items = match &info.params {
+                    PartParams::Board(_) => crate::board_tool::board_stock_items(model),
+                    PartParams::Panel(_) => crate::panel_tool::panel_stock_items(model),
+                };
+                for (id, name) in items {
+                    let is_current = current == Some(id);
+                    if ui.selectable_label(is_current, &name).clicked()
+                        && !is_current
+                        && action.is_none()
+                    {
+                        form.stock = Some(id);
+                        commit_values(form, info, model, action);
+                    }
+                }
+            });
+        combo.response.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, enabled, "Stock");
+            info.current_text_value = Some(text.clone());
+            info
+        });
+    });
+}

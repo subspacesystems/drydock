@@ -8,6 +8,7 @@
 //! hold the logic that tests exercise without a display.
 
 pub mod background_ui;
+pub mod board_info;
 pub mod board_tool;
 pub mod chrome;
 pub mod clearance_offset;
@@ -27,6 +28,7 @@ pub mod file_dialogs;
 pub mod fit_check;
 pub mod floating;
 pub mod follow_tool;
+pub mod freeform;
 pub mod geo_panel;
 pub mod globe;
 pub mod guide_help;

@@ -379,6 +379,9 @@ pub enum InfoAction {
     /// A choice in the Made from dropdown: the definition is made from this stock item
     /// (`None` = none) (`docs/specs/m14-stock-ui.md`).
     SetMadeFrom(DefinitionId, Option<StockId>),
+    /// An edit in the board or panel rows: give this instance these values
+    /// (`docs/specs/m14-board-entity-info.md`).
+    SetBoard(InstanceId, drydock_kernel::board::PartParams),
 }
 
 /// The Made from row for the one selected group or component.
@@ -473,6 +476,8 @@ pub struct EntityInfoPanel {
     pub cache: DescribeCache,
     /// The last solid check, so a frame doesn't redo it (`docs/specs/m7-solid-ui.md`).
     pub solid: crate::solid_ui::SolidCache,
+    /// The board and panel fields' text (`crate::board_info`).
+    pub board: crate::board_info::BoardForm,
 }
 
 /// The last `describe` result, reused while the model (`Model::cache_key`), the body and
@@ -516,6 +521,7 @@ pub fn entity_info_panel(
 ) -> Option<InfoAction> {
     let format = model.length_format();
     let info = panel.cache.get(model, body, selection).clone();
+    let board = crate::board_info::board_info(model, body, selection);
     let mut action = None;
 
     if let Some(instance) = &info.instance {
@@ -603,7 +609,13 @@ pub fn entity_info_panel(
         made_from_row(ui, &made_from_state(model, &status), model, &mut action);
     }
 
-    if let Some(size) = info.size {
+    if let Some(board) = &board {
+        crate::board_info::board_rows(ui, &mut panel.board, board, model, &mut action);
+    }
+
+    if board.is_none()
+        && let Some(size) = info.size
+    {
         number_row(
             ui,
             "Width",

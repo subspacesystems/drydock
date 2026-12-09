@@ -354,6 +354,7 @@ pub struct Editor {
     /// the world. Kept next to the path so the getters can map points without the model.
     transforms: Vec<DMat4>,
     hide_rest: bool,
+    freeform: Option<crate::freeform::HeldFreeform>,
 }
 
 fn click_mods(mods: Modifiers) -> ClickMods {
@@ -534,6 +535,7 @@ impl Editor {
             path: EditPath::root(),
             transforms: Vec::new(),
             hide_rest: false,
+            freeform: None,
         }
     }
 
@@ -655,6 +657,7 @@ impl Editor {
         self.end_texture_handles();
         self.eyedropper_armed = false;
         self.tool = tool;
+        self.freeform = None;
         self.paste = None;
         self.placing = None;
         self.text = None;
@@ -707,6 +710,9 @@ impl Editor {
         mods: Modifiers,
     ) {
         self.refresh_path(model);
+        if self.freeform.is_some() {
+            return;
+        }
         if self.eyedropper_armed {
             // The armed eyedropper is a tool of its own: no inference or preview of the
             // tool underneath.
@@ -873,6 +879,9 @@ impl Editor {
         count: u32,
     ) -> bool {
         self.refresh_path(model);
+        if self.freeform.is_some() {
+            return false;
+        }
         if self.eyedropper_armed {
             return self.click_eyedropper(model, view, cursor);
         }
@@ -887,6 +896,24 @@ impl Editor {
         }
         if self.placing.is_some() {
             return self.click_place(model, view, cursor);
+        }
+        if matches!(
+            self.tool,
+            Tool::PushPull | Tool::Offset | Tool::Move | Tool::FollowMe | Tool::Erase
+        ) && let Some(question) = self.held_question(model, view, cursor)
+        {
+            self.push_hover = None;
+            self.offset_hover = None;
+            self.freeform = Some(crate::freeform::HeldFreeform {
+                question,
+                action: crate::freeform::HeldAction::Click {
+                    view: *view,
+                    cursor,
+                    mods,
+                    count,
+                },
+            });
+            return false;
         }
         match self.tool {
             Tool::Line => {
@@ -2575,6 +2602,20 @@ impl Editor {
     /// Erase the selection (one undo step "Erase"). True when the model changed.
     /// Behaviour: `docs/specs/m3-app-erase.md`.
     pub fn erase_selection(&mut self, model: &mut Model) -> bool {
+        if self.freeform.is_some() {
+            return false;
+        }
+        if !self.selection.is_empty()
+            && let BodyId::Definition(definition) = self.body(model)
+            && model.is_parametric(definition)
+        {
+            let panel = matches!(model.board_params(definition), Some(PartParams::Panel(_)));
+            self.freeform = Some(crate::freeform::HeldFreeform {
+                question: crate::freeform::FreeformQuestion { definition, panel },
+                action: crate::freeform::HeldAction::Erase,
+            });
+            return false;
+        }
         self.end_texture_handles();
         self.paste = None;
         self.placing = None;
@@ -2649,6 +2690,7 @@ impl Editor {
         self.path = path;
         self.recompute_transforms(model);
         self.selection.clear();
+        self.freeform = None;
         true
     }
 
@@ -2664,6 +2706,7 @@ impl Editor {
         self.path = self.path.close();
         self.transforms.pop();
         self.selection.clear();
+        self.freeform = None;
     }
 
     /// Whether the rest of the model is ignored (not snapped to, not picked) while an
@@ -3042,6 +3085,101 @@ impl Editor {
                 false
             }
         }
+    }
+
+    /// Give one board or panel instance new values, as one undo step "Edit Board" ("Edit Panel"
+    /// for a panel), through `Model::set_board_params` (it reuses the shared definition with
+    /// those values or makes one). False and no step when the values are its own already;
+    /// false with the message "Can't change that board" ("panel") and no change when the model
+    /// refuses. Stays selected.
+    pub fn set_board_params(
+        &mut self,
+        model: &mut Model,
+        instance: InstanceId,
+        params: &drydock_kernel::board::PartParams,
+    ) -> bool {
+        let mut log = ModelEdit::new();
+        match model.set_board_params(instance, params, &mut log) {
+            Ok(()) => {
+                if log.is_empty() {
+                    return false;
+                }
+                let label = match params {
+                    PartParams::Board(_) => "Edit Board",
+                    PartParams::Panel(_) => "Edit Panel",
+                };
+                self.undo.push(label, log);
+                self.message = None;
+                true
+            }
+            Err(_) => {
+                let message = match params {
+                    PartParams::Board(_) => "Can't change that board",
+                    PartParams::Panel(_) => "Can't change that panel",
+                };
+                self.message = Some(message.to_string());
+                false
+            }
+        }
+    }
+
+    /// The question waiting for an answer: a click or a delete was held because it would change
+    /// the geometry of a board or panel (see `answer_freeform`). `None` otherwise.
+    pub fn freeform_question(&self) -> Option<crate::freeform::FreeformQuestion> {
+        self.freeform.as_ref().map(|held| held.question.clone())
+    }
+
+    /// Answer `freeform_question`. `true` turns the definition freeform
+    /// (`Model::turn_freeform`, one undo step labelled `freeform::FREEFORM_LABEL`) and then
+    /// does what was held, as if it had just arrived; `false` drops what was held and changes
+    /// nothing. Returns whether the model changed. Nothing happens, and false comes back, when
+    /// there is no question.
+    pub fn answer_freeform(&mut self, model: &mut Model, make_freeform: bool) -> bool {
+        let Some(held) = self.freeform.take() else {
+            return false;
+        };
+        if !make_freeform {
+            return false;
+        }
+        let mut log = ModelEdit::new();
+        let changed = match model.turn_freeform(held.question.definition, &mut log) {
+            Ok(changed) => changed,
+            Err(_) => return false,
+        };
+        let mut model_changed = false;
+        if changed {
+            self.undo.push(crate::freeform::FREEFORM_LABEL, log);
+            model_changed = true;
+        }
+        let replayed = match held.action {
+            crate::freeform::HeldAction::Click {
+                view,
+                cursor,
+                mods,
+                count,
+            } => self.click(model, &view, cursor, mods, count),
+            crate::freeform::HeldAction::Erase => self.erase_selection(model),
+        };
+        model_changed || replayed
+    }
+
+    /// The question a click at `cursor` should ask, when the open body is a parametric board
+    /// or panel and there is something under the cursor.
+    fn held_question(
+        &self,
+        model: &Model,
+        view: &Viewport,
+        cursor: DVec2,
+    ) -> Option<crate::freeform::FreeformQuestion> {
+        let BodyId::Definition(definition) = self.body(model) else {
+            return None;
+        };
+        if !model.is_parametric(definition) {
+            return None;
+        }
+        self.pick_at(model, view, cursor)?;
+        let panel = matches!(model.board_params(definition), Some(PartParams::Panel(_)));
+        Some(crate::freeform::FreeformQuestion { definition, panel })
     }
 
     /// Rename a tag as one undo step "Rename Tag". True when accepted (also when the name is
