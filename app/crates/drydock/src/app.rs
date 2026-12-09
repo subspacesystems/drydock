@@ -54,6 +54,7 @@ use drydock::shading;
 use drydock::shadows_panel::{self, ShadowsEvent};
 use drydock::solid_ui::{MarkTracker, mark_primitives, marked_scene, repair_message};
 use drydock::start::Fresh;
+use drydock::stock_ui::StockDialog;
 use drydock::sun_windows::SunWindows;
 use drydock::tags_panel::{TagAction, TagsPanel, default_tag_name, tags_panel};
 use drydock::text_tool::{TextDialog, TextOptions, TextOutcome};
@@ -135,6 +136,7 @@ pub struct App {
     model_info_open: bool,
     /// The Tools > Cut List window.
     cut_list: CutListDialog,
+    stock: StockDialog,
     /// The Tools > Print Setup window is showing.
     print_setup_open: bool,
     /// The print bed, outline and overhang angle kept between runs.
@@ -293,6 +295,7 @@ impl App {
             about_open,
             model_info_open: false,
             cut_list: CutListDialog::default(),
+            stock: StockDialog::default(),
             print_setup_open: false,
             print_settings,
             print_setup_file,
@@ -1469,6 +1472,7 @@ impl App {
             Effect::FitCheck | Effect::RecomputeFit => self.fit_effect(effect, frame),
             Effect::PrintSetup => self.print_setup_open = true,
             Effect::CutList => self.cut_list.open = self.model.is_some(),
+            Effect::Stock => self.stock.open = self.model.is_some(),
             Effect::Text3dDialog => {
                 if self.model.is_some() {
                     let dialog = self
@@ -3119,6 +3123,9 @@ impl App {
                 }
                 InfoAction::SetTag(tag) => {
                     changed = editor.assign_selection_tag(model, tag);
+                }
+                InfoAction::SetMadeFrom(definition, stock) => {
+                    changed = editor.set_made_from(model, definition, stock);
                 }
                 InfoAction::Repair(id) => match editor.repair_instance(model, id) {
                     Ok(report) => {

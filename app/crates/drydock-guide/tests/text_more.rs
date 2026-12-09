@@ -70,6 +70,20 @@ const PAGES: &[(&str, &str, &[&str], &[&str])] = &[
         ],
     ),
     (
+        "stock.md",
+        "Stock",
+        &["The Stock window", "Made from"],
+        &[
+            "Tools > Stock",
+            "Add Board",
+            "Add Sheet",
+            "Entity Info",
+            "Made from",
+            "undo",
+            "solid",
+        ],
+    ),
+    (
         "materials.md",
         "Materials and painting",
         &[

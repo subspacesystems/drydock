@@ -2764,6 +2764,52 @@ impl Editor {
         true
     }
 
+    /// Add a stock item as one undo step "Add Stock"; returns its id, or `None` with a
+    /// message when the model refuses it (`docs/specs/m14-stock-ui.md`).
+    pub fn add_stock_item(
+        &mut self,
+        model: &mut Model,
+        item: drydock_kernel::stock_items::StockItem,
+    ) -> Option<drydock_kernel::stock_items::StockId> {
+        let _ = (model, item);
+        unimplemented!("m14-stock-ui")
+    }
+
+    /// Replace a stock item as one undo step "Edit Stock". True when something changed
+    /// (nothing, and no step, when the item is the same); false with a message when refused.
+    pub fn set_stock_item(
+        &mut self,
+        model: &mut Model,
+        id: drydock_kernel::stock_items::StockId,
+        item: drydock_kernel::stock_items::StockItem,
+    ) -> bool {
+        let _ = (model, id, item);
+        unimplemented!("m14-stock-ui")
+    }
+
+    /// Remove a stock item as one undo step "Remove Stock" (definitions made from it are
+    /// cleared in the same step). True when removed.
+    pub fn remove_stock_item(
+        &mut self,
+        model: &mut Model,
+        id: drydock_kernel::stock_items::StockId,
+    ) -> bool {
+        let _ = (model, id);
+        unimplemented!("m14-stock-ui")
+    }
+
+    /// Make the definition made from a stock item, or from nothing with `None`, as one undo
+    /// step "Set Stock" ("Clear Stock" for `None`). True when something changed.
+    pub fn set_made_from(
+        &mut self,
+        model: &mut Model,
+        definition: DefinitionId,
+        stock: Option<drydock_kernel::stock_items::StockId>,
+    ) -> bool {
+        let _ = (model, definition, stock);
+        unimplemented!("m14-stock-ui")
+    }
+
     /// Rename a tag as one undo step "Rename Tag". True when accepted (also when the name is
     /// unchanged: no step then); false with a message when refused.
     pub fn rename_tag(&mut self, model: &mut Model, id: TagId, name: &str) -> bool {

@@ -14,6 +14,7 @@
 
 use drydock_kernel::model::{BodyId, DefinitionId, InstanceId, MaterialId, Model};
 use drydock_kernel::select::Entity;
+use drydock_kernel::stock_items::StockId;
 use drydock_kernel::tags::TagId;
 use drydock_kernel::tools::scale::bounds;
 use drydock_kernel::units::Unit;
@@ -375,6 +376,35 @@ pub enum InfoAction {
     /// A choice in the Tag dropdown: give every selected group and component this tag
     /// (`None` = "No tag").
     SetTag(Option<TagId>),
+    /// A choice in the Made from dropdown: the definition is made from this stock item
+    /// (`None` = none) (`docs/specs/m14-stock-ui.md`).
+    SetMadeFrom(DefinitionId, Option<StockId>),
+}
+
+/// The Made from row for the one selected group or component.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadeFromState {
+    pub definition: DefinitionId,
+    /// What the definition is made from now.
+    pub stock: Option<StockId>,
+    /// The dropdown can be used: the definition is a solid (`SolidReport::is_solid`) and is
+    /// not a board or panel (`Model::is_parametric`).
+    pub enabled: bool,
+}
+
+/// The Made from row for `status` (the solid check of the one selected instance, see
+/// `solid_ui::solid_status`): its definition, what it is made from, and whether the row is
+/// enabled.
+pub fn made_from_state(model: &Model, status: &crate::solid_ui::SolidStatus) -> MadeFromState {
+    let _ = (model, status);
+    unimplemented!("m14-stock-ui")
+}
+
+/// The Made from dropdown's text: `None` for no stock item, the item's name, `?` for an id
+/// the model doesn't have.
+pub fn made_from_label(model: &Model, stock: Option<StockId>) -> String {
+    let _ = (model, stock);
+    unimplemented!("m14-stock-ui")
 }
 
 /// The panel's state between frames: the name fields' text.

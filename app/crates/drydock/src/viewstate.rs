@@ -97,6 +97,8 @@ pub enum Effect {
     PrintSetup,
     /// Show the Cut List window (`docs/specs/m14-cutlist-ui.md`).
     CutList,
+    /// Show the Stock window (`docs/specs/m14-stock-ui.md`).
+    Stock,
     /// Run the fit check on the selection, or clear it (`docs/specs/m7-clearance-ui.md`).
     FitCheck,
     /// Grow or shrink the selected parts by the clearance (`docs/specs/m7-clearance-offset-ui.md`).
@@ -382,6 +384,7 @@ impl ViewState {
             Action::Text3d => return Effect::Text3dDialog,
             Action::PrintSetup => return Effect::PrintSetup,
             Action::CutList => return Effect::CutList,
+            Action::Stock => return Effect::Stock,
             Action::OpenRecent(index) => return Effect::OpenRecent(index),
             Action::Exit => return Effect::Exit,
         }
