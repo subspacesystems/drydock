@@ -68,19 +68,44 @@ pub struct ToolbarLayout {
 }
 
 impl PartialEq for ToolbarLayout {
-    /// Equal up to the old-layout migration: a layout written before Follow Me existed is
-    /// loaded with Follow Me after Offset, so it compares equal to that loaded form.
+    /// Equal up to the old-layout migration: a layout written before Follow Me or Board existed
+    /// is loaded with Follow Me after Offset and Board after the 3-Point Arc, so it compares equal to that loaded form.
     fn eq(&self, other: &Self) -> bool {
         let mut left = self.toolbars.clone();
         let mut right = other.toolbars.clone();
-        if let Some((index, at)) = follow_me_spot(&left) {
-            left[index].tools.insert(at, Tool::FollowMe);
-        }
-        if let Some((index, at)) = follow_me_spot(&right) {
-            right[index].tools.insert(at, Tool::FollowMe);
-        }
+        add_new_tools(&mut left);
+        add_new_tools(&mut right);
         left == right
     }
+}
+
+/// Add the tools a layout file written before they existed lacks: Follow Me after Offset,
+/// then Board after the 3-Point Arc (`docs/specs/m14-board-tool.md`).
+fn add_new_tools(toolbars: &mut [Toolbar]) {
+    if let Some((index, at)) = follow_me_spot(toolbars) {
+        toolbars[index].tools.insert(at, Tool::FollowMe);
+    }
+    if let Some((index, at)) = board_spot(toolbars) {
+        toolbars[index].tools.insert(at, Tool::Board);
+    }
+}
+
+/// Where to add Board in the first toolbar holding the 3-Point Arc, when no toolbar holds
+/// Board.
+fn board_spot(toolbars: &[Toolbar]) -> Option<(usize, usize)> {
+    if toolbars
+        .iter()
+        .any(|toolbar| toolbar.tools.contains(&Tool::Board))
+    {
+        return None;
+    }
+    toolbars.iter().enumerate().find_map(|(index, toolbar)| {
+        toolbar
+            .tools
+            .iter()
+            .position(|tool| *tool == Tool::Arc3)
+            .map(|at| (index, at + 1))
+    })
 }
 
 /// Where to add Follow Me in the first toolbar holding Offset, when no toolbar holds Follow
@@ -402,9 +427,7 @@ impl ToolbarLayout {
                 pending = Pending::None;
             }
         }
-        if let Some((index, at)) = follow_me_spot(&layout.toolbars) {
-            layout.toolbars[index].tools.insert(at, Tool::FollowMe);
-        }
+        add_new_tools(&mut layout.toolbars);
         layout.renumber_all();
         layout
     }
@@ -538,6 +561,7 @@ pub fn tool_key(tool: Tool) -> &'static str {
         Tool::Circle => "circle",
         Tool::Arc => "arc",
         Tool::Arc3 => "arc3",
+        Tool::Board => "board",
         Tool::PushPull => "pushpull",
         Tool::Move => "move",
         Tool::Rotate => "rotate",
@@ -562,6 +586,7 @@ pub fn tool_from_key(key: &str) -> Option<Tool> {
         "circle" => Tool::Circle,
         "arc" => Tool::Arc,
         "arc3" => Tool::Arc3,
+        "board" => Tool::Board,
         "pushpull" => Tool::PushPull,
         "move" => Tool::Move,
         "rotate" => Tool::Rotate,

@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::board_tool::BoardTool;
 use crate::follow_tool::{FollowTool, Under};
 use drydock_kernel::click::{self, ClickMods};
 use drydock_kernel::component::make_component;
@@ -28,6 +29,7 @@ use drydock_kernel::model::{
 use drydock_kernel::paint::{self, Side};
 use drydock_kernel::pushpull::push_pull;
 use drydock_kernel::select::{self, BoxMode, Entity};
+use drydock_kernel::stock_items::StockId;
 use drydock_kernel::sun::{Geolocation, ShadowSettings};
 use drydock_kernel::tags::TagId;
 use drydock_kernel::tape::Guide;
@@ -319,6 +321,7 @@ pub struct Editor {
     push: Option<PushState>,
     push_hover: Option<FaceId>,
     follow: FollowTool,
+    board: BoardTool,
     last_push: Option<LastPush>,
     offset: Option<OffsetState>,
     offset_hover: Option<FaceId>,
@@ -500,6 +503,7 @@ impl Editor {
             push: None,
             push_hover: None,
             follow: FollowTool::new(),
+            board: BoardTool::new(),
             last_push: None,
             offset: None,
             offset_hover: None,
@@ -660,6 +664,7 @@ impl Editor {
         self.push_hover = None;
         self.idle_offset();
         self.follow.reset();
+        self.board.reset();
         self.rotate = RotateTool::new(plane_for_normal(DVec3::Z));
         self.rotate_segments.clear();
         self.translate = MoveTool::new();
@@ -903,6 +908,7 @@ impl Editor {
             Tool::Orbit | Tool::Pan | Tool::Zoom => false,
             Tool::PushPull => self.click_push(model, view, cursor, count),
             Tool::Offset => self.click_offset(model, view, cursor),
+            Tool::Board => self.click_board(model, view, cursor),
             Tool::Rotate => self.click_rotate(model, view, cursor),
             Tool::Move => self.click_move(model, view, cursor),
             Tool::Scale => self.click_scale(model, view, cursor, mods),
@@ -1259,6 +1265,8 @@ impl Editor {
                 };
                 Some(("Dimensions", value))
             }
+            // The tool's measurement box: `("Length", ..)`, empty until the start is placed.
+            Tool::Board => Some(("Length", String::new())),
             Tool::Circle => {
                 if self.circle.anchor().is_none() {
                     Some(("Segments", self.circle.segments().to_string()))
@@ -1525,6 +1533,7 @@ impl Editor {
                 Vec::new()
             }
             Tool::FollowMe => self.follow.preview().to_vec(),
+            Tool::Board => Vec::new(),
         }
     }
 
@@ -1541,6 +1550,7 @@ impl Editor {
             | Tool::Zoom
             | Tool::Select
             | Tool::Line
+            | Tool::Board
             | Tool::PushPull
             | Tool::Move
             | Tool::Scale
@@ -1619,6 +1629,32 @@ impl Editor {
             return Vec::new();
         }
         self.follow.path().to_vec()
+    }
+
+    /// Board: the stock item the next board is made from (`board_tool::effective_stock` of the
+    /// one picked), `None` when the model has no board stock.
+    pub fn board_stock(&self, model: &Model) -> Option<StockId> {
+        let _ = model;
+        unimplemented!("m14-board-tool")
+    }
+
+    /// Board: pick the stock item (the options' combo box does this); it stays picked for the
+    /// next boards, and a model without it falls back as in `board_stock`.
+    pub fn set_board_stock(&mut self, stock: Option<StockId>) {
+        let _ = stock;
+        unimplemented!("m14-board-tool")
+    }
+
+    /// Board: the start point once clicked, in world coordinates.
+    pub fn board_start(&self) -> Option<DVec3> {
+        unimplemented!("m14-board-tool")
+    }
+
+    /// Board: the status-bar hint: `board_tool::NO_STOCK_TEXT` while the model has no board
+    /// stock, else `HINT_START` or `HINT_END`; `None` when the tool isn't Board.
+    pub fn board_hint(&self, model: &Model) -> Option<&'static str> {
+        let _ = model;
+        unimplemented!("m14-board-tool")
     }
 
     /// Follow Me: what the status bar tells the user to do next; `None` for other tools.
@@ -3683,6 +3719,12 @@ impl Editor {
     /// Why the last input was refused, for the status bar.
     pub fn message(&self) -> Option<&str> {
         self.message.as_deref()
+    }
+
+    /// Board: a click (`docs/specs/m14-board-tool.md`, "Clicks"). True when the model changed.
+    fn click_board(&mut self, model: &mut Model, view: &Viewport, cursor: DVec2) -> bool {
+        let _ = (model, view, cursor);
+        false
     }
 
     /// The face under the cursor at `cursor`, with where the ray met it and its front normal.

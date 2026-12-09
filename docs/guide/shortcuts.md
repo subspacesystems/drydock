@@ -14,6 +14,7 @@ Each toolbar tool has a key that picks it straight away.
 | Circle | `C` |
 | Arc | `A` |
 | 3-Point Arc | `Shift+A` |
+| Board | `W` |
 | Extrude | `P` |
 | Offset | `I` |
 | Follow Me | `F` |

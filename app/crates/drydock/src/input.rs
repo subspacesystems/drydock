@@ -28,6 +28,9 @@ pub enum Tool {
     Arc,
     /// Three-point arc (`docs/specs/m2-arc-3pt-app.md`).
     Arc3,
+    /// Board: a board of a stock item between two points or at a typed length
+    /// (`docs/specs/m14-board-tool.md`).
+    Board,
     /// Push/Pull a face (`docs/specs/m3-app-pushpull.md`).
     PushPull,
     /// Rotate the selection (`docs/specs/m3-app-rotate.md`).
@@ -224,6 +227,7 @@ pub fn drag(
             | Tool::Circle
             | Tool::Arc
             | Tool::Arc3
+            | Tool::Board
             | Tool::PushPull
             | Tool::Rotate
             | Tool::Move
@@ -268,6 +272,7 @@ pub fn key(key: &str, mods: Modifiers) -> Option<Action> {
         "P" if shift => Some(Action::ToggleProjection),
         "P" if plain => Some(Action::SelectTool(Tool::PushPull)),
         "I" if plain => Some(Action::SelectTool(Tool::Offset)),
+        "W" if plain => Some(Action::SelectTool(Tool::Board)),
         "F" if plain => Some(Action::SelectTool(Tool::FollowMe)),
         "M" if plain => Some(Action::SelectTool(Tool::Move)),
         "Q" if plain => Some(Action::SelectTool(Tool::Rotate)),

@@ -1948,6 +1948,7 @@ impl App {
                 | Tool::Circle
                 | Tool::Arc
                 | Tool::Arc3
+                | Tool::Board
                 | Tool::PushPull
                 | Tool::Offset
                 | Tool::Rotate
@@ -2563,6 +2564,7 @@ impl App {
                     Tool::Circle => "Circle",
                     Tool::Arc => "Arc",
                     Tool::Arc3 => "3-Point Arc",
+                    Tool::Board => "Board",
                     Tool::PushPull => "Extrude",
                     Tool::Rotate => "Rotate",
                     Tool::Move => "Move",

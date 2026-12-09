@@ -8,6 +8,7 @@
 //! hold the logic that tests exercise without a display.
 
 pub mod background_ui;
+pub mod board_tool;
 pub mod chrome;
 pub mod clearance_offset;
 pub mod color_ui;
