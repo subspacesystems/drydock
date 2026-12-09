@@ -99,6 +99,8 @@ pub enum Effect {
     CutList,
     /// Show the Stock window (`docs/specs/m14-stock-ui.md`).
     Stock,
+    /// Show the Library window (`docs/specs/m14-library-panel.md`).
+    Library,
     /// Run the fit check on the selection, or clear it (`docs/specs/m7-clearance-ui.md`).
     FitCheck,
     /// Grow or shrink the selected parts by the clearance (`docs/specs/m7-clearance-offset-ui.md`).
@@ -385,6 +387,7 @@ impl ViewState {
             Action::PrintSetup => return Effect::PrintSetup,
             Action::CutList => return Effect::CutList,
             Action::Stock => return Effect::Stock,
+            Action::Library => return Effect::Library,
             Action::OpenRecent(index) => return Effect::OpenRecent(index),
             Action::Exit => return Effect::Exit,
         }

@@ -84,6 +84,24 @@ const PAGES: &[(&str, &str, &[&str], &[&str])] = &[
         ],
     ),
     (
+        "library.md",
+        "Library",
+        &["Searching", "Putting items in your model", "Offline"],
+        &[
+            "Tools > Library",
+            "Components",
+            "Materials",
+            "Stock",
+            "Insert",
+            "Apply",
+            "Add to Model",
+            "Search",
+            "categories",
+            "offline",
+            "cache",
+        ],
+    ),
+    (
         "materials.md",
         "Materials and painting",
         &[

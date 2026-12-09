@@ -1577,6 +1577,8 @@ impl App {
             Effect::PrintSetup => self.print_setup_open = true,
             Effect::CutList => self.cut_list.open = self.model.is_some(),
             Effect::Stock => self.stock.open = self.model.is_some(),
+            // The Library window opens here (`docs/specs/m14-library-panel.md`).
+            Effect::Library => {}
             Effect::Text3dDialog => {
                 if self.model.is_some() {
                     let dialog = self
