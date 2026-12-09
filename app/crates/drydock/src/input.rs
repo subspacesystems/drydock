@@ -31,6 +31,9 @@ pub enum Tool {
     /// Board: a board of a stock item between two points or at a typed length
     /// (`docs/specs/m14-board-tool.md`).
     Board,
+    /// Panel: a rectangle on a plane becomes a panel of a sheet stock item
+    /// (`docs/specs/m14-panel-tool.md`).
+    Panel,
     /// Push/Pull a face (`docs/specs/m3-app-pushpull.md`).
     PushPull,
     /// Rotate the selection (`docs/specs/m3-app-rotate.md`).
@@ -228,6 +231,7 @@ pub fn drag(
             | Tool::Arc
             | Tool::Arc3
             | Tool::Board
+            | Tool::Panel
             | Tool::PushPull
             | Tool::Rotate
             | Tool::Move
@@ -273,6 +277,7 @@ pub fn key(key: &str, mods: Modifiers) -> Option<Action> {
         "P" if plain => Some(Action::SelectTool(Tool::PushPull)),
         "I" if plain => Some(Action::SelectTool(Tool::Offset)),
         "W" if plain => Some(Action::SelectTool(Tool::Board)),
+        "W" if shift => Some(Action::SelectTool(Tool::Panel)),
         "F" if plain => Some(Action::SelectTool(Tool::FollowMe)),
         "M" if plain => Some(Action::SelectTool(Tool::Move)),
         "Q" if plain => Some(Action::SelectTool(Tool::Rotate)),

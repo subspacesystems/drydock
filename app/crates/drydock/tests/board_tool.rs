@@ -871,7 +871,7 @@ fn board_is_a_drawing_tool_with_a_button_a_key_and_a_menu_entry() {
         .expect("a Board button");
     assert_eq!(TOOL_BUTTONS[at].1, "Board");
     assert_eq!(TOOL_BUTTONS[at - 1].0, Tool::Arc3);
-    assert_eq!(*TOOL_GROUPS[1].last().unwrap(), Tool::Board);
+    assert_eq!(TOOL_GROUPS[1][TOOL_GROUPS[1].len() - 2], Tool::Board);
     assert!(
         ToolbarLayout::default().toolbars()[1]
             .tools
@@ -896,7 +896,8 @@ fn an_old_toolbar_file_gets_the_board_button_after_the_three_point_arc() {
             Tool::Circle,
             Tool::Arc,
             Tool::Arc3,
-            Tool::Board
+            Tool::Board,
+            Tool::Panel
         ]
     );
     let none = ToolbarLayout::parse("modeler toolbars 1\ntoolbar 1 top 0 Mine\ntools line\n");
@@ -905,7 +906,7 @@ fn an_old_toolbar_file_gets_the_board_button_after_the_three_point_arc() {
     let new = "modeler toolbars 1\ntoolbar 1 top 0 Mine\ntools board line\n";
     assert_eq!(
         ToolbarLayout::parse(new).toolbars()[0].tools,
-        vec![Tool::Board, Tool::Line]
+        vec![Tool::Board, Tool::Panel, Tool::Line]
     );
 }
 

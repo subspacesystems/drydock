@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 
 use crate::board_tool::{self, BoardTool};
 use crate::follow_tool::{FollowTool, Under};
+use crate::panel_tool::PanelTool;
 use drydock_kernel::board::{BoardParams, PartParams};
 use drydock_kernel::click::{self, ClickMods};
 use drydock_kernel::component::make_component;
@@ -172,6 +173,7 @@ fn is_drawing(tool: Tool) -> bool {
 fn takes_text(tool: Tool) -> bool {
     is_drawing(tool)
         || tool == Tool::Board
+        || tool == Tool::Panel
         || tool == Tool::PushPull
         || tool == Tool::Rotate
         || tool == Tool::Move
@@ -324,6 +326,7 @@ pub struct Editor {
     push_hover: Option<FaceId>,
     follow: FollowTool,
     board: BoardTool,
+    panel: PanelTool,
     last_push: Option<LastPush>,
     offset: Option<OffsetState>,
     offset_hover: Option<FaceId>,
@@ -506,6 +509,7 @@ impl Editor {
             push_hover: None,
             follow: FollowTool::new(),
             board: BoardTool::new(),
+            panel: PanelTool::new(),
             last_push: None,
             offset: None,
             offset_hover: None,
@@ -667,6 +671,7 @@ impl Editor {
         self.idle_offset();
         self.follow.reset();
         self.board.reset();
+        self.panel.reset();
         self.rotate = RotateTool::new(plane_for_normal(DVec3::Z));
         self.rotate_segments.clear();
         self.translate = MoveTool::new();
@@ -933,6 +938,7 @@ impl Editor {
             Tool::PushPull => self.click_push(model, view, cursor, count),
             Tool::Offset => self.click_offset(model, view, cursor),
             Tool::Board => self.click_board(model, view, cursor),
+            Tool::Panel => self.click_panel(model, view, cursor),
             Tool::Rotate => self.click_rotate(model, view, cursor),
             Tool::Move => self.click_move(model, view, cursor),
             Tool::Scale => self.click_scale(model, view, cursor, mods),
@@ -1296,6 +1302,9 @@ impl Editor {
                 Some(("Dimensions", value))
             }
             // The tool's measurement box: `("Length", ..)`, empty until the start is placed.
+            // The tool's measurement box: `("Dimensions", ..)`, empty until the first corner is
+            // placed.
+            Tool::Panel => Some(("Dimensions", String::new())),
             Tool::Board => {
                 let value = match (self.board.start, self.board.toward) {
                     (Some((start, _)), Some(toward)) => length((toward - start).length()),
@@ -1569,6 +1578,7 @@ impl Editor {
                 Vec::new()
             }
             Tool::FollowMe => self.follow.preview().to_vec(),
+            Tool::Panel => Vec::new(),
             Tool::Board => {
                 let (Some((start, normal)), Some(toward), Some(size)) =
                     (self.board.start, self.board.toward, self.board.size)
@@ -1603,6 +1613,7 @@ impl Editor {
             | Tool::Select
             | Tool::Line
             | Tool::Board
+            | Tool::Panel
             | Tool::PushPull
             | Tool::Move
             | Tool::Scale
@@ -1714,6 +1725,32 @@ impl Editor {
         } else {
             board_tool::HINT_START
         })
+    }
+
+    /// Panel: the sheet stock item the next panel is made from (`panel_tool::effective_stock`
+    /// of the one picked), `None` when the model has no sheet stock.
+    pub fn panel_stock(&self, model: &Model) -> Option<StockId> {
+        let _ = model;
+        unimplemented!("m14-panel-tool")
+    }
+
+    /// Panel: pick the sheet stock item (the options' combo box does this); it stays picked for
+    /// the next panels, and a model without it falls back as in `panel_stock`.
+    pub fn set_panel_stock(&mut self, stock: Option<StockId>) {
+        let _ = stock;
+        unimplemented!("m14-panel-tool")
+    }
+
+    /// Panel: the first corner once clicked, in world coordinates.
+    pub fn panel_start(&self) -> Option<DVec3> {
+        unimplemented!("m14-panel-tool")
+    }
+
+    /// Panel: the status-bar hint: `panel_tool::NO_STOCK_TEXT` while the model has no sheet
+    /// stock, else `HINT_START` or `HINT_END`; `None` when the tool isn't Panel.
+    pub fn panel_hint(&self, model: &Model) -> Option<&'static str> {
+        let _ = model;
+        unimplemented!("m14-panel-tool")
     }
 
     /// Follow Me: what the status bar tells the user to do next; `None` for other tools.
@@ -3809,6 +3846,12 @@ impl Editor {
                 false
             }
         }
+    }
+
+    /// Panel: a click (`docs/specs/m14-panel-tool.md`, "Clicks"). True when the model changed.
+    fn click_panel(&mut self, model: &mut Model, view: &Viewport, cursor: DVec2) -> bool {
+        let _ = (model, view, cursor);
+        false
     }
 
     /// Board: a click (`docs/specs/m14-board-tool.md`, "Clicks"). True when the model changed.
