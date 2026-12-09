@@ -33,6 +33,7 @@ exceptions = [
     { crate = "drydock-dae", allow = ["GPL-3.0-or-later"] },
     { crate = "drydock-guide", allow = ["GPL-3.0-or-later"] },
     { crate = "drydock-kernel", allow = ["GPL-3.0-or-later"] },
+    { crate = "drydock-library", allow = ["GPL-3.0-or-later"] },
     { crate = "drydock-mesh", allow = ["GPL-3.0-or-later"] },
     { crate = "drydock-net", allow = ["GPL-3.0-or-later"] },
     { crate = "drydock-release", allow = ["GPL-3.0-or-later"] },
