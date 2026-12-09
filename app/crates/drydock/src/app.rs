@@ -3347,6 +3347,10 @@ impl eframe::App for App {
             || self.app_confirm.is_some()
             || self.materials.confirming()
             || self.customize.prompt.is_some()
+            || self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.freeform_question().is_some())
             || self.updates.as_ref().is_some_and(UpdateUi::restart_pending);
         let may_start_picker = self.modal_gate.frame(modal_open);
         if let Some((started, request)) =
@@ -3447,6 +3451,10 @@ impl eframe::App for App {
             || self.app_confirm.is_some()
             || self.name_prompt.is_some()
             || self.materials.confirming()
+            || self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.freeform_question().is_some())
             || self.updates.as_ref().is_some_and(UpdateUi::restart_pending);
         if !dialog_open {
             self.global_input(&ctx, frame);
@@ -3545,6 +3553,17 @@ impl eframe::App for App {
                     }
                 }
             }
+        }
+        let mut freeform_changed = false;
+        if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
+            && let Some(question) = editor.freeform_question()
+            && let Some(make_freeform) = drydock::freeform::freeform_dialog(&ctx, &question)
+            && let Some(model) = document.kernel.as_mut()
+        {
+            freeform_changed = editor.answer_freeform(model, make_freeform);
+        }
+        if freeform_changed {
+            self.refresh_document(&ctx, frame);
         }
         let mut picked_unit = None;
         let mut picked_background = None;

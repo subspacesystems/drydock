@@ -521,6 +521,7 @@ pub fn entity_info_panel(
 ) -> Option<InfoAction> {
     let format = model.length_format();
     let info = panel.cache.get(model, body, selection).clone();
+    let board = crate::board_info::board_info(model, body, selection);
     let mut action = None;
 
     if let Some(instance) = &info.instance {
@@ -608,7 +609,13 @@ pub fn entity_info_panel(
         made_from_row(ui, &made_from_state(model, &status), model, &mut action);
     }
 
-    if let Some(size) = info.size {
+    if let Some(board) = &board {
+        crate::board_info::board_rows(ui, &mut panel.board, board, model, &mut action);
+    }
+
+    if board.is_none()
+        && let Some(size) = info.size
+    {
         number_row(
             ui,
             "Width",

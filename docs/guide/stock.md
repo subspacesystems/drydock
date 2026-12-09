@@ -38,3 +38,13 @@ The panel's thickness is the sheet's, and it grows along the plane's normal: out
 A panel can't be bigger than the sheet. If the rectangle's longer side is over the sheet's length, or its shorter side over the sheet's width, nothing is placed and the status bar says it is bigger than the sheet; the first corner stays, so you can click another opposite corner. A typed size over the sheet is refused the same way.
 
 Each panel is one undo step, and the new panel is selected, ready for Entity Info. Panels with the same sheet, length and width share one definition, so they show as one row, with a quantity, in the Cut List.
+
+## Editing a board or panel
+
+Select one board or panel and open Entity Info. A board shows its Stock item, its Length, its Rip width and its Planed thickness, and a miter and a bevel for each end. A panel shows its Stock item, its Length and its Width. The Stock dropdown lists the board items for a board and the sheet items for a panel, so picking a different item changes what the part is cut from.
+
+A blank Rip width or Planed thickness means the stock item's full width or thickness, so a board starts out blank in both fields. Neither can be larger than the stock item, and a panel can't be longer or wider than its sheet. Lengths are read in the model's units; you can also type a unit, such as `2 m`.
+
+Each accepted change is one undo step, and the board or panel is regenerated at the same place. Boards or panels with the same values still share one definition, so changing one of a set that matches another joins the two. If a value is wrong, the message appears under the fields and nothing changes until the values are valid. Escape puts every field back as it was.
+
+The first time a geometry tool is used inside a board or panel, it asks "Make this board freeform? It keeps its stock but loses its parameters." Extrude, Offset, Move, Follow Me and the Eraser ask when you click the part, and Delete asks when something is selected inside it. Choose Make Freeform to turn the part into an ordinary component that keeps its stock and then let the tool go ahead, or Cancel to leave it as a board or panel and drop the action. Turning it freeform affects every copy of the same definition, because they are all the same component.

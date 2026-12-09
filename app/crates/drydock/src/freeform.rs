@@ -8,6 +8,10 @@
 
 use drydock_kernel::model::DefinitionId;
 use eframe::egui;
+use glam::DVec2;
+
+use crate::editor::Viewport;
+use crate::input::Modifiers;
 
 /// The dialog's title.
 pub const FREEFORM_TITLE: &str = "Make Freeform";
@@ -25,17 +29,41 @@ pub struct FreeformQuestion {
     pub panel: bool,
 }
 
+/// What the tool asked to do, held until the question is answered.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HeldAction {
+    Click {
+        view: Viewport,
+        cursor: DVec2,
+        mods: Modifiers,
+        count: u32,
+    },
+    Erase,
+}
+
+/// The question and the action waiting for its answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeldFreeform {
+    pub question: FreeformQuestion,
+    pub action: HeldAction,
+}
+
 /// The dialog's text: "Make this board freeform? It keeps its stock but loses its
 /// parameters." ("panel" for a panel).
 pub fn freeform_message(question: &FreeformQuestion) -> String {
-    let _ = question;
-    unimplemented!("m14-board-entity-info")
+    let what = if question.panel { "panel" } else { "board" };
+    format!("Make this {what} freeform? It keeps its stock but loses its parameters.")
 }
 
 /// Show the question as a modal `dialog::confirm_dialog` (title `FREEFORM_TITLE`, message
 /// `freeform_message`, action `FREEFORM_YES`, id "freeform"). `Some(true)` for Make
 /// Freeform, `Some(false)` for Cancel, Enter or Escape, `None` while it waits.
 pub fn freeform_dialog(ctx: &egui::Context, question: &FreeformQuestion) -> Option<bool> {
-    let _ = (ctx, question);
-    unimplemented!("m14-board-entity-info")
+    crate::dialog::confirm_dialog(
+        ctx,
+        egui::Id::new("freeform"),
+        FREEFORM_TITLE,
+        &freeform_message(question),
+        FREEFORM_YES,
+    )
 }
