@@ -417,40 +417,70 @@ fn set_mode_changes_what_the_scheduler_does() {
     let bg = up.spawn();
     std::thread::sleep(Duration::from_millis(150));
     assert_eq!(fake.total_calls(), 0);
-    up.set_mode(Mode::NotifyOnly);
-    assert_eq!(up.mode(), Mode::NotifyOnly);
+    up.set_mode(Mode::Auto);
+    assert_eq!(up.mode(), Mode::Auto);
     bg.check_now();
     wait_for(&up, "Available", |s| matches!(s, State::Available(_)));
     drop(bg);
 }
 
 #[test]
-fn auto_mode_checks_then_downloads_to_ready() {
+fn auto_mode_checks_and_never_downloads() {
     let rel = release("1.4.2");
-    let (_f, up, dir) = setup(Mode::Auto, Some(&rel));
+    let (fake, up, dir) = setup(Mode::Auto, Some(&rel));
     let bg = up.spawn();
-    wait_for(&up, "Ready", |s| matches!(s, State::Ready { .. }));
-    match up.state() {
-        State::Ready { path, manifest } => {
-            assert_eq!(manifest.version, Version::parse("1.4.2").unwrap());
-            assert!(path.starts_with(&dir));
-            assert_eq!(std::fs::read(&path).unwrap(), rel.installer);
-        }
-        s => panic!("{s:?}"),
-    }
-    assert_eq!(
-        names(&dir).len(),
-        1,
-        "only the installer: {:?}",
-        names(&dir)
+    wait_for(&up, "Available", |s| matches!(s, State::Available(_)));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        matches!(up.state(), State::Available(_)),
+        "{:?}",
+        up.state()
     );
+    assert_eq!(fake.download_calls.load(Ordering::SeqCst), 0);
+    assert!(names(&dir).is_empty(), "{:?}", names(&dir));
     drop(bg);
 }
 
 #[test]
-fn notify_only_reports_and_waits_for_the_user() {
+fn no_check_ever_asks_for_the_installer() {
+    // Automatic, manual, repeated and on the thread: only the manifest and its signature are
+    // fetched, and nothing is written to the download folder.
+    let rel = release("1.4.2");
+    let (fake, up, dir) = setup(Mode::Auto, Some(&rel));
+    up.check(false);
+    up.check(true);
+    let bg = up.spawn();
+    bg.check_now();
+    wait_for(&up, "Available", |s| matches!(s, State::Available(_)));
+    bg.check_now();
+    std::thread::sleep(Duration::from_millis(200));
+    drop(bg);
+    assert_eq!(fake.download_calls.load(Ordering::SeqCst), 0);
+    for (url, _, _) in fake.get_calls.lock().unwrap().iter() {
+        assert!(
+            url == MANIFEST_URL || url == SIG_URL,
+            "unexpected request {url}"
+        );
+    }
+    assert!(names(&dir).is_empty(), "{:?}", names(&dir));
+}
+
+#[test]
+fn the_old_notify_only_mode_behaves_like_auto() {
     let rel = release("1.4.2");
     let (fake, up, dir) = setup(Mode::NotifyOnly, Some(&rel));
+    let bg = up.spawn();
+    wait_for(&up, "Available", |s| matches!(s, State::Available(_)));
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(fake.download_calls.load(Ordering::SeqCst), 0);
+    assert!(names(&dir).is_empty());
+    drop(bg);
+}
+
+#[test]
+fn download_now_is_the_only_way_to_a_download() {
+    let rel = release("1.4.2");
+    let (fake, up, dir) = setup(Mode::Auto, Some(&rel));
     let bg = up.spawn();
     wait_for(&up, "Available", |s| matches!(s, State::Available(_)));
     std::thread::sleep(Duration::from_millis(150));
@@ -460,7 +490,41 @@ fn notify_only_reports_and_waits_for_the_user() {
     bg.download_now();
     wait_for(&up, "Ready", |s| matches!(s, State::Ready { .. }));
     assert_eq!(fake.download_calls.load(Ordering::SeqCst), 1);
+    match up.state() {
+        State::Ready { path, manifest } => {
+            assert_eq!(manifest.version, Version::parse("1.4.2").unwrap());
+            assert_eq!(std::fs::read(&path).unwrap(), rel.installer);
+        }
+        s => panic!("{s:?}"),
+    }
+    assert_eq!(names(&dir), ["drydock-1.4.2-setup.exe"]);
     drop(bg);
+}
+
+#[test]
+fn installers_left_by_older_versions_are_deleted_when_the_schedule_starts() {
+    // An earlier Drydock downloaded in the background; this one never does, so whatever is
+    // there is a leftover. Other files stay. Happens in every mode and without any network.
+    for mode in [Mode::Auto, Mode::Off] {
+        let (fake, up, dir) = setup(mode, None);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("drydock-1.0.0-setup.exe"), b"x").unwrap();
+        std::fs::write(dir.join("drydock-1.9.0-setup.exe"), b"x").unwrap();
+        std::fs::write(dir.join("drydock-1.9.0-setup.exe.part"), b"x").unwrap();
+        std::fs::write(dir.join("keep.txt"), b"x").unwrap();
+        let mut cfg = config(&dir, mode);
+        cfg.startup_delay = Duration::from_secs(3600);
+        let up2 = Arc::new(Updater::new(cfg, fake.clone()));
+        let bg = up2.spawn();
+        let end = Instant::now() + Duration::from_secs(10);
+        while names(&dir) != ["keep.txt"] && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(names(&dir), ["keep.txt"], "mode {mode:?}");
+        assert_eq!(fake.total_calls(), 0);
+        drop(bg);
+        drop(up);
+    }
 }
 
 #[test]
@@ -520,7 +584,7 @@ fn manual_check_on_the_thread_skips_the_delay() {
     let fake = Arc::new(Fake::default());
     fake.serve(&rel);
     let dir = fresh_dir();
-    let mut cfg = config(&dir, Mode::NotifyOnly);
+    let mut cfg = config(&dir, Mode::Auto);
     cfg.startup_delay = Duration::from_secs(3600);
     let up = Arc::new(Updater::new(cfg, fake.clone()));
     let bg = up.spawn();
@@ -544,7 +608,7 @@ fn download_without_an_available_update_does_nothing() {
 #[test]
 fn download_creates_the_folder_and_verifies() {
     let rel = release("1.4.2");
-    let (fake, up, dir) = setup(Mode::NotifyOnly, Some(&rel));
+    let (fake, up, dir) = setup(Mode::Auto, Some(&rel));
     assert!(!dir.exists());
     up.check(false);
     up.download(true);
@@ -562,7 +626,7 @@ fn download_creates_the_folder_and_verifies() {
 #[test]
 fn progress_is_visible_while_downloading() {
     let rel = release("1.4.2");
-    let (fake, up, _d) = setup(Mode::NotifyOnly, Some(&rel));
+    let (fake, up, _d) = setup(Mode::Auto, Some(&rel));
     up.check(false);
     let seen = Arc::new(Mutex::new(None));
     let (up2, seen2) = (up.clone(), seen.clone());
@@ -585,7 +649,7 @@ fn hash_mismatch_deletes_the_file() {
     // The manifest describes different bytes than the server sends (same length).
     let good = vec![5u8; 40];
     let rel = release_with(7, "1.4.2", vec![6u8; 40], &good);
-    let (_f, up, dir) = setup(Mode::NotifyOnly, Some(&rel));
+    let (_f, up, dir) = setup(Mode::Auto, Some(&rel));
     up.check(false);
     up.download(true);
     assert!(is_failed(&up.state()), "{:?}", up.state());
@@ -595,7 +659,7 @@ fn hash_mismatch_deletes_the_file() {
 #[test]
 fn size_mismatch_deletes_the_file() {
     let rel = release_with(7, "1.4.2", vec![5u8; 39], &[5u8; 40]);
-    let (_f, up, dir) = setup(Mode::NotifyOnly, Some(&rel));
+    let (_f, up, dir) = setup(Mode::Auto, Some(&rel));
     up.check(false);
     up.download(true);
     assert!(is_failed(&up.state()), "{:?}", up.state());
@@ -615,7 +679,7 @@ fn automatic_download_failure_is_quiet() {
 #[test]
 fn transport_error_mid_download_deletes_the_partial_file() {
     let rel = release("1.4.2");
-    let (fake, up, dir) = setup(Mode::NotifyOnly, Some(&rel));
+    let (fake, up, dir) = setup(Mode::Auto, Some(&rel));
     up.check(false);
     fake.break_download.store(true, Ordering::SeqCst);
     up.download(true);
@@ -626,7 +690,7 @@ fn transport_error_mid_download_deletes_the_partial_file() {
 #[test]
 fn cancel_mid_download_deletes_the_partial_file_and_stays_available() {
     let rel = release("1.4.2");
-    let (fake, up, dir) = setup(Mode::NotifyOnly, Some(&rel));
+    let (fake, up, dir) = setup(Mode::Auto, Some(&rel));
     up.check(false);
     let up2 = up.clone();
     *fake.after_first_chunk.lock().unwrap() = Some(Box::new(move || up2.cancel()));
@@ -646,7 +710,7 @@ fn cancel_mid_download_deletes_the_partial_file_and_stays_available() {
 #[test]
 fn cancel_when_idle_is_harmless() {
     let rel = release("1.4.2");
-    let (_f, up, _d) = setup(Mode::NotifyOnly, Some(&rel));
+    let (_f, up, _d) = setup(Mode::Auto, Some(&rel));
     up.cancel();
     up.check(false);
     up.download(true);
@@ -656,7 +720,7 @@ fn cancel_when_idle_is_harmless() {
 #[test]
 fn older_downloads_are_cleaned_up() {
     let rel = release("1.4.2");
-    let (_f, up, dir) = setup(Mode::NotifyOnly, Some(&rel));
+    let (_f, up, dir) = setup(Mode::Auto, Some(&rel));
     std::fs::create_dir_all(&dir).unwrap();
     for n in [
         "drydock-0.9.0-setup.exe",
@@ -673,7 +737,7 @@ fn older_downloads_are_cleaned_up() {
 #[test]
 fn a_verified_file_from_an_earlier_run_is_reused() {
     let rel = release("1.4.2");
-    let (fake, up, dir) = setup(Mode::NotifyOnly, Some(&rel));
+    let (fake, up, dir) = setup(Mode::Auto, Some(&rel));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("drydock-1.4.2-setup.exe"), &rel.installer).unwrap();
     up.check(false);
@@ -685,7 +749,7 @@ fn a_verified_file_from_an_earlier_run_is_reused() {
 #[test]
 fn a_damaged_file_from_an_earlier_run_is_replaced() {
     let rel = release("1.4.2");
-    let (fake, up, dir) = setup(Mode::NotifyOnly, Some(&rel));
+    let (fake, up, dir) = setup(Mode::Auto, Some(&rel));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("drydock-1.4.2-setup.exe"), b"truncat").unwrap();
     up.check(false);
@@ -745,7 +809,7 @@ fn failed_check_leaves_files_alone() {
 #[test]
 fn download_never_exceeds_the_manifest_size() {
     let rel = release("1.4.2");
-    let (fake, up, dir) = setup(Mode::NotifyOnly, Some(&rel));
+    let (fake, up, dir) = setup(Mode::Auto, Some(&rel));
     up.check(false);
     // The server now has a bigger file than the manifest says: the fake enforces max_bytes.
     fake.files

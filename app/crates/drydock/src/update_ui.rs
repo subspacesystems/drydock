@@ -56,11 +56,9 @@ pub enum UpdateSetting {
 }
 
 impl UpdateSetting {
-    pub const ALL: [UpdateSetting; 3] = [
-        UpdateSetting::Auto,
-        UpdateSetting::NotifyOnly,
-        UpdateSetting::Off,
-    ];
+    /// The choices the window offers. (`m14-update-ask-first`: the `NotifyOnly` variant goes
+    /// away; until then it is just not listed.)
+    pub const ALL: [UpdateSetting; 2] = [UpdateSetting::Auto, UpdateSetting::Off];
 
     /// "Check automatically", "Notify only" or "Off".
     pub fn label(self) -> &'static str {
@@ -526,6 +524,30 @@ impl UpdateUi {
             }
         }
         event
+    }
+
+    /// The "Drydock X.Y.Z is available" notice is on screen: the state is `Available` or
+    /// `Downloading` and the user has not answered "Later" for that version this run.
+    /// (`m14-update-ask-first`; fill in.)
+    pub fn notice_showing(&self) -> bool {
+        unimplemented!("m14-update-ask-first")
+    }
+
+    /// While downloading: bytes received and the installer's size from the manifest.
+    pub fn download_progress(&self) -> Option<(u64, u64)> {
+        unimplemented!("m14-update-ask-first")
+    }
+
+    /// The user's "Download and update": clears "Later" for the version, remembers that the user
+    /// asked, and sends `Background::download_now`. Does nothing unless the state is `Available`
+    /// (when `Ready` already, the next `show` reports the restart at once).
+    pub fn download_and_update(&mut self) {
+        unimplemented!("m14-update-ask-first")
+    }
+
+    /// Stops a download in progress (the notice's Cancel); the state returns to `Available`.
+    pub fn cancel_download(&mut self) {
+        unimplemented!("m14-update-ask-first")
     }
 
     /// The state is `Ready` and the user has not answered "Later" for that version this run.
