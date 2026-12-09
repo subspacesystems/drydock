@@ -37,7 +37,7 @@ pub use net::{
 };
 pub use shell::{ERROR_CANCELLED, LAUNCH_CANCELLED, join_parameters, launch_failure, quote_arg};
 pub use transport::{Transport, TransportError};
-pub use updater::{Background, Config, Mode, State, Updater};
+pub use updater::{Background, Config, Mode, PublisherCheck, State, Updater, signer_name_matches};
 pub use verify::{FileCheckError, VerifyError, verify, verify_file_sha256};
 pub use version::Version;
 #[cfg(windows)]

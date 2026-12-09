@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Subspace Systems
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -56,6 +56,17 @@ pub struct Config {
     pub interval: Duration,
 }
 
+/// Checks that the installer file at the path is signed by the named publisher (the channel's
+/// `signer`). `Err` carries a reason for the log, never shown to the user.
+pub type PublisherCheck = Arc<dyn Fn(&Path, &str) -> Result<(), String> + Send + Sync>;
+
+/// True when the certificate's name `actual` is the expected publisher `expected`: equal
+/// strings, case-sensitive, no trimming or partial matches; never true for an empty `expected`.
+pub fn signer_name_matches(expected: &str, actual: &str) -> bool {
+    let _ = (expected, actual);
+    unimplemented!("m14-update-publisher-check")
+}
+
 /// The updater's state machine. All methods take `&self`, so share it in an `Arc`. `check` and
 /// `download` block for as long as the network takes: call them from a background thread
 /// (see [`Updater::spawn`]), never from the UI thread. `state`, `cancel` and `set_mode` never block on I/O.
@@ -65,6 +76,9 @@ pub struct Updater {
     state: Mutex<State>,
     mode: Mutex<Mode>,
     cancel: Arc<AtomicBool>,
+    /// Runs on a verified download when the channel names a signer. `new` leaves it unset.
+    #[allow(dead_code)] // skeleton: m14-update-publisher-check uses it
+    publisher_check: Option<PublisherCheck>,
 }
 
 /// Keeps the schedule thread alive; dropping it stops the thread (and cancels a download in progress).
@@ -95,7 +109,14 @@ impl Updater {
             state: Mutex::new(State::Idle),
             mode: Mutex::new(mode),
             cancel: Arc::new(AtomicBool::new(false)),
+            publisher_check: None, // TODO(m14-update-publisher-check): the Windows check by default
         }
+    }
+
+    /// Replaces the publisher check (tests install fakes). See the spec.
+    pub fn with_publisher_check(self, check: PublisherCheck) -> Updater {
+        let _ = check;
+        unimplemented!("m14-update-publisher-check")
     }
 
     pub fn state(&self) -> State {
