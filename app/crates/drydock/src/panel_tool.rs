@@ -7,6 +7,7 @@
 //! and calls it from its pointer, click, key and preview code; the panel itself is
 //! `Model::add_board` with `PartParams::Panel` (`drydock_kernel::board`).
 
+use drydock_kernel::geom;
 use drydock_kernel::model::Model;
 use drydock_kernel::stock_items::{StockId, StockKind};
 use drydock_kernel::tools::plane::DrawPlane;
@@ -92,8 +93,15 @@ pub fn panel_stock_items(model: &Model) -> Vec<(StockId, String)> {
 /// The stock item the tool uses: `picked` when the model still has it and it is a sheet item,
 /// else the lowest-id sheet item, else `None`.
 pub fn effective_stock(picked: Option<StockId>, model: &Model) -> Option<StockId> {
-    let _ = (picked, model);
-    unimplemented!("m14-panel-tool")
+    let mut sheet_items = panel_stock_items(model).into_iter().map(|(id, _)| id);
+    if let Some(picked) = picked
+        && model
+            .stock_item(picked)
+            .is_some_and(|item| matches!(item.kind, StockKind::Sheet { .. }))
+    {
+        return Some(picked);
+    }
+    sheet_items.next()
 }
 
 /// The panel a rectangle on `plane` makes, from its opposite corners `a` and `b` (any two
@@ -111,8 +119,35 @@ pub fn effective_stock(picked: Option<StockId>, model: &Model) -> Option<StockId
 ///
 /// `None` when either side is `<= geom::LINEAR_TOL`.
 pub fn panel_placement(a: DVec3, b: DVec3, plane: DrawPlane) -> Option<PanelPlacement> {
-    let _ = (a, b, plane);
-    unimplemented!("m14-panel-tool")
+    let b = plane.project(a, b);
+    let du = (b - a).dot(plane.u);
+    let dv = (b - a).dot(plane.v);
+    if du.abs() <= geom::LINEAR_TOL || dv.abs() <= geom::LINEAR_TOL {
+        return None;
+    }
+    let length_along_u = du.abs() >= dv.abs();
+    let (x, length, width) = if length_along_u {
+        (plane.u, du.abs(), dv.abs())
+    } else {
+        (plane.v, dv.abs(), du.abs())
+    };
+    let z = plane.u.cross(plane.v);
+    let y = z.cross(x);
+    let origin = if length_along_u {
+        a + plane.u * du.min(0.0) + plane.v * dv.min(0.0)
+    } else {
+        a + plane.u * du.max(0.0) + plane.v * dv.min(0.0)
+    };
+    Some(PanelPlacement {
+        transform: DMat4::from_cols(
+            x.extend(0.0),
+            y.extend(0.0),
+            z.extend(0.0),
+            origin.extend(1.0),
+        ),
+        length,
+        width,
+    })
 }
 
 /// The tool's options, drawn by the app in a small window while the Panel tool is current: a
@@ -121,6 +156,33 @@ pub fn panel_placement(a: DVec3, b: DVec3, plane: DrawPlane) -> Option<PanelPlac
 /// has no sheet stock, the label `NO_STOCK_TEXT` and no combo box. Choosing another item sets
 /// `*picked` to it and returns true; choosing the one already shown changes nothing.
 pub fn panel_options_ui(ui: &mut egui::Ui, picked: &mut Option<StockId>, model: &Model) -> bool {
-    let _ = (ui, picked, model);
-    unimplemented!("m14-panel-tool")
+    let items = panel_stock_items(model);
+    if items.is_empty() {
+        ui.label(NO_STOCK_TEXT);
+        return false;
+    }
+    let effective = effective_stock(*picked, model);
+    let shown = effective
+        .and_then(|id| items.iter().find(|(item, _)| *item == id))
+        .map(|(_, name)| name.clone())
+        .unwrap_or_default();
+    let enabled = ui.is_enabled();
+    let mut changed = false;
+    let combo = egui::ComboBox::from_id_salt("panel_tool_stock")
+        .selected_text(shown.clone())
+        .show_ui(ui, |ui| {
+            for (id, name) in &items {
+                let current = effective == Some(*id);
+                if ui.selectable_label(current, name).clicked() && !current {
+                    *picked = Some(*id);
+                    changed = true;
+                }
+            }
+        });
+    combo.response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, enabled, "Sheet:");
+        info.current_text_value = Some(shown.clone());
+        info
+    });
+    changed
 }
