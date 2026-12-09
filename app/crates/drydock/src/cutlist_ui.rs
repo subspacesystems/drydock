@@ -62,7 +62,7 @@ fn strip_unit(text: &str) -> &str {
 }
 
 /// A size as a table cell: decimal text without its unit suffix, architectural text as is.
-fn size_cell(meters: f64, format: LengthFormat) -> String {
+pub(crate) fn size_cell(meters: f64, format: LengthFormat) -> String {
     let text = format_with(meters, format);
     match format {
         LengthFormat::Decimal { .. } => strip_unit(&text).to_string(),
@@ -71,7 +71,7 @@ fn size_cell(meters: f64, format: LengthFormat) -> String {
 }
 
 /// The unit suffix the headers carry, empty for architectural lengths.
-fn header_suffix(format: LengthFormat) -> String {
+pub(crate) fn header_suffix(format: LengthFormat) -> String {
     match format {
         LengthFormat::Decimal { unit, .. } => format!(" ({})", unit_abbrev(unit)),
         LengthFormat::Architectural { .. } => String::new(),

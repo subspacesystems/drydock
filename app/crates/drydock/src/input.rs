@@ -157,6 +157,8 @@ pub enum Action {
     PrintSetup,
     /// Show the Cut List window (Tools menu; `docs/specs/m14-cutlist-ui.md`).
     CutList,
+    /// Show the Stock window (Tools menu; `docs/specs/m14-stock-ui.md`).
+    Stock,
     /// Show or hide the Shadows window (View menu; `docs/specs/m5-app-shadows-ui.md`).
     ToggleShadows,
     /// Show or hide one of the docking panels (View menu; `docs/specs/m6-dock-ui.md`).

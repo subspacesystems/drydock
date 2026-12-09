@@ -14,6 +14,7 @@
 
 use drydock_kernel::model::{BodyId, DefinitionId, InstanceId, MaterialId, Model};
 use drydock_kernel::select::Entity;
+use drydock_kernel::stock_items::StockId;
 use drydock_kernel::tags::TagId;
 use drydock_kernel::tools::scale::bounds;
 use drydock_kernel::units::Unit;
@@ -375,6 +376,90 @@ pub enum InfoAction {
     /// A choice in the Tag dropdown: give every selected group and component this tag
     /// (`None` = "No tag").
     SetTag(Option<TagId>),
+    /// A choice in the Made from dropdown: the definition is made from this stock item
+    /// (`None` = none) (`docs/specs/m14-stock-ui.md`).
+    SetMadeFrom(DefinitionId, Option<StockId>),
+}
+
+/// The Made from row for the one selected group or component.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadeFromState {
+    pub definition: DefinitionId,
+    /// What the definition is made from now.
+    pub stock: Option<StockId>,
+    /// The dropdown can be used: the definition is a solid (`SolidReport::is_solid`) and is
+    /// not a board or panel (`Model::is_parametric`).
+    pub enabled: bool,
+}
+
+/// The Made from row for `status` (the solid check of the one selected instance, see
+/// `solid_ui::solid_status`): its definition, what it is made from, and whether the row is
+/// enabled.
+pub fn made_from_state(model: &Model, status: &crate::solid_ui::SolidStatus) -> MadeFromState {
+    let definition = status.definition;
+    MadeFromState {
+        definition,
+        stock: model.made_from(definition),
+        enabled: status.report.is_solid() && !model.is_parametric(definition),
+    }
+}
+
+/// The Made from dropdown's text: `None` for no stock item, the item's name, `?` for an id
+/// the model doesn't have.
+pub fn made_from_label(model: &Model, stock: Option<StockId>) -> String {
+    match stock {
+        None => "None".to_string(),
+        Some(id) => model
+            .stock_item(id)
+            .map(|item| item.name.clone())
+            .unwrap_or_else(|| "?".to_string()),
+    }
+}
+
+/// The Made from row: the label on the left, then a dropdown of the model's stock items.
+fn made_from_row(
+    ui: &mut egui::Ui,
+    state: &MadeFromState,
+    model: &Model,
+    action: &mut Option<InfoAction>,
+) {
+    let text = made_from_label(model, state.stock);
+    ui.add_enabled_ui(state.enabled, |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Made from");
+            let width = ui.available_width().max(60.0);
+            let enabled = ui.is_enabled();
+            let combo = egui::ComboBox::from_id_salt("entity_info_made_from")
+                .width(width)
+                .truncate()
+                .selected_text(text.clone())
+                .show_ui(ui, |ui| {
+                    ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
+                    let current = state.stock.is_none();
+                    if ui.selectable_label(current, "None").clicked()
+                        && !current
+                        && action.is_none()
+                    {
+                        *action = Some(InfoAction::SetMadeFrom(state.definition, None));
+                    }
+                    for (id, item) in model.stock_items() {
+                        let current = state.stock == Some(id);
+                        if ui.selectable_label(current, &item.name).clicked()
+                            && !current
+                            && action.is_none()
+                        {
+                            *action = Some(InfoAction::SetMadeFrom(state.definition, Some(id)));
+                        }
+                    }
+                });
+            combo.response.widget_info(|| {
+                let mut info =
+                    egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, enabled, "Made from");
+                info.current_text_value = Some(text.clone());
+                info
+            });
+        });
+    });
 }
 
 /// The panel's state between frames: the name fields' text.
@@ -502,25 +587,20 @@ pub fn entity_info_panel(
         tag_row(ui, shared, model, &mut action);
     }
 
-    let solid = panel.solid.get(model, body, selection).map(|status| {
-        (
-            status.instance,
-            status_rows_numbered(status, format),
-            can_repair(status),
-        )
-    });
-    if let Some((instance, rows, can_repair)) = solid {
-        for (label, value, numeric) in rows {
+    let solid = panel.solid.get(model, body, selection).cloned();
+    if let Some(status) = solid {
+        for (label, value, numeric) in status_rows_numbered(&status, format) {
             if numeric {
                 number_row(ui, &label, &value);
             } else {
                 value_row(ui, &label, &value);
             }
         }
-        let button = ui.add_enabled(can_repair, egui::Button::new("Repair"));
+        let button = ui.add_enabled(can_repair(&status), egui::Button::new("Repair"));
         if button.clicked() && action.is_none() {
-            action = Some(InfoAction::Repair(instance));
+            action = Some(InfoAction::Repair(status.instance));
         }
+        made_from_row(ui, &made_from_state(model, &status), model, &mut action);
     }
 
     if let Some(size) = info.size {

@@ -54,6 +54,7 @@ use drydock::shading;
 use drydock::shadows_panel::{self, ShadowsEvent};
 use drydock::solid_ui::{MarkTracker, mark_primitives, marked_scene, repair_message};
 use drydock::start::Fresh;
+use drydock::stock_ui::{self, StockDialog, StockEvent};
 use drydock::sun_windows::SunWindows;
 use drydock::tags_panel::{TagAction, TagsPanel, default_tag_name, tags_panel};
 use drydock::text_tool::{TextDialog, TextOptions, TextOutcome};
@@ -135,6 +136,7 @@ pub struct App {
     model_info_open: bool,
     /// The Tools > Cut List window.
     cut_list: CutListDialog,
+    stock: StockDialog,
     /// The Tools > Print Setup window is showing.
     print_setup_open: bool,
     /// The print bed, outline and overhang angle kept between runs.
@@ -293,6 +295,7 @@ impl App {
             about_open,
             model_info_open: false,
             cut_list: CutListDialog::default(),
+            stock: StockDialog::default(),
             print_setup_open: false,
             print_settings,
             print_setup_file,
@@ -1272,6 +1275,50 @@ impl App {
         }
     }
 
+    /// The Stock window; the table is made again every frame it shows, so it follows edits.
+    fn stock_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        if !self.stock.open {
+            return;
+        }
+        let Some(model) = self
+            .model
+            .as_ref()
+            .and_then(|document| document.kernel.as_ref())
+        else {
+            self.stock.open = false;
+            return;
+        };
+        let mut dialog = std::mem::take(&mut self.stock);
+        let event = stock_ui::stock_window(ctx, &mut dialog, model);
+        self.stock = dialog;
+        if event == StockEvent::None {
+            return;
+        }
+        let mut changed = false;
+        if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
+            && let Some(model) = document.kernel.as_mut()
+        {
+            match event {
+                StockEvent::Add(item) => {
+                    if let Some(id) = editor.add_stock_item(model, item) {
+                        self.stock.selected = Some(id);
+                        changed = true;
+                    }
+                }
+                StockEvent::Set(id, item) => {
+                    changed = editor.set_stock_item(model, id, item);
+                }
+                StockEvent::Remove(id) => {
+                    changed = editor.remove_stock_item(model, id);
+                }
+                StockEvent::None => {}
+            }
+        }
+        if changed {
+            self.refresh_document(ctx, frame);
+        }
+    }
+
     /// Ask for a file name for the cut list's CSV, in the model's folder.
     fn open_csv_save_dialog(&mut self) {
         let Some(document) = &self.model else {
@@ -1469,6 +1516,7 @@ impl App {
             Effect::FitCheck | Effect::RecomputeFit => self.fit_effect(effect, frame),
             Effect::PrintSetup => self.print_setup_open = true,
             Effect::CutList => self.cut_list.open = self.model.is_some(),
+            Effect::Stock => self.stock.open = self.model.is_some(),
             Effect::Text3dDialog => {
                 if self.model.is_some() {
                     let dialog = self
@@ -3120,6 +3168,9 @@ impl App {
                 InfoAction::SetTag(tag) => {
                     changed = editor.assign_selection_tag(model, tag);
                 }
+                InfoAction::SetMadeFrom(definition, stock) => {
+                    changed = editor.set_made_from(model, definition, stock);
+                }
                 InfoAction::Repair(id) => match editor.repair_instance(model, id) {
                     Ok(report) => {
                         note = Some((
@@ -3351,6 +3402,7 @@ impl eframe::App for App {
         });
         self.print_setup_window(&ctx, frame);
         self.cut_list_window(&ctx);
+        self.stock_window(&ctx, frame);
         chrome::about_window(&ctx, &mut self.about_open);
         if self.customize_open {
             let mut open = true;

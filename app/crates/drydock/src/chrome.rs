@@ -1972,6 +1972,10 @@ fn menu_bar_inner(
                 chosen = Some(Action::CutList);
                 ui.close();
             }
+            if menu_item(ui, None, "Stock...", "", false).clicked() {
+                chosen = Some(Action::Stock);
+                ui.close();
+            }
         });
         top_menu(ui, "Help", |ui| {
             if menu_item(ui, None, "User Guide", "F1", false).clicked() {
