@@ -379,6 +379,9 @@ pub enum InfoAction {
     /// A choice in the Made from dropdown: the definition is made from this stock item
     /// (`None` = none) (`docs/specs/m14-stock-ui.md`).
     SetMadeFrom(DefinitionId, Option<StockId>),
+    /// An edit in the board or panel rows: give this instance these values
+    /// (`docs/specs/m14-board-entity-info.md`).
+    SetBoard(InstanceId, drydock_kernel::board::PartParams),
 }
 
 /// The Made from row for the one selected group or component.
@@ -473,6 +476,8 @@ pub struct EntityInfoPanel {
     pub cache: DescribeCache,
     /// The last solid check, so a frame doesn't redo it (`docs/specs/m7-solid-ui.md`).
     pub solid: crate::solid_ui::SolidCache,
+    /// The board and panel fields' text (`crate::board_info`).
+    pub board: crate::board_info::BoardForm,
 }
 
 /// The last `describe` result, reused while the model (`Model::cache_key`), the body and

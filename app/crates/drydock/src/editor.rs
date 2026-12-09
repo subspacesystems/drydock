@@ -3044,6 +3044,37 @@ impl Editor {
         }
     }
 
+    /// Give one board or panel instance new values, as one undo step "Edit Board" ("Edit Panel"
+    /// for a panel), through `Model::set_board_params` (it reuses the shared definition with
+    /// those values or makes one). False and no step when the values are its own already;
+    /// false with the message "Can't change that board" ("panel") and no change when the model
+    /// refuses. Stays selected.
+    pub fn set_board_params(
+        &mut self,
+        model: &mut Model,
+        instance: InstanceId,
+        params: &drydock_kernel::board::PartParams,
+    ) -> bool {
+        let _ = (model, instance, params);
+        unimplemented!("m14-board-entity-info")
+    }
+
+    /// The question waiting for an answer: a click or a delete was held because it would change
+    /// the geometry of a board or panel (see `answer_freeform`). `None` otherwise.
+    pub fn freeform_question(&self) -> Option<crate::freeform::FreeformQuestion> {
+        unimplemented!("m14-board-entity-info")
+    }
+
+    /// Answer `freeform_question`. `true` turns the definition freeform
+    /// (`Model::turn_freeform`, one undo step labelled `freeform::FREEFORM_LABEL`) and then
+    /// does what was held, as if it had just arrived; `false` drops what was held and changes
+    /// nothing. Returns whether the model changed. Nothing happens, and false comes back, when
+    /// there is no question.
+    pub fn answer_freeform(&mut self, model: &mut Model, make_freeform: bool) -> bool {
+        let _ = (model, make_freeform);
+        unimplemented!("m14-board-entity-info")
+    }
+
     /// Rename a tag as one undo step "Rename Tag". True when accepted (also when the name is
     /// unchanged: no step then); false with a message when refused.
     pub fn rename_tag(&mut self, model: &mut Model, id: TagId, name: &str) -> bool {

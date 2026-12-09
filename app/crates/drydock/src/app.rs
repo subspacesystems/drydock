@@ -3263,6 +3263,9 @@ impl App {
                 InfoAction::SetMadeFrom(definition, stock) => {
                     changed = editor.set_made_from(model, definition, stock);
                 }
+                InfoAction::SetBoard(instance, params) => {
+                    changed = editor.set_board_params(model, instance, &params);
+                }
                 InfoAction::Repair(id) => match editor.repair_instance(model, id) {
                     Ok(report) => {
                         note = Some((
