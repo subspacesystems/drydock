@@ -2771,8 +2771,18 @@ impl Editor {
         model: &mut Model,
         item: drydock_kernel::stock_items::StockItem,
     ) -> Option<drydock_kernel::stock_items::StockId> {
-        let _ = (model, item);
-        unimplemented!("m14-stock-ui")
+        let mut log = ModelEdit::new();
+        match model.add_stock_item(item, &mut log) {
+            Ok(id) => {
+                self.undo.push("Add Stock", log);
+                self.message = None;
+                Some(id)
+            }
+            Err(_) => {
+                self.message = Some("Can't add that stock item".to_string());
+                None
+            }
+        }
     }
 
     /// Replace a stock item as one undo step "Edit Stock". True when something changed
@@ -2783,8 +2793,21 @@ impl Editor {
         id: drydock_kernel::stock_items::StockId,
         item: drydock_kernel::stock_items::StockItem,
     ) -> bool {
-        let _ = (model, id, item);
-        unimplemented!("m14-stock-ui")
+        let mut log = ModelEdit::new();
+        match model.set_stock_item(id, item, &mut log) {
+            Ok(()) => {
+                if log.is_empty() {
+                    return false;
+                }
+                self.undo.push("Edit Stock", log);
+                self.message = None;
+                true
+            }
+            Err(_) => {
+                self.message = Some("Can't edit that stock item".to_string());
+                false
+            }
+        }
     }
 
     /// Remove a stock item as one undo step "Remove Stock" (definitions made from it are
@@ -2794,8 +2817,18 @@ impl Editor {
         model: &mut Model,
         id: drydock_kernel::stock_items::StockId,
     ) -> bool {
-        let _ = (model, id);
-        unimplemented!("m14-stock-ui")
+        let mut log = ModelEdit::new();
+        match model.remove_stock_item(id, &mut log) {
+            Ok(_) => {
+                self.undo.push("Remove Stock", log);
+                self.message = None;
+                true
+            }
+            Err(_) => {
+                self.message = Some("Can't remove that stock item".to_string());
+                false
+            }
+        }
     }
 
     /// Make the definition made from a stock item, or from nothing with `None`, as one undo
@@ -2806,8 +2839,26 @@ impl Editor {
         definition: DefinitionId,
         stock: Option<drydock_kernel::stock_items::StockId>,
     ) -> bool {
-        let _ = (model, definition, stock);
-        unimplemented!("m14-stock-ui")
+        let mut log = ModelEdit::new();
+        match model.set_made_from(definition, stock, &mut log) {
+            Ok(()) => {
+                if log.is_empty() {
+                    return false;
+                }
+                let label = if stock.is_some() {
+                    "Set Stock"
+                } else {
+                    "Clear Stock"
+                };
+                self.undo.push(label, log);
+                self.message = None;
+                true
+            }
+            Err(_) => {
+                self.message = Some("Can't set the stock".to_string());
+                false
+            }
+        }
     }
 
     /// Rename a tag as one undo step "Rename Tag". True when accepted (also when the name is

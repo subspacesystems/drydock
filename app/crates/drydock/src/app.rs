@@ -54,7 +54,7 @@ use drydock::shading;
 use drydock::shadows_panel::{self, ShadowsEvent};
 use drydock::solid_ui::{MarkTracker, mark_primitives, marked_scene, repair_message};
 use drydock::start::Fresh;
-use drydock::stock_ui::StockDialog;
+use drydock::stock_ui::{self, StockDialog, StockEvent};
 use drydock::sun_windows::SunWindows;
 use drydock::tags_panel::{TagAction, TagsPanel, default_tag_name, tags_panel};
 use drydock::text_tool::{TextDialog, TextOptions, TextOutcome};
@@ -1272,6 +1272,50 @@ impl App {
         self.cut_list = dialog;
         if event == CutListEvent::SaveCsv {
             self.open_csv_save_dialog();
+        }
+    }
+
+    /// The Stock window; the table is made again every frame it shows, so it follows edits.
+    fn stock_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        if !self.stock.open {
+            return;
+        }
+        let Some(model) = self
+            .model
+            .as_ref()
+            .and_then(|document| document.kernel.as_ref())
+        else {
+            self.stock.open = false;
+            return;
+        };
+        let mut dialog = std::mem::take(&mut self.stock);
+        let event = stock_ui::stock_window(ctx, &mut dialog, model);
+        self.stock = dialog;
+        if event == StockEvent::None {
+            return;
+        }
+        let mut changed = false;
+        if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
+            && let Some(model) = document.kernel.as_mut()
+        {
+            match event {
+                StockEvent::Add(item) => {
+                    if let Some(id) = editor.add_stock_item(model, item) {
+                        self.stock.selected = Some(id);
+                        changed = true;
+                    }
+                }
+                StockEvent::Set(id, item) => {
+                    changed = editor.set_stock_item(model, id, item);
+                }
+                StockEvent::Remove(id) => {
+                    changed = editor.remove_stock_item(model, id);
+                }
+                StockEvent::None => {}
+            }
+        }
+        if changed {
+            self.refresh_document(ctx, frame);
         }
     }
 
@@ -3358,6 +3402,7 @@ impl eframe::App for App {
         });
         self.print_setup_window(&ctx, frame);
         self.cut_list_window(&ctx);
+        self.stock_window(&ctx, frame);
         chrome::about_window(&ctx, &mut self.about_open);
         if self.customize_open {
             let mut open = true;

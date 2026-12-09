@@ -1,6 +1,6 @@
 # Cut List
 
-The Cut List counts what the model needs: its parts and the materials to buy. Open it with Tools > Cut List. The window is made again as the model changes, so it follows edits and the selection.
+The Cut List counts what the model needs: its parts and the materials to buy. Open it with Tools > Cut List. The window is made again as the model changes, so it follows edits and the selection. Set which stock item a part is cut from in the Stock window (Tools > Stock); see [stock](stock.md).
 
 ## Parts
 
