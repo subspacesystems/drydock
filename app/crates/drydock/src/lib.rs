@@ -40,6 +40,7 @@ pub mod mesh_import;
 pub mod model_source;
 pub mod open_buttons;
 pub mod overlay;
+pub mod panel_tool;
 pub mod picker;
 pub mod popup;
 pub mod portal;

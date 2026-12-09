@@ -26,3 +26,15 @@ The board's length runs along the line you drew, and its cross-section is the st
 - Otherwise the board lies flat: its thickness points up, along the blue axis, and its width is horizontal. A line that goes straight up or down makes a standing board whose thickness points along the red axis.
 
 Boards with the same stock, length and cross-section share one definition, so they are copies of one component and show as one row, with a quantity, in the Cut List. Changing one of a set of boards later makes it a board of its own without touching the others.
+
+## The Panel tool
+
+The Panel tool turns a rectangle into a panel of a sheet stock item. Pick it with Tools > Panel, the Panel button in the Drawing toolbar, or `Shift+W`. A small Panel window opens with a Sheet dropdown that lists the sheet items in the model; the one you used last stays picked. If the model has no sheet stock, the window says so and points you to Tools > Stock.
+
+Draw the rectangle as you would with the Rectangle tool: click one corner and the opposite corner, or click the first corner and type two lengths separated by a comma, such as `600,400`, and press Enter. The first length goes along the first drawing direction of the plane, the second along the other, and the pointer decides which way each one runs. The rectangle lies in the plane under your first click: the face you click on, or the ground. Esc drops the panel you were placing.
+
+The panel's thickness is the sheet's, and it grows along the plane's normal: out of the face towards you when you draw on a face, and up when you draw on the ground. The panel's length is the rectangle's longer side, because the grain of a sheet runs along its length. Its width is the shorter side.
+
+A panel can't be bigger than the sheet. If the rectangle's longer side is over the sheet's length, or its shorter side over the sheet's width, nothing is placed and the status bar says it is bigger than the sheet; the first corner stays, so you can click another opposite corner. A typed size over the sheet is refused the same way.
+
+Each panel is one undo step, and the new panel is selected, ready for Entity Info. Panels with the same sheet, length and width share one definition, so they show as one row, with a quantity, in the Cut List.

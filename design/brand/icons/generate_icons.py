@@ -15,7 +15,7 @@ def chevron(tip, frm, size=3.2):
     b=(tip[0]-ux*size, tip[1]-uy*size)
     return pl([(b[0]+px*size*0.75,b[1]+py*size*0.75), tip, (b[0]-px*size*0.75,b[1]-py*size*0.75)])
 OUT='#0B1620'; OL=1.6  # cursor outline colour and extra stroke width (0.8 units each side)
-TOOLS={'select','eyedropper','line','rectangle','circle','arc','arc3','board','pushpull','offset','followme','move','rotate','scale','tape','erase','paint','orbit','pan','zoom'}
+TOOLS={'select','eyedropper','line','rectangle','circle','arc','arc3','board','panel','pushpull','offset','followme','move','rotate','scale','tape','erase','paint','orbit','pan','zoom'}
 CURSORS={'select'}  # tools without a cursor image keep the OS arrow
 def layer(strokes,fills,lights,rings,dots,cuts,top,raw,ink,e):
     # one drawing pass: e=0 is the icon itself, e=OL the dark outline pass (everything solid ink, strokes widened by e)
@@ -58,6 +58,7 @@ svg('circle', strokes=[circ(10,10,7.25), pl([(10,10),(15.1,4.9)])], rings=[(10,1
 svg('arc', strokes=[pl(arcpts(10,15,7.5,180,360)), pl([(2.5,15),(17.5,15)])], rings=[(10,7.5)])
 svg('arc3', strokes=[pl(arcpts(9.5,22,10.6,228.7,311.3))], dots=[(2.5,14.05,1.15),(9.5,11.4,1.15)], rings=[(16.5,14.05)])
 svg('board', lights=[pl([(2.5,7.5),(14,1.75),(17.5,3.5),(6,9.25)],True)], strokes=[pl([(2.5,7.5),(14,1.75),(17.5,3.5),(6,9.25)],True), pl([(2.5,7.5),(2.5,10.5),(6,12.25),(17.5,6.5),(17.5,3.5)]), pl([(6,9.25),(6,12.25)])])
+svg('panel', lights=[pl([(2.5,9),(10,4.5),(17.5,9),(10,13.5)],True)], strokes=[pl([(2.5,9),(10,4.5),(17.5,9),(10,13.5)],True), pl([(2.5,9),(2.5,11.5),(10,16),(17.5,11.5),(17.5,9)]), pl([(10,13.5),(10,16)])])
 svg('pushpull', lights=[pl([(2.5,13.5),(10,9.5),(17.5,13.5),(10,17.5)],True)], strokes=[pl([(2.5,13.5),(10,9.5),(17.5,13.5),(10,17.5)],True), pl([(10,13.5),(10,2.5)]), chevron((10,2.2),(10,8))], dots=[(10,13.5,1.4)])
 svg('offset', strokes=[pl([(2.5,2.5),(17.5,2.5),(17.5,17.5),(2.5,17.5)],True), pl([(6.5,6.5),(13.5,6.5),(13.5,13.5),(6.5,13.5)],True)], rings=[(13.5,13.5)])
 svg('followme', lights=[pl([(2.5,12.5),(7.5,12.5),(7.5,17.5),(2.5,17.5)],True)], strokes=[pl([(2.5,12.5),(7.5,12.5),(7.5,17.5),(2.5,17.5)],True), pl([(5,12.5),(5,4.5),(15.5,4.5)])], rings=[(15.5,4.5)])

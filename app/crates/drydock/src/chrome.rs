@@ -209,7 +209,7 @@ pub fn name_prompt(ctx: &eframe::egui::Context, prompt: &mut NamePrompt) -> Opti
 }
 
 /// The toolbar's buttons, top to bottom: tool and button label.
-pub const TOOL_BUTTONS: [(Tool, &str); 19] = [
+pub const TOOL_BUTTONS: [(Tool, &str); 20] = [
     (Tool::Select, "Select"),
     (Tool::Line, "Line"),
     (Tool::Rectangle, "Rectangle"),
@@ -217,6 +217,7 @@ pub const TOOL_BUTTONS: [(Tool, &str); 19] = [
     (Tool::Arc, "Arc"),
     (Tool::Arc3, "3-Point Arc"),
     (Tool::Board, "Board"),
+    (Tool::Panel, "Panel"),
     (Tool::PushPull, "Extrude"),
     (Tool::Offset, "Offset"),
     (Tool::FollowMe, "Follow Me"),
@@ -242,6 +243,7 @@ pub const TOOL_GROUPS: [&[Tool]; 5] = [
         Tool::Arc,
         Tool::Arc3,
         Tool::Board,
+        Tool::Panel,
     ],
     &[
         Tool::PushPull,
@@ -303,6 +305,7 @@ pub fn tool_shortcut(tool: Tool) -> &'static str {
         Tool::Arc => "A",
         Tool::Arc3 => "Shift+A",
         Tool::Board => "W",
+        Tool::Panel => "Shift+W",
         Tool::PushPull => "P",
         Tool::Move => "M",
         Tool::Rotate => "Q",

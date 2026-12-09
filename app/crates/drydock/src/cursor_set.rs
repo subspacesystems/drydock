@@ -56,6 +56,7 @@ fn cache(tool: Tool) -> &'static OnceLock<Option<egui::CustomCursorImage>> {
     static ARC: OnceLock<Option<egui::CustomCursorImage>> = OnceLock::new();
     static ARC3: OnceLock<Option<egui::CustomCursorImage>> = OnceLock::new();
     static BOARD: OnceLock<Option<egui::CustomCursorImage>> = OnceLock::new();
+    static PANEL: OnceLock<Option<egui::CustomCursorImage>> = OnceLock::new();
     static PUSH_PULL: OnceLock<Option<egui::CustomCursorImage>> = OnceLock::new();
     static ROTATE: OnceLock<Option<egui::CustomCursorImage>> = OnceLock::new();
     static MOVE: OnceLock<Option<egui::CustomCursorImage>> = OnceLock::new();
@@ -77,6 +78,7 @@ fn cache(tool: Tool) -> &'static OnceLock<Option<egui::CustomCursorImage>> {
         Tool::Arc => &ARC,
         Tool::Arc3 => &ARC3,
         Tool::Board => &BOARD,
+        Tool::Panel => &PANEL,
         Tool::PushPull => &PUSH_PULL,
         Tool::Rotate => &ROTATE,
         Tool::Move => &MOVE,

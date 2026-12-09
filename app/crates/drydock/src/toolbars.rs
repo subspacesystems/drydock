@@ -68,8 +68,8 @@ pub struct ToolbarLayout {
 }
 
 impl PartialEq for ToolbarLayout {
-    /// Equal up to the old-layout migration: a layout written before Follow Me or Board existed
-    /// is loaded with Follow Me after Offset and Board after the 3-Point Arc, so it compares equal to that loaded form.
+    /// Equal up to the old-layout migration: a layout written before Follow Me, Board or Panel
+    /// existed is loaded with them added (see `add_new_tools`), so it compares equal to that loaded form.
     fn eq(&self, other: &Self) -> bool {
         let mut left = self.toolbars.clone();
         let mut right = other.toolbars.clone();
@@ -80,30 +80,30 @@ impl PartialEq for ToolbarLayout {
 }
 
 /// Add the tools a layout file written before they existed lacks: Follow Me after Offset,
-/// then Board after the 3-Point Arc (`docs/specs/m14-board-tool.md`).
+/// Board after the 3-Point Arc (`docs/specs/m14-board-tool.md`), then Panel after Board
+/// (`docs/specs/m14-panel-tool.md`).
 fn add_new_tools(toolbars: &mut [Toolbar]) {
     if let Some((index, at)) = follow_me_spot(toolbars) {
         toolbars[index].tools.insert(at, Tool::FollowMe);
     }
-    if let Some((index, at)) = board_spot(toolbars) {
+    if let Some((index, at)) = spot_after(toolbars, Tool::Board, Tool::Arc3) {
         toolbars[index].tools.insert(at, Tool::Board);
+    }
+    if let Some((index, at)) = spot_after(toolbars, Tool::Panel, Tool::Board) {
+        toolbars[index].tools.insert(at, Tool::Panel);
     }
 }
 
-/// Where to add Board in the first toolbar holding the 3-Point Arc, when no toolbar holds
-/// Board.
-fn board_spot(toolbars: &[Toolbar]) -> Option<(usize, usize)> {
-    if toolbars
-        .iter()
-        .any(|toolbar| toolbar.tools.contains(&Tool::Board))
-    {
+/// Where to add `new` in the first toolbar holding `after`, when no toolbar holds `new`.
+fn spot_after(toolbars: &[Toolbar], new: Tool, after: Tool) -> Option<(usize, usize)> {
+    if toolbars.iter().any(|toolbar| toolbar.tools.contains(&new)) {
         return None;
     }
     toolbars.iter().enumerate().find_map(|(index, toolbar)| {
         toolbar
             .tools
             .iter()
-            .position(|tool| *tool == Tool::Arc3)
+            .position(|tool| *tool == after)
             .map(|at| (index, at + 1))
     })
 }
@@ -562,6 +562,7 @@ pub fn tool_key(tool: Tool) -> &'static str {
         Tool::Arc => "arc",
         Tool::Arc3 => "arc3",
         Tool::Board => "board",
+        Tool::Panel => "panel",
         Tool::PushPull => "pushpull",
         Tool::Move => "move",
         Tool::Rotate => "rotate",
@@ -587,6 +588,7 @@ pub fn tool_from_key(key: &str) -> Option<Tool> {
         "arc" => Tool::Arc,
         "arc3" => Tool::Arc3,
         "board" => Tool::Board,
+        "panel" => Tool::Panel,
         "pushpull" => Tool::PushPull,
         "move" => Tool::Move,
         "rotate" => Tool::Rotate,

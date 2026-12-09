@@ -37,7 +37,7 @@ pub enum Icon {
 }
 
 /// Every tool, in `chrome::TOOL_BUTTONS` order.
-pub const TOOLS: [Tool; 19] = [
+pub const TOOLS: [Tool; 20] = [
     Tool::Select,
     Tool::Line,
     Tool::Rectangle,
@@ -45,6 +45,7 @@ pub const TOOLS: [Tool; 19] = [
     Tool::Arc,
     Tool::Arc3,
     Tool::Board,
+    Tool::Panel,
     Tool::PushPull,
     Tool::Offset,
     Tool::FollowMe,
@@ -92,6 +93,7 @@ pub fn name(icon: Icon) -> &'static str {
         Icon::Tool(Tool::Arc) => "arc",
         Icon::Tool(Tool::Arc3) => "arc3",
         Icon::Tool(Tool::Board) => "board",
+        Icon::Tool(Tool::Panel) => "panel",
         Icon::Tool(Tool::PushPull) => "pushpull",
         Icon::Tool(Tool::Offset) => "offset",
         Icon::Tool(Tool::FollowMe) => "followme",
@@ -127,6 +129,7 @@ pub fn svg(icon: Icon) -> &'static [u8] {
         Icon::Tool(Tool::Arc) => include_bytes!("../../../../design/brand/icons/arc.svg"),
         Icon::Tool(Tool::Arc3) => include_bytes!("../../../../design/brand/icons/arc3.svg"),
         Icon::Tool(Tool::Board) => include_bytes!("../../../../design/brand/icons/board.svg"),
+        Icon::Tool(Tool::Panel) => include_bytes!("../../../../design/brand/icons/panel.svg"),
         Icon::Tool(Tool::PushPull) => {
             include_bytes!("../../../../design/brand/icons/pushpull.svg")
         }

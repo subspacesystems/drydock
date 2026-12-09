@@ -35,7 +35,8 @@ impl eframe::App for Probe {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         ui.label("root");
-        let mut open = self.open.load(Ordering::SeqCst);
+        let was_open = self.open.load(Ordering::SeqCst);
+        let mut open = was_open;
         let window = DialogWindow {
             title: self.title,
             size: egui::vec2(240.0, 140.0),
@@ -54,7 +55,14 @@ impl eframe::App for Probe {
         } else {
             dialog_window(&ctx, &window, &mut open, content);
         }
-        self.open.store(open, Ordering::SeqCst);
+        // Only the dialog closing itself writes the flag back, and only if the test has not
+        // changed it meanwhile: a plain store here could undo the test's `open = false` made
+        // while this frame ran, and the dialog would never close.
+        if was_open && !open {
+            let _ = self
+                .open
+                .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst);
+        }
         if self.quit.load(Ordering::SeqCst) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }

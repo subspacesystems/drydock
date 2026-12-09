@@ -24,11 +24,11 @@ fn tools(layout: &ToolbarLayout) -> Vec<Tool> {
 fn available_is_everything_else_in_button_order() {
     let layout = ToolbarLayout::default();
     let free = available_tools(&layout, DRAWING);
-    assert_eq!(free.len(), 19 - 6);
+    assert_eq!(free.len(), 20 - 7);
     assert_eq!(free[0], Tool::Select);
     assert_eq!(free[1], Tool::PushPull);
     assert!(!free.contains(&Tool::Line));
-    assert_eq!(available_tools(&layout, 99).len(), 19);
+    assert_eq!(available_tools(&layout, 99).len(), 20);
 }
 
 #[test]
@@ -49,7 +49,8 @@ fn drop_a_new_tool_inserts_it() {
             Tool::Circle,
             Tool::Arc,
             Tool::Arc3,
-            Tool::Board
+            Tool::Board,
+            Tool::Panel
         ]
     );
     assert!(apply_customize_drop(
@@ -78,7 +79,8 @@ fn drop_within_the_list_reorders() {
             Tool::Line,
             Tool::Arc,
             Tool::Arc3,
-            Tool::Board
+            Tool::Board,
+            Tool::Panel
         ]
     );
     assert!(apply_customize_drop(
@@ -121,7 +123,8 @@ fn drop_on_available_removes_only_from_this_toolbar() {
             Tool::Rectangle,
             Tool::Arc,
             Tool::Arc3,
-            Tool::Board
+            Tool::Board,
+            Tool::Panel
         ]
     );
     assert!(!apply_customize_drop(
@@ -255,7 +258,8 @@ fn dragging_a_row_down_reorders() {
             Tool::Line,
             Tool::Arc,
             Tool::Arc3,
-            Tool::Board
+            Tool::Board,
+            Tool::Panel
         ]
     );
 }
@@ -273,7 +277,8 @@ fn dragging_a_row_to_available_removes_it() {
             Tool::Rectangle,
             Tool::Arc,
             Tool::Arc3,
-            Tool::Board
+            Tool::Board,
+            Tool::Panel
         ]
     );
 }

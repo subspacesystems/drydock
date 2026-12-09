@@ -14,7 +14,8 @@ use std::collections::BTreeSet;
 
 use crate::board_tool::{self, BoardTool};
 use crate::follow_tool::{FollowTool, Under};
-use drydock_kernel::board::{BoardParams, PartParams};
+use crate::panel_tool::{self, PanelTool};
+use drydock_kernel::board::{BoardParams, PanelParams, PartParams};
 use drydock_kernel::click::{self, ClickMods};
 use drydock_kernel::component::make_component;
 use drydock_kernel::copy::{self, Clipboard, copy_selection};
@@ -172,6 +173,7 @@ fn is_drawing(tool: Tool) -> bool {
 fn takes_text(tool: Tool) -> bool {
     is_drawing(tool)
         || tool == Tool::Board
+        || tool == Tool::Panel
         || tool == Tool::PushPull
         || tool == Tool::Rotate
         || tool == Tool::Move
@@ -324,6 +326,7 @@ pub struct Editor {
     push_hover: Option<FaceId>,
     follow: FollowTool,
     board: BoardTool,
+    panel: PanelTool,
     last_push: Option<LastPush>,
     offset: Option<OffsetState>,
     offset_hover: Option<FaceId>,
@@ -506,6 +509,7 @@ impl Editor {
             push_hover: None,
             follow: FollowTool::new(),
             board: BoardTool::new(),
+            panel: PanelTool::new(),
             last_push: None,
             offset: None,
             offset_hover: None,
@@ -667,6 +671,7 @@ impl Editor {
         self.idle_offset();
         self.follow.reset();
         self.board.reset();
+        self.panel.reset();
         self.rotate = RotateTool::new(plane_for_normal(DVec3::Z));
         self.rotate_segments.clear();
         self.translate = MoveTool::new();
@@ -766,6 +771,23 @@ impl Editor {
                     let point = self.shape_input_point(inf, origin, dir);
                     self.hint = Some(Inference { point, ..inf });
                     let _ = self.handle_shape(Input::Move(point), model);
+                }
+                None => self.hint = None,
+            }
+            return;
+        }
+        if self.tool == Tool::Panel {
+            let (origin, dir) = self.body_ray(view, cursor);
+            match self.infer_shape_at(model, view, cursor) {
+                Some(inf) => {
+                    if self.shape_idle() {
+                        self.pick_shape_plane(model, origin, dir);
+                    }
+                    let point = self.shape_input_point(inf, origin, dir);
+                    self.hint = Some(Inference { point, ..inf });
+                    if self.panel.start.is_some() {
+                        self.panel.cursor = Some(point);
+                    }
                 }
                 None => self.hint = None,
             }
@@ -933,6 +955,7 @@ impl Editor {
             Tool::PushPull => self.click_push(model, view, cursor, count),
             Tool::Offset => self.click_offset(model, view, cursor),
             Tool::Board => self.click_board(model, view, cursor),
+            Tool::Panel => self.click_panel(model, view, cursor),
             Tool::Rotate => self.click_rotate(model, view, cursor),
             Tool::Move => self.click_move(model, view, cursor),
             Tool::Scale => self.click_scale(model, view, cursor, mods),
@@ -1072,6 +1095,7 @@ impl Editor {
             EditKey::Cancel => {
                 self.follow.reset();
                 self.board.reset();
+                self.panel.reset();
                 if self.paste.take().is_some() {
                     self.hint = None;
                     return false;
@@ -1144,6 +1168,9 @@ impl Editor {
                 if self.tool == Tool::Board {
                     return self.enter_board(text, model);
                 }
+                if self.tool == Tool::Panel {
+                    return self.enter_panel(text, model);
+                }
                 if !is_drawing(self.tool) {
                     return false;
                 }
@@ -1200,6 +1227,7 @@ impl Editor {
                 self.idle_offset();
                 self.follow.reset();
                 self.board.reset();
+                self.panel.reset();
                 if matches!(self.tool, Tool::PushPull | Tool::Offset) {
                     self.hint = None;
                 }
@@ -1227,6 +1255,7 @@ impl Editor {
                 self.idle_offset();
                 self.follow.reset();
                 self.board.reset();
+                self.panel.reset();
                 if matches!(self.tool, Tool::PushPull | Tool::Offset) {
                     self.hint = None;
                 }
@@ -1243,7 +1272,7 @@ impl Editor {
                 }
             }
             EditKey::Lock(i) => {
-                let plane_idle = if is_shape(self.tool) {
+                let plane_idle = if is_shape(self.tool) || self.tool == Tool::Panel {
                     self.shape_idle()
                 } else if self.tool == Tool::Rotate {
                     self.rotate.stage() == RotateStage::Center
@@ -1295,7 +1324,23 @@ impl Editor {
                 };
                 Some(("Dimensions", value))
             }
-            // The tool's measurement box: `("Length", ..)`, empty until the start is placed.
+            // The tool's measurement box: `("Dimensions", ..)`, empty until the first corner is
+            // placed.
+            Tool::Panel => {
+                let value = match (self.panel.start, self.panel.cursor) {
+                    (Some(start), Some(cursor)) => {
+                        let plane = self.panel.plane;
+                        let d = cursor - start;
+                        format!(
+                            "{}, {}",
+                            length(d.dot(plane.u).abs()),
+                            length(d.dot(plane.v).abs())
+                        )
+                    }
+                    _ => String::new(),
+                };
+                Some(("Dimensions", value))
+            }
             Tool::Board => {
                 let value = match (self.board.start, self.board.toward) {
                     (Some((start, _)), Some(toward)) => length((toward - start).length()),
@@ -1484,6 +1529,15 @@ impl Editor {
                 .preview()
                 .map(|p| p.windows(2).map(|w| (w[0], w[1])).collect())
                 .unwrap_or_default(),
+            Tool::Panel => {
+                let (Some(start), Some(cursor)) = (self.panel.start, self.panel.cursor) else {
+                    return Vec::new();
+                };
+                let plane = self.panel.plane;
+                drydock_kernel::shapes::rectangle(start, cursor, plane.u, plane.v)
+                    .map(|c| (0..4).map(|i| (c[i], c[(i + 1) % 4])).collect())
+                    .unwrap_or_default()
+            }
             Tool::PushPull => {
                 let Some(push) = self.push.as_ref() else {
                     return Vec::new();
@@ -1596,6 +1650,7 @@ impl Editor {
             Tool::Circle => Some(self.circle.plane()),
             Tool::Arc => Some(self.arc.plane()),
             Tool::Arc3 => Some(self.arc3.plane()),
+            Tool::Panel => Some(self.panel.plane),
             Tool::Rotate => Some(self.rotate.plane()),
             Tool::Orbit
             | Tool::Pan
@@ -1616,7 +1671,7 @@ impl Editor {
 
     /// The axis the shape tool's plane normal is locked to (arrow keys), if any.
     pub fn plane_lock(&self) -> Option<usize> {
-        if is_shape(self.tool) || self.tool == Tool::Rotate {
+        if is_shape(self.tool) || self.tool == Tool::Panel || self.tool == Tool::Rotate {
             self.plane_lock
         } else {
             None
@@ -1713,6 +1768,39 @@ impl Editor {
             board_tool::HINT_END
         } else {
             board_tool::HINT_START
+        })
+    }
+
+    /// Panel: the sheet stock item the next panel is made from (`panel_tool::effective_stock`
+    /// of the one picked), `None` when the model has no sheet stock.
+    pub fn panel_stock(&self, model: &Model) -> Option<StockId> {
+        panel_tool::effective_stock(self.panel.stock, model)
+    }
+
+    /// Panel: pick the sheet stock item (the options' combo box does this); it stays picked for
+    /// the next panels, and a model without it falls back as in `panel_stock`.
+    pub fn set_panel_stock(&mut self, stock: Option<StockId>) {
+        self.panel.stock = stock;
+    }
+
+    /// Panel: the first corner once clicked, in world coordinates.
+    pub fn panel_start(&self) -> Option<DVec3> {
+        self.panel.start.map(|start| self.to_world(start))
+    }
+
+    /// Panel: the status-bar hint: `panel_tool::NO_STOCK_TEXT` while the model has no sheet
+    /// stock, else `HINT_START` or `HINT_END`; `None` when the tool isn't Panel.
+    pub fn panel_hint(&self, model: &Model) -> Option<&'static str> {
+        if self.tool != Tool::Panel {
+            return None;
+        }
+        if panel_tool::effective_stock(self.panel.stock, model).is_none() {
+            return Some(panel_tool::NO_STOCK_TEXT);
+        }
+        Some(if self.panel.start.is_some() {
+            panel_tool::HINT_END
+        } else {
+            panel_tool::HINT_START
         })
     }
 
@@ -3811,6 +3899,62 @@ impl Editor {
         }
     }
 
+    /// Panel: a click (`docs/specs/m14-panel-tool.md`, "Clicks"). True when the model changed.
+    fn click_panel(&mut self, model: &mut Model, view: &Viewport, cursor: DVec2) -> bool {
+        let Some(stock) = panel_tool::effective_stock(self.panel.stock, model) else {
+            self.message = Some(panel_tool::NO_STOCK_TEXT.to_string());
+            return false;
+        };
+        let (origin, dir) = self.body_ray(view, cursor);
+        let Some(inf) = self.infer_shape_at(model, view, cursor) else {
+            return false;
+        };
+        self.hint = Some(inf);
+        if self.panel.start.is_none() {
+            if self.shape_idle() {
+                self.pick_shape_plane(model, origin, dir);
+            }
+            self.panel.start = Some(self.shape_input_point(inf, origin, dir));
+            self.panel.cursor = None;
+            self.message = None;
+            return false;
+        }
+        let start = self.panel.start.expect("checked above");
+        let point = self.shape_input_point(inf, origin, dir);
+        self.add_panel_between(model, stock, start, point)
+    }
+
+    /// Add one panel on the rectangle from `start` to `b`, made from `stock`, as one undo step.
+    /// `false` and no change when the rectangle has no area or the model refuses the panel.
+    fn add_panel_between(
+        &mut self,
+        model: &mut Model,
+        stock: StockId,
+        start: DVec3,
+        b: DVec3,
+    ) -> bool {
+        let Some(placement) = panel_tool::panel_placement(start, b, self.panel.plane) else {
+            return false;
+        };
+        let params = PartParams::Panel(PanelParams::new(stock, placement.length, placement.width));
+        let body = self.body(model);
+        let mut edit = ModelEdit::new();
+        match model.add_board(body, &params, placement.transform, &mut edit) {
+            Ok(instance) => {
+                self.undo.push(panel_tool::LABEL, edit);
+                self.selection = vec![Entity::Instance(instance)];
+                self.panel.start = None;
+                self.panel.cursor = None;
+                self.message = None;
+                true
+            }
+            Err(_) => {
+                self.message = Some(panel_tool::TOO_BIG_TEXT.to_string());
+                false
+            }
+        }
+    }
+
     /// Board: a click (`docs/specs/m14-board-tool.md`, "Clicks"). True when the model changed.
     fn click_board(&mut self, model: &mut Model, view: &Viewport, cursor: DVec2) -> bool {
         let Some(stock) = board_tool::effective_stock(self.board.stock, model) else {
@@ -4225,6 +4369,56 @@ impl Editor {
         self.add_board_between(model, stock, start, end, normal)
     }
 
+    fn enter_panel(&mut self, text: String, model: &mut Model) -> bool {
+        let Some(stock) = panel_tool::effective_stock(self.panel.stock, model) else {
+            self.message = Some(panel_tool::NO_STOCK_TEXT.to_string());
+            return false;
+        };
+        let Some(start) = self.panel.start else {
+            self.message = Some(panel_tool::HINT_START.to_string());
+            return false;
+        };
+        let values = match units::parse_lengths(&text, model.length_format().input_unit()) {
+            Ok(values) => values,
+            Err(_) => {
+                self.message = Some("Not a length".to_string());
+                return false;
+            }
+        };
+        if values.is_empty()
+            || values.len() > 2
+            || values
+                .iter()
+                .any(|value| !value.is_finite() || *value <= 0.0)
+        {
+            self.message = Some("Not a length".to_string());
+            return false;
+        }
+        let plane = self.panel.plane;
+        let (cu, cv) = match self.panel.cursor {
+            Some(cursor) => {
+                let d = cursor - start;
+                (d.dot(plane.u), d.dot(plane.v))
+            }
+            None => (0.0, 0.0),
+        };
+        let su = if cu < 0.0 { -1.0 } else { 1.0 };
+        let sv = if cv < 0.0 { -1.0 } else { 1.0 };
+        let (w, h) = match values.as_slice() {
+            [w] => {
+                if cv.abs() <= TOL {
+                    self.message = Some("Move the pointer first".to_string());
+                    return false;
+                }
+                (*w, cv.abs())
+            }
+            [w, h] => (*w, *h),
+            _ => unreachable!("length checked above"),
+        };
+        let b = start + plane.u * (w * su) + plane.v * (h * sv);
+        self.add_panel_between(model, stock, start, b)
+    }
+
     fn enter_offset(&mut self, text: String, model: &mut Model) -> bool {
         let length = match units::parse_length(&text, model.length_format().input_unit()) {
             Ok(length) => length,
@@ -4251,6 +4445,7 @@ impl Editor {
             Tool::Circle => self.circle.anchor(),
             Tool::Arc => self.arc.anchor(),
             Tool::Arc3 => self.arc3.anchor(),
+            Tool::Panel => self.panel.start,
             _ => None,
         }
     }
@@ -4261,6 +4456,7 @@ impl Editor {
             Tool::Circle => Some(self.circle.plane()),
             Tool::Arc => Some(self.arc.plane()),
             Tool::Arc3 => Some(self.arc3.plane()),
+            Tool::Panel => Some(self.panel.plane),
             _ => None,
         }
     }
@@ -4275,6 +4471,7 @@ impl Editor {
             Tool::Circle => self.circle.set_plane(plane),
             Tool::Arc => self.arc.set_plane(plane),
             Tool::Arc3 => self.arc3.set_plane(plane),
+            Tool::Panel => self.panel.plane = plane,
             _ => {}
         }
     }

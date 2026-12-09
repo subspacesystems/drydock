@@ -41,6 +41,7 @@ use drydock::model_source::{
 };
 use drydock::open_buttons::OpenMode;
 use drydock::overlay::{self, Primitive};
+use drydock::panel_tool;
 use drydock::picker::{
     ModalGate, PickPurpose, PickRequest, Picker, Started, choose_backend, enable_main_window,
     system_picker_available,
@@ -1390,6 +1391,35 @@ impl App {
         }
     }
 
+    /// The Panel tool's sheet options, in a small window at the viewport's top right.
+    fn panel_options_window(&mut self, ctx: &egui::Context) {
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        if editor.tool() != Tool::Panel {
+            return;
+        }
+        let Some(model) = self
+            .model
+            .as_ref()
+            .and_then(|document| document.kernel.as_ref())
+        else {
+            return;
+        };
+        let mut picked = editor.panel_stock(model);
+        let mut changed = false;
+        egui::Window::new("Panel")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0))
+            .show(ctx, |ui| {
+                changed = panel_tool::panel_options_ui(ui, &mut picked, model);
+            });
+        if changed {
+            editor.set_panel_stock(picked);
+        }
+    }
+
     fn print_setup_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         if !self.print_setup_open {
             return;
@@ -1979,6 +2009,7 @@ impl App {
                 | Tool::Arc
                 | Tool::Arc3
                 | Tool::Board
+                | Tool::Panel
                 | Tool::PushPull
                 | Tool::Offset
                 | Tool::Rotate
@@ -2595,6 +2626,7 @@ impl App {
                     Tool::Arc => "Arc",
                     Tool::Arc3 => "3-Point Arc",
                     Tool::Board => "Board",
+                    Tool::Panel => "Panel",
                     Tool::PushPull => "Extrude",
                     Tool::Rotate => "Rotate",
                     Tool::Move => "Move",
@@ -2625,6 +2657,20 @@ impl App {
                                 .and_then(|document| document.kernel.as_ref()),
                         )
                         .and_then(|(editor, model)| editor.board_hint(model))
+                {
+                    ui.separator();
+                    ui.label(hint);
+                }
+                if self.view.tool == Tool::Panel
+                    && let Some(hint) = self
+                        .editor
+                        .as_ref()
+                        .zip(
+                            self.model
+                                .as_ref()
+                                .and_then(|document| document.kernel.as_ref()),
+                        )
+                        .and_then(|(editor, model)| editor.panel_hint(model))
                 {
                     ui.separator();
                     ui.label(hint);
@@ -3450,6 +3496,7 @@ impl eframe::App for App {
         self.cut_list_window(&ctx);
         self.stock_window(&ctx, frame);
         self.board_options_window(&ctx);
+        self.panel_options_window(&ctx);
         chrome::about_window(&ctx, &mut self.about_open);
         if self.customize_open {
             let mut open = true;
