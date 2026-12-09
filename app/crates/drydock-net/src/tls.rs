@@ -50,6 +50,7 @@ impl Default for Timeouts {
 pub struct TlsTransport {
     timeouts: Timeouts,
     allow_loopback_http: bool,
+    roots: RootCerts,
 }
 
 impl TlsTransport {
@@ -58,6 +59,7 @@ impl TlsTransport {
         TlsTransport {
             timeouts: Timeouts::default(),
             allow_loopback_http: false,
+            roots: platform_roots(),
         }
     }
 
@@ -120,7 +122,7 @@ impl TlsTransport {
         let crypto = Arc::new(rustls::crypto::ring::default_provider());
         let tls = TlsConfig::builder()
             .provider(TlsProvider::Rustls)
-            .root_certs(RootCerts::PlatformVerifier)
+            .root_certs(self.roots.clone())
             .unversioned_rustls_crypto_provider(crypto)
             .build();
         Agent::config_builder()
@@ -201,6 +203,17 @@ impl Default for TlsTransport {
     fn default() -> TlsTransport {
         TlsTransport::new()
     }
+}
+
+/// The operating system's trust store, as roots for rustls. An unreadable store leaves few or
+/// no roots, which makes verification fail closed rather than trusting anything.
+fn platform_roots() -> RootCerts {
+    let certs: Vec<ureq::tls::Certificate<'static>> = rustls_native_certs::load_native_certs()
+        .certs
+        .into_iter()
+        .map(|der| ureq::tls::Certificate::from_der(der.as_ref()).to_owned())
+        .collect();
+    RootCerts::Specific(Arc::new(certs))
 }
 
 impl Transport for TlsTransport {

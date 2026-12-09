@@ -12,7 +12,10 @@ publish.workspace = true
 [target.'cfg(not(windows))'.dependencies]
 # Ring (Apache-2.0 AND ISC) instead of aws-lc-rs, and no webpki-roots: ADR-010.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
-ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+# The system trust store, loaded directly. ureq's platform-verifier feature would also pull
+# rustls-platform-verifier, whose wasm32-only webpki-root-certs has a licence we cannot use.
+rustls-native-certs = "0.8"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }
 
 [dev-dependencies]
 # A TLS server with a throwaway self-signed certificate, to check that verification is on.

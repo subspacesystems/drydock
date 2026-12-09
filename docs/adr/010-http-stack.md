@@ -11,14 +11,18 @@ allow list (ADR-007), which rules out the CDLA-Permissive-2.0 `webpki-roots` cra
 OpenSSL-licensed parts of `aws-lc-rs`.
 
 ## Decision
-- Use `ureq` 3 with `default-features = false` and only the `rustls-no-provider` and
-  `platform-verifier` features. Do not enable its `rustls` or `native-tls` features (they pull
-  `aws-lc-rs` and `webpki-roots`), `gzip` or `cookies`.
+- Use `ureq` 3 with `default-features = false` and only the `rustls-no-provider` feature. Do
+  not enable its `rustls` or `native-tls` features (they pull `aws-lc-rs` and `webpki-roots`),
+  `gzip` or `cookies`.
 - Use `rustls` with `default-features = false` and the `ring` and `std` features, and hand
   ureq the ring crypto provider (`rustls::crypto::ring::default_provider()`).
-- Trust the platform's verifier (`RootCerts::PlatformVerifier`), so certificates are checked
-  against the operating system's trust store. TLS verification is never disabled and there is
-  no API to disable it.
+- Load the operating system's trust store with `rustls-native-certs` and give it to ureq as
+  `RootCerts::Specific`, so certificates are checked against the system roots. TLS
+  verification is never disabled and there is no API to disable it.
+- ureq's `platform-verifier` feature was the first choice, but it pulls
+  `rustls-platform-verifier`, which depends on `webpki-root-certs` for wasm32. That crate is
+  CDLA-Permissive-2.0, outside the allow list; loading the native store directly uses the same
+  system roots without adding it to the graph.
 - Keep the transport safe Rust: no new `unsafe`; the crate's `unsafe_code = "deny"` stays and
   only `winhttp.rs` allows it.
 - New crates in `Cargo.lock` that the build adds, with the licenses `cargo deny` sees:
@@ -34,23 +38,16 @@ OpenSSL-licensed parts of `aws-lc-rs`.
   | `rustls` 0.23.48 | Apache-2.0 OR ISC OR MIT |
   | `rustls-native-certs` 0.8.5 | Apache-2.0 OR ISC OR MIT |
   | `rustls-pki-types` 1.15.1 | MIT OR Apache-2.0 |
-  | `rustls-platform-verifier` 0.7.1 | MIT OR Apache-2.0 |
-  | `rustls-platform-verifier-android` 0.2.0 | MIT OR Apache-2.0 |
-  | `rustls-webpki` 0.103.15 | ISC |
+  | `rustls-webpki` 0.103.17 | ISC |
   | `schannel` 0.1.31 | MIT |
   | `security-framework` 3.7.0 | MIT OR Apache-2.0 |
   | `security-framework-sys` 2.17.0 | MIT OR Apache-2.0 |
   | `ureq` 3.6.0 | MIT OR Apache-2.0 |
   | `ureq-proto` 0.7.2 | MIT OR Apache-2.0 |
   | `utf8-zero` 0.8.1 | MIT OR Apache-2.0 |
-  | `webpki-root-certs` 1.0.12 | CDLA-Permissive-2.0 |
 
-  `rustls-platform-verifier-android`, `schannel`, the security-framework/core-foundation pair
-  and `webpki-root-certs` are target-specific. `webpki-root-certs` is a wasm32-only transitive
-  dependency of the platform verifier and is not compiled into the Linux build, but
-  `cargo deny check licenses` still sees it. Its CDLA-Permissive-2.0 licence is outside the
-  allow list and needs Tyrel's approval (or a target-scoped deny graph); no exception was added
-  here. There is no `webpki-roots` and no `aws-lc-rs` in the tree.
+  `schannel` and the security-framework/core-foundation pair are target-specific. There is no
+  `webpki-roots`, no `webpki-root-certs` and no `aws-lc-rs` in the tree.
 
 ## Design limits
 - HTTPS only by default. The test-only constructor also accepts `http://` for the literal
@@ -73,5 +70,5 @@ OpenSSL-licensed parts of `aws-lc-rs`.
 - Non-Windows builds gain a pure-Rust TLS stack with the system trust store and no
   `unsafe`.
 - The Windows build is unchanged and keeps WinHTTP.
-- The licence gate flags the wasm32-only `webpki-root-certs`; until that is resolved the
-  dependency gate needs a decision from Tyrel or a target-scoped graph.
+- The dependency graph stays inside the license allow list: no `webpki-root-certs` and no
+  `aws-lc-rs`.
