@@ -27,6 +27,8 @@ mod version;
 mod winhttp;
 #[cfg(windows)]
 mod winshell;
+#[cfg(windows)]
+mod winsign;
 
 pub use channel::{Channel, ChannelError};
 pub use manifest::{Manifest, ParseError, hex_decode_32, hex_encode};
@@ -44,3 +46,5 @@ pub use version::Version;
 pub use winhttp::WinHttpTransport;
 #[cfg(windows)]
 pub use winshell::run_elevated;
+#[cfg(windows)]
+pub use winsign::check_publisher;

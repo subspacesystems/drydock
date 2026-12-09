@@ -63,8 +63,17 @@ pub type PublisherCheck = Arc<dyn Fn(&Path, &str) -> Result<(), String> + Send +
 /// True when the certificate's name `actual` is the expected publisher `expected`: equal
 /// strings, case-sensitive, no trimming or partial matches; never true for an empty `expected`.
 pub fn signer_name_matches(expected: &str, actual: &str) -> bool {
-    let _ = (expected, actual);
-    unimplemented!("m14-update-publisher-check")
+    !expected.is_empty() && expected == actual
+}
+
+#[cfg(windows)]
+fn default_publisher_check() -> Option<PublisherCheck> {
+    Some(Arc::new(crate::check_publisher))
+}
+
+#[cfg(not(windows))]
+fn default_publisher_check() -> Option<PublisherCheck> {
+    None
 }
 
 /// The updater's state machine. All methods take `&self`, so share it in an `Arc`. `check` and
@@ -76,8 +85,7 @@ pub struct Updater {
     state: Mutex<State>,
     mode: Mutex<Mode>,
     cancel: Arc<AtomicBool>,
-    /// Runs on a verified download when the channel names a signer. `new` leaves it unset.
-    #[allow(dead_code)] // skeleton: m14-update-publisher-check uses it
+    /// Runs on a verified download when the channel names a signer.
     publisher_check: Option<PublisherCheck>,
 }
 
@@ -109,14 +117,29 @@ impl Updater {
             state: Mutex::new(State::Idle),
             mode: Mutex::new(mode),
             cancel: Arc::new(AtomicBool::new(false)),
-            publisher_check: None, // TODO(m14-update-publisher-check): the Windows check by default
+            publisher_check: default_publisher_check(),
         }
     }
 
     /// Replaces the publisher check (tests install fakes). See the spec.
-    pub fn with_publisher_check(self, check: PublisherCheck) -> Updater {
-        let _ = check;
-        unimplemented!("m14-update-publisher-check")
+    pub fn with_publisher_check(mut self, check: PublisherCheck) -> Updater {
+        self.publisher_check = Some(check);
+        self
+    }
+
+    /// Runs the publisher check when the channel names a signer and a check is installed.
+    fn verify_publisher(&self, path: &Path) -> Result<(), String> {
+        match (&self.config.channel.signer, &self.publisher_check) {
+            (Some(signer), Some(check)) => check(path, signer),
+            _ => Ok(()),
+        }
+    }
+
+    fn not_signed_message(&self) -> String {
+        format!(
+            "The downloaded installer is not signed by {}.",
+            self.config.channel.signer.as_deref().unwrap_or_default()
+        )
     }
 
     pub fn state(&self) -> State {
@@ -193,6 +216,12 @@ impl Updater {
             .join(format!("drydock-{}-setup.exe", manifest.version));
         if final_path.exists() {
             if verify_file_sha256(&final_path, &manifest.sha256, manifest.size).is_ok() {
+                if let Err(reason) = self.verify_publisher(&final_path) {
+                    eprintln!("drydock-update: {reason}");
+                    let _ = fs::remove_file(&final_path);
+                    self.finish_failed_download(manual, self.not_signed_message());
+                    return;
+                }
                 *lock(&self.state) = State::Ready {
                     path: final_path,
                     manifest,
@@ -237,22 +266,31 @@ impl Updater {
         }
         match result {
             Ok(()) => match verify_file_sha256(&part_path, &manifest.sha256, manifest.size) {
-                Ok(()) => match fs::rename(&part_path, &final_path) {
-                    Ok(()) => {
-                        *lock(&self.state) = State::Ready {
-                            path: final_path,
-                            manifest,
-                        };
-                    }
-                    Err(error) => {
+                Ok(()) => {
+                    if let Err(reason) = self.verify_publisher(&part_path) {
+                        eprintln!("drydock-update: {reason}");
                         let _ = fs::remove_file(&part_path);
                         let _ = fs::remove_file(&final_path);
-                        self.finish_failed_download(
-                            manual,
-                            format!("download failed: cannot move into place: {error:?}"),
-                        );
+                        self.finish_failed_download(manual, self.not_signed_message());
+                        return;
                     }
-                },
+                    match fs::rename(&part_path, &final_path) {
+                        Ok(()) => {
+                            *lock(&self.state) = State::Ready {
+                                path: final_path,
+                                manifest,
+                            };
+                        }
+                        Err(error) => {
+                            let _ = fs::remove_file(&part_path);
+                            let _ = fs::remove_file(&final_path);
+                            self.finish_failed_download(
+                                manual,
+                                format!("download failed: cannot move into place: {error:?}"),
+                            );
+                        }
+                    }
+                }
                 Err(error) => {
                     let _ = fs::remove_file(&part_path);
                     let _ = fs::remove_file(&final_path);

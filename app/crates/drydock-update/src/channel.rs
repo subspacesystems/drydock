@@ -47,6 +47,7 @@ impl Channel {
         let mut manifest_url = None;
         let mut public_key = None;
         let mut headers = Vec::new();
+        let mut signer = None;
 
         for (index, line) in text.lines().enumerate() {
             let line = line.trim();
@@ -87,6 +88,15 @@ impl Channel {
                 "header" => {
                     headers.push(parse_header(value).ok_or(ChannelError::Invalid("header"))?);
                 }
+                "signer" => {
+                    if signer.is_some() {
+                        return Err(ChannelError::Duplicate("signer"));
+                    }
+                    if value.is_empty() || value.chars().any(char::is_control) {
+                        return Err(ChannelError::Invalid("signer"));
+                    }
+                    signer = Some(value.to_string());
+                }
                 _ => {}
             }
         }
@@ -96,7 +106,7 @@ impl Channel {
             manifest_url: manifest_url.ok_or(ChannelError::Missing("manifest_url"))?,
             public_key: public_key.ok_or(ChannelError::Missing("public_key"))?,
             headers,
-            signer: None, // TODO(m14-update-publisher-check): parse the `signer` key
+            signer,
         })
     }
 }
