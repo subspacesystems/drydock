@@ -9,6 +9,11 @@ publish.workspace = true
 
 [dependencies]
 
+[target.'cfg(not(windows))'.dependencies]
+# Ring (Apache-2.0 AND ISC) instead of aws-lc-rs, and no webpki-roots: ADR-010.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+
 [dev-dependencies]
 # A TLS server with a throwaway self-signed certificate, to check that verification is on.
 # Both with the ring provider only (aws-lc-rs is not allowed, ADR-010).
