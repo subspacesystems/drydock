@@ -341,7 +341,11 @@ impl Cache {
                 if !metadata.is_file() {
                     return None;
                 }
-                Some((path, metadata.len(), metadata.modified().unwrap_or(UNIX_EPOCH)))
+                Some((
+                    path,
+                    metadata.len(),
+                    metadata.modified().unwrap_or(UNIX_EPOCH),
+                ))
             })
             .collect();
         blobs.sort_by(|a, b| {
@@ -570,18 +574,15 @@ impl CachedClient {
         self.short_lived(&key, |client| {
             let response = client.item(id)?;
             let version_key = version_key(id, response.version.version);
-            let bytes = serde_json::to_vec(&response.version)
-                .map_err(|error| LibraryError::BadResponse(format!("cannot store version: {error}")))?;
+            let bytes = serde_json::to_vec(&response.version).map_err(|error| {
+                LibraryError::BadResponse(format!("cannot store version: {error}"))
+            })?;
             Ok((response, vec![(version_key, bytes)]))
         })
     }
 
     /// A version's manifest: immutable, so a stored one is always used.
-    pub fn version(
-        &self,
-        id: &Id,
-        number: VersionNumber,
-    ) -> Result<Answer<Version>, LibraryError> {
+    pub fn version(&self, id: &Id, number: VersionNumber) -> Result<Answer<Version>, LibraryError> {
         let key = version_key(id, number);
         if let Some(entry) = self.cache.get_entry(&key)
             && let Ok(value) = serde_json::from_slice::<Version>(&entry.body)
@@ -682,10 +683,7 @@ impl CachedClient {
         fetch(client)
     }
 
-    fn ensure_connected(
-        &self,
-        inner: &mut Option<(Client, u64)>,
-    ) -> Result<(), LibraryError> {
+    fn ensure_connected(&self, inner: &mut Option<(Client, u64)>) -> Result<(), LibraryError> {
         let now = self.cache.now();
         let fresh = self.cache.config().fresh_secs;
         if let Some((_, made_at)) = inner

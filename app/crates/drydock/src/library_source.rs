@@ -9,17 +9,21 @@
 //! thread, never from the UI thread. Behaviour: `docs/specs/m14-library-source.md`; the protocol is
 //! `docs/library-protocol.md`.
 
+use std::collections::BTreeMap;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use drydock_kernel::meta::Source;
-use drydock_kernel::model::{DefinitionId, Material, Model};
-use drydock_kernel::stock_items::StockItem;
+use drydock_kernel::model::{DefinitionId, Material, Model, Stock, Texture};
+use drydock_kernel::stock_items::{Grain, StockItem, StockKind, stock_item_is_good};
 use drydock_library::cache::CachedClient;
-use drydock_library::{BlobHash, Kind};
+use drydock_library::{BlobHash, Id, Kind, Version, check_texture_size, version_at_least};
+use glam::DVec2;
+use serde_json::Value;
 
 use crate::editor::Editor;
-use crate::model_source::{ModelSource, SourceEntry, SourceModel};
+use crate::model_source::{ModelSource, SourceEntry, SourceFormat, SourceModel};
 
 /// The id of the official library: what a `source` record's library field holds.
 pub const OFFICIAL_LIBRARY_ID: &str = "official";
@@ -108,13 +112,131 @@ pub struct LibraryMaterial {
 }
 
 /// A library behind the cache, as a source of components, materials and stock.
-// Remove this allow when the fields are used.
-#[allow(dead_code)]
 pub struct LibrarySource {
     client: Arc<CachedClient>,
     library: String,
     app_version: String,
     files_dir: PathBuf,
+}
+
+fn is_image_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg")
+}
+
+fn image_extension(name: &str) -> Option<&'static str> {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".png") {
+        Some("png")
+    } else if lower.ends_with(".jpg") {
+        Some("jpg")
+    } else if lower.ends_with(".jpeg") {
+        Some("jpeg")
+    } else {
+        None
+    }
+}
+
+fn check_image(bytes: &[u8], title: &str) -> Result<(), String> {
+    let image = image::load_from_memory(bytes)
+        .map_err(|error| format!("{title}: the image is not readable: {error}"))?;
+    check_texture_size(image.width(), image.height()).map_err(|error| format!("{title}: {error}"))
+}
+
+fn clean_stem(title: &str, item: &str) -> String {
+    let replaced: String = title
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = replaced
+        .trim()
+        .trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+    if trimmed.is_empty() {
+        item.rsplit('/').next().unwrap_or(item).to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn present<'a>(attributes: &'a BTreeMap<String, Value>, key: &str) -> Option<&'a Value> {
+    attributes.get(key).filter(|value| !value.is_null())
+}
+
+fn color_error(title: &str) -> String {
+    format!("{title}: the color is not four numbers from 0 to 1")
+}
+
+fn parse_color(attributes: &BTreeMap<String, Value>, title: &str) -> Result<[f32; 4], String> {
+    let value = present(attributes, "color").ok_or_else(|| color_error(title))?;
+    let items = value.as_array().ok_or_else(|| color_error(title))?;
+    if items.len() != 4 {
+        return Err(color_error(title));
+    }
+    let mut color = [0.0f32; 4];
+    for (index, item) in items.iter().enumerate() {
+        let number = item.as_f64().ok_or_else(|| color_error(title))?;
+        if !number.is_finite() || !(0.0..=1.0).contains(&number) {
+            return Err(color_error(title));
+        }
+        color[index] = number as f32;
+    }
+    Ok(color)
+}
+
+fn parse_positive_pair(value: &Value, title: &str) -> Result<DVec2, String> {
+    let items = value
+        .as_array()
+        .filter(|items| items.len() == 2)
+        .ok_or_else(|| format!("{title}: the size is not two numbers"))?;
+    let x = items[0]
+        .as_f64()
+        .filter(|number| number.is_finite() && *number > 0.0)
+        .ok_or_else(|| format!("{title}: the size is not two positive numbers"))?;
+    let y = items[1]
+        .as_f64()
+        .filter(|number| number.is_finite() && *number > 0.0)
+        .ok_or_else(|| format!("{title}: the size is not two positive numbers"))?;
+    Ok(DVec2::new(x, y))
+}
+
+fn required_string(
+    attributes: &BTreeMap<String, Value>,
+    key: &str,
+    title: &str,
+) -> Result<String, String> {
+    present(attributes, key)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{title}: the item has no {key}"))
+}
+
+fn required_number(
+    attributes: &BTreeMap<String, Value>,
+    key: &str,
+    title: &str,
+) -> Result<f64, String> {
+    present(attributes, key)
+        .and_then(Value::as_f64)
+        .ok_or_else(|| format!("{title}: the item has no {key}"))
+}
+
+fn number_list(value: &Value, title: &str) -> Result<Vec<f64>, String> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| format!("{title}: the lengths are not a list of numbers"))?;
+    items
+        .iter()
+        .map(|item| {
+            item.as_f64()
+                .ok_or_else(|| format!("{title}: the lengths are not a list of numbers"))
+        })
+        .collect()
 }
 
 impl LibrarySource {
@@ -129,8 +251,12 @@ impl LibrarySource {
         app_version: &str,
         files_dir: impl Into<PathBuf>,
     ) -> LibrarySource {
-        let _ = (client, library, app_version, files_dir.into());
-        unimplemented!("m14-library-source")
+        LibrarySource {
+            client,
+            library: library.to_string(),
+            app_version: app_version.to_string(),
+            files_dir: files_dir.into(),
+        }
     }
 
     pub fn library(&self) -> &str {
@@ -147,29 +273,212 @@ impl LibrarySource {
     /// Follows `next` pages until there are none or `MAX_LIST_PAGES` were read. Items whose kind
     /// is not `kind` are left out. `Err` is one line starting `Library: `.
     pub fn entries(&self, query: &str, kind: Kind) -> Result<Vec<LibraryEntry>, String> {
-        let _ = (query, kind);
-        unimplemented!("m14-library-source")
+        let mut entries = Vec::new();
+        let mut cursor = None;
+        for _ in 0..MAX_LIST_PAGES {
+            let request = drydock_library::CatalogQuery {
+                q: query.trim().to_string(),
+                kind: Some(kind.clone()),
+                cursor: cursor.clone(),
+                ..Default::default()
+            };
+            let answer = self
+                .client
+                .catalog(&request)
+                .map_err(|error| format!("Library: {error}"))?;
+            for item in answer.value.items {
+                if item.kind != kind {
+                    continue;
+                }
+                entries.push(LibraryEntry {
+                    item: item.id.as_str().to_string(),
+                    version: item.latest,
+                    kind: item.kind,
+                    title: item.title,
+                    tags: item.tags,
+                    thumb: item.thumb,
+                });
+            }
+            match answer.value.next {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        Ok(entries)
     }
 
     /// The `source` record for a component entry this source listed; `None` when
     /// `entry.id` is not an [`entry_id`].
     pub fn source_of(&self, entry: &SourceEntry) -> Option<Source> {
-        let _ = entry;
-        unimplemented!("m14-library-source")
+        let (item, version) = parse_entry_id(&entry.id)?;
+        Some(Source::new(&self.library, &item, &version.to_string()))
     }
 
     /// Read the material `entry` names (its item and version, not the latest). See the spec for
     /// the attributes and the texture. `Err` is one line naming the entry's title.
     pub fn fetch_material(&self, entry: &LibraryEntry) -> Result<LibraryMaterial, String> {
-        let _ = entry;
-        unimplemented!("m14-library-source")
+        let version =
+            self.read_version(&entry.item, entry.version, &entry.title, Kind::Material)?;
+        let attributes = &version.attributes;
+        let color = parse_color(attributes, &entry.title)?;
+
+        let texture_name = present(attributes, "texture")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let texture_size = present(attributes, "texture_size_m");
+        let texture = match (texture_name, texture_size) {
+            (None, None) => None,
+            (Some(name), Some(size)) => {
+                let extension = image_extension(&name)
+                    .ok_or_else(|| format!("{}: the texture is not a png or jpeg", entry.title))?;
+                let size = parse_positive_pair(size, &entry.title)?;
+                let bytes = self
+                    .client
+                    .file(&version, &name)
+                    .map_err(|error| format!("{}: {error}", entry.title))?
+                    .value;
+                check_image(&bytes, &entry.title)?;
+                let hash = BlobHash::of(&bytes);
+                let path = self.files_dir.join("textures").join(format!(
+                    "{}.{}",
+                    hash.as_str(),
+                    extension
+                ));
+                if !path.exists() {
+                    if let Some(parent) = path.parent() {
+                        fs::create_dir_all(parent)
+                            .map_err(|error| format!("{}: {error}", entry.title))?;
+                    }
+                    fs::write(&path, &bytes)
+                        .map_err(|error| format!("{}: {error}", entry.title))?;
+                }
+                Some(Texture {
+                    path: path.to_string_lossy().into_owned(),
+                    size,
+                })
+            }
+            _ => {
+                return Err(format!(
+                    "{}: the texture and its size must come together",
+                    entry.title
+                ));
+            }
+        };
+
+        let mut material = Material::new(&entry.title, color);
+        material.texture = texture;
+        material.stock = Stock::Board;
+        Ok(LibraryMaterial {
+            material,
+            source: entry.source(&self.library),
+            species: present(attributes, "wood.species")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            cut: present(attributes, "wood.cut")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            finish: present(attributes, "finish")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        })
     }
 
     /// Read the stock item `entry` names. The result has `source` set and no default
     /// material. `Err` is one line naming the entry's title.
     pub fn fetch_stock(&self, entry: &LibraryEntry) -> Result<StockItem, String> {
-        let _ = entry;
-        unimplemented!("m14-library-source")
+        let version = self.read_version(&entry.item, entry.version, &entry.title, Kind::Stock)?;
+        let attributes = &version.attributes;
+        let nominal = required_string(attributes, "nominal", &entry.title)?;
+        let thickness = required_number(attributes, "thickness_m", &entry.title)?;
+        let grain = match required_string(attributes, "grain", &entry.title)?.as_str() {
+            "length" => Grain::Length,
+            "width" => Grain::Width,
+            "none" => Grain::None,
+            _ => {
+                return Err(format!(
+                    "{}: the grain is not length, width or none",
+                    entry.title
+                ));
+            }
+        };
+
+        let width = match present(attributes, "width_m") {
+            Some(value) => Some(
+                value
+                    .as_f64()
+                    .ok_or_else(|| format!("{}: the width is not a number", entry.title))?,
+            ),
+            None => None,
+        };
+        let lengths = present(attributes, "lengths_m");
+        let sheet = present(attributes, "sheet_size_m");
+
+        let kind = match (width, lengths, sheet) {
+            (Some(width), Some(lengths), None) => {
+                let lengths = number_list(lengths, &entry.title)?;
+                if lengths.is_empty() {
+                    return Err(format!("{}: the lengths are empty", entry.title));
+                }
+                StockKind::Board { width, lengths }
+            }
+            (None, None, Some(sheet)) => {
+                let size = parse_positive_pair(sheet, &entry.title)?;
+                StockKind::Sheet {
+                    length: size.x,
+                    width: size.y,
+                }
+            }
+            _ => {
+                return Err(format!(
+                    "{}: the size is neither a board nor a sheet",
+                    entry.title
+                ));
+            }
+        };
+
+        let item = StockItem {
+            name: entry.title.clone(),
+            nominal,
+            thickness,
+            kind,
+            grain,
+            material: None,
+            source: Some(entry.source(&self.library)),
+        };
+        if !stock_item_is_good(&item) {
+            return Err(format!("{}: the stock item is not good", entry.title));
+        }
+        Ok(item)
+    }
+
+    fn read_version(
+        &self,
+        item: &str,
+        number: u32,
+        title: &str,
+        expected: Kind,
+    ) -> Result<Version, String> {
+        let id = Id::new(item).map_err(|error| format!("{title}: {error}"))?;
+        let version = self
+            .client
+            .version(&id, number)
+            .map_err(|error| format!("{title}: {error}"))?
+            .value;
+        if version.kind != expected {
+            return Err(format!("{title}: not a {} item", expected.as_str()));
+        }
+        if let Some(min_client) = &version.min_client {
+            match version_at_least(&self.app_version, min_client) {
+                Some(true) => {}
+                Some(false) => {
+                    return Err(format!("{title}: needs Drydock {min_client} or newer"));
+                }
+                None => {
+                    return Err(format!("{title}: the item's min_client is not a version"));
+                }
+            }
+        }
+        Ok(version)
     }
 }
 
@@ -181,14 +490,65 @@ impl ModelSource for LibrarySource {
     /// The component items matching `query`, as entries with id `entry_id(item, latest)`, the
     /// item's title and format `Native`.
     fn list(&self, query: &str) -> Result<Vec<SourceEntry>, String> {
-        let _ = query;
-        unimplemented!("m14-library-source")
+        let entries = self.entries(query, Kind::Component)?;
+        Ok(entries
+            .into_iter()
+            .map(|entry| SourceEntry {
+                id: entry_id(&entry.item, entry.version),
+                title: entry.title,
+                format: Some(SourceFormat::Native),
+            })
+            .collect())
     }
 
     /// Unpack the component version `entry.id` names and return its `model.drydock`.
     fn fetch(&self, entry: &SourceEntry) -> Result<SourceModel, String> {
-        let _ = entry;
-        unimplemented!("m14-library-source")
+        let (item, number) = parse_entry_id(&entry.id)
+            .ok_or_else(|| format!("{}: not a library entry", entry.title))?;
+        let version = self.read_version(&item, number, &entry.title, Kind::Component)?;
+
+        let segment = item.replace('/', "__");
+        let folder = self
+            .files_dir
+            .join("components")
+            .join(&self.library)
+            .join(segment)
+            .join(version.version.to_string());
+
+        for path in version.files.keys() {
+            if path == "thumb.png" {
+                continue;
+            }
+            let bytes = self
+                .client
+                .file(&version, path)
+                .map_err(|error| format!("{}: {error}", entry.title))?
+                .value;
+            if is_image_name(path) {
+                check_image(&bytes, &entry.title)?;
+            }
+            let destination = folder.join(path);
+            if fs::read(&destination).ok().as_deref() == Some(bytes.as_slice()) {
+                continue;
+            }
+            if let Some(parent) = destination.parent() {
+                fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", entry.title))?;
+            }
+            fs::write(&destination, &bytes).map_err(|error| format!("{}: {error}", entry.title))?;
+        }
+
+        if !version.files.contains_key("model.drydock") {
+            return Err(format!("{}: the item has no model.drydock", entry.title));
+        }
+        let origin = folder.join("model.drydock");
+        let bytes = fs::read(&origin).map_err(|error| format!("{}: {error}", entry.title))?;
+        let stem = clean_stem(&entry.title, &item);
+        Ok(SourceModel {
+            file_name: format!("{stem}.drydock"),
+            bytes,
+            format: SourceFormat::Native,
+            origin: Some(origin),
+        })
     }
 }
 
@@ -202,6 +562,9 @@ pub fn import_library_component(
     source: &LibrarySource,
     entry: &SourceEntry,
 ) -> Result<DefinitionId, String> {
-    let _ = (editor, model, source, entry);
-    unimplemented!("m14-library-source")
+    let (component, name) = crate::model_source::fetch_component(source, entry)?;
+    let from = source
+        .source_of(entry)
+        .ok_or_else(|| format!("{}: not a library entry", entry.title))?;
+    editor.import_component_sourced(model, &component, &name, from)
 }

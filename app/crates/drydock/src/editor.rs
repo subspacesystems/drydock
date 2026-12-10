@@ -24,6 +24,7 @@ use drydock_kernel::erase::erase;
 use drydock_kernel::explode::explode;
 use drydock_kernel::faceoffset::{self, FaceOffsetError};
 use drydock_kernel::infer::{self, Inference, Probe, Snap};
+use drydock_kernel::meta::{SourceTarget, source_is_good};
 use drydock_kernel::model::{
     BodyId, DefinitionId, DefinitionInfo, Instance, InstanceId, Material, MaterialId, Model,
     ModelEdit, UndoStack,
@@ -2024,8 +2025,22 @@ impl Editor {
         name: &str,
         from: drydock_kernel::meta::Source,
     ) -> Result<DefinitionId, String> {
-        let _ = (model, source, name, from);
-        unimplemented!("m14-library-source")
+        let trimmed = name.trim();
+        let display = if trimmed.is_empty() {
+            "Component"
+        } else {
+            trimmed
+        };
+        if !source_is_good(&from) {
+            let message = format!("Can't import {display}: bad library source");
+            self.message = Some(message.clone());
+            return Err(message);
+        }
+        let id = self.import_component(model, source, name)?;
+        let mut log = ModelEdit::new();
+        let _ = model.set_source(SourceTarget::Definition(id), Some(from), &mut log);
+        let _ = self.undo.extend_last(log);
+        Ok(id)
     }
 
     /// Put a material that came from a library into `model`, as one undo step "Add Library
@@ -2042,8 +2057,35 @@ impl Editor {
         material: Material,
         from: drydock_kernel::meta::Source,
     ) -> Result<MaterialId, String> {
-        let _ = (model, material, from);
-        unimplemented!("m14-library-source")
+        if !source_is_good(&from) {
+            return Err(self.fail("Can't add that material"));
+        }
+        let existing = model.sources().find_map(|(target, source)| {
+            if source == &from
+                && let SourceTarget::Material(id) = target
+            {
+                return Some(id);
+            }
+            None
+        });
+        if let Some(id) = existing
+            && model.material(id).is_some()
+        {
+            self.material = Some(id);
+            self.message = None;
+            return Ok(id);
+        }
+        let id =
+            match paint::create_material(model, material, &mut self.undo, "Add Library Material") {
+                Ok(id) => id,
+                Err(_) => return Err(self.fail("Can't add that material")),
+            };
+        let mut log = ModelEdit::new();
+        let _ = model.set_source(SourceTarget::Material(id), Some(from), &mut log);
+        let _ = self.undo.extend_last(log);
+        self.material = Some(id);
+        self.message = None;
+        Ok(id)
     }
 
     /// [`Editor::add_library_material`], then paint the material on the front side of every
@@ -2058,8 +2100,19 @@ impl Editor {
         material: Material,
         from: drydock_kernel::meta::Source,
     ) -> Result<MaterialId, String> {
-        let _ = (model, material, from);
-        unimplemented!("m14-library-source")
+        let id = self.add_library_material(model, material, from)?;
+        let targets = self.selection.clone();
+        let body = self.body(model);
+        let _ = paint::paint(
+            model,
+            body,
+            &targets,
+            Side::Front,
+            Some(id),
+            &mut self.undo,
+            "Paint",
+        );
+        Ok(id)
     }
 
     /// Put a stock item that came from a library into `model` as one undo step "Add Stock".
@@ -2072,8 +2125,28 @@ impl Editor {
         model: &mut Model,
         item: drydock_kernel::stock_items::StockItem,
     ) -> Result<drydock_kernel::stock_items::StockId, String> {
-        let _ = (model, item);
-        unimplemented!("m14-library-source")
+        let Some(from) = item.source.clone() else {
+            return Err(self.fail("Can't add that stock item"));
+        };
+        if !source_is_good(&from) {
+            return Err(self.fail("Can't add that stock item"));
+        }
+        if let Some((id, _)) = model
+            .stock_items()
+            .find(|(_, other)| other.source.as_ref() == Some(&from))
+        {
+            self.message = None;
+            return Ok(id);
+        }
+        let mut log = ModelEdit::new();
+        match model.add_stock_item(item, &mut log) {
+            Ok(id) => {
+                self.undo.push("Add Stock", log);
+                self.message = None;
+                Ok(id)
+            }
+            Err(_) => Err(self.fail("Can't add that stock item")),
+        }
     }
 
     /// Add everything in `source`'s root (the groups of an imported mesh file) to the root of
@@ -3928,6 +4001,11 @@ impl Editor {
             hover: state.hover,
             held: state.held,
         })
+    }
+
+    fn fail(&mut self, message: &str) -> String {
+        self.message = Some(message.to_string());
+        message.to_string()
     }
 
     /// The Paint Bucket's current material (`None` = the default material).
