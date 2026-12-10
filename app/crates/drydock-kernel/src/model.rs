@@ -1562,6 +1562,24 @@ impl UndoStack {
         self.redo.clear();
     }
 
+    /// Add the records of `edit`, already applied, to the newest undo step, so one undo takes
+    /// both back. False, and nothing recorded, when there is no undo step. An empty `edit`
+    /// changes nothing and gives true. Otherwise the redo list is cleared and the stack's
+    /// `state` changes (to a value no earlier state had).
+    pub fn extend_last(&mut self, edit: ModelEdit) -> bool {
+        let Some(entry) = self.undo.last_mut() else {
+            return false;
+        };
+        if edit.is_empty() {
+            return true;
+        }
+        self.next_state = self.next_state.wrapping_add(1);
+        entry.state = self.next_state;
+        entry.edit.records.extend(edit.records);
+        self.redo.clear();
+        true
+    }
+
     /// Undo the last edit; returns its label, or `None` when there is nothing to undo.
     pub fn undo(&mut self, model: &mut Model) -> Result<Option<String>, ModelError> {
         let Some(entry) = self.undo.pop() else {
