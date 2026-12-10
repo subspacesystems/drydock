@@ -30,6 +30,10 @@ pub const BUILT_IN_URL: Option<&str> = option_env!("DRYDOCK_UPDATE_URL");
 /// throwaway test key in `packaging/update-key.pub`.
 pub const BUILT_IN_KEY: Option<&str> = option_env!("DRYDOCK_UPDATE_KEY");
 
+/// Build-time publisher name (`DRYDOCK_UPDATE_SIGNER`; the release workflow sets it): the
+/// built-in channel's installers must be signed by it. `None` in ordinary builds: no check.
+pub const BUILT_IN_SIGNER: Option<&str> = option_env!("DRYDOCK_UPDATE_SIGNER");
+
 static FORCED_SUPPORTED: AtomicBool = AtomicBool::new(false);
 
 /// Turn updating on for tests on any OS (a process-wide flag read by [`supported`]).
@@ -49,24 +53,18 @@ pub enum UpdateSetting {
     /// "Check automatically" (the default).
     #[default]
     Auto,
-    /// "Notify only".
-    NotifyOnly,
     /// "Off".
     Off,
 }
 
 impl UpdateSetting {
-    pub const ALL: [UpdateSetting; 3] = [
-        UpdateSetting::Auto,
-        UpdateSetting::NotifyOnly,
-        UpdateSetting::Off,
-    ];
+    /// The choices the window offers.
+    pub const ALL: [UpdateSetting; 2] = [UpdateSetting::Auto, UpdateSetting::Off];
 
-    /// "Check automatically", "Notify only" or "Off".
+    /// "Check automatically" or "Off".
     pub fn label(self) -> &'static str {
         match self {
             UpdateSetting::Auto => "Check automatically",
-            UpdateSetting::NotifyOnly => "Notify only",
             UpdateSetting::Off => "Off",
         }
     }
@@ -75,20 +73,18 @@ impl UpdateSetting {
     pub fn mode(self) -> Mode {
         match self {
             UpdateSetting::Auto => Mode::Auto,
-            UpdateSetting::NotifyOnly => Mode::NotifyOnly,
             UpdateSetting::Off => Mode::Off,
         }
     }
 
-    /// One record per line (`\r\n` also ends a line): `check auto`, `check notify` or
-    /// `check off`. Unknown lines and values are ignored, the last good line wins, and
-    /// anything else (empty text) gives the default.
+    /// One record per line (`\r\n` also ends a line): `check auto` or `check off`. Unknown lines
+    /// and values are ignored, the last good line wins, and anything else (empty text) gives the
+    /// default. The old `check notify` loads as `Auto`.
     pub fn parse(text: &str) -> UpdateSetting {
         let mut setting = UpdateSetting::default();
         for line in text.lines() {
             match line.trim() {
-                "check auto" => setting = UpdateSetting::Auto,
-                "check notify" => setting = UpdateSetting::NotifyOnly,
+                "check auto" | "check notify" => setting = UpdateSetting::Auto,
                 "check off" => setting = UpdateSetting::Off,
                 _ => {}
             }
@@ -96,11 +92,10 @@ impl UpdateSetting {
         setting
     }
 
-    /// `check auto\n`, `check notify\n` or `check off\n`.
+    /// `check auto\n` or `check off\n`.
     pub fn to_text(self) -> String {
         let value = match self {
             UpdateSetting::Auto => "auto",
-            UpdateSetting::NotifyOnly => "notify",
             UpdateSetting::Off => "off",
         };
         format!("check {value}\n")
@@ -164,6 +159,7 @@ pub fn built_in_channel(url: Option<&str>, key_hex: &str) -> Option<Channel> {
         manifest_url: url.to_owned(),
         public_key: hex_decode_32(key_hex)?,
         headers: Vec::new(),
+        signer: BUILT_IN_SIGNER.map(str::to_owned),
     })
 }
 
@@ -348,10 +344,18 @@ impl UpdateUi {
     }
 
     /// Help > Check for Updates: open the Updates window and start a manual check
-    /// ([`UpdateUi::check_now`]).
+    /// ([`UpdateUi::check_now`]). A check that already found an update is reported as it is.
     pub fn open_dialog(&mut self) {
         self.dialog_open = true;
-        self.check_now();
+        match self.state() {
+            Some(State::Available(_))
+            | Some(State::Downloading { .. })
+            | Some(State::Ready { .. }) => {
+                self.manual = true;
+                self.launcher_error = None;
+            }
+            _ => self.check_now(),
+        }
     }
 
     pub fn dialog_open(&self) -> bool {
@@ -363,6 +367,7 @@ impl UpdateUi {
         if let Some(background) = &self.background {
             self.manual = true;
             self.launcher_error = None;
+            self.requested_download = None;
             self.check_requested = true;
             background.check_now();
         }
@@ -380,10 +385,16 @@ impl UpdateUi {
         if let Some(error) = &self.launcher_error {
             return Some(error.clone());
         }
+        let state = self.state()?;
+        if let State::Failed(reason) = &state
+            && self.requested_download.is_some()
+        {
+            return Some(reason.clone());
+        }
         if !self.manual {
             return None;
         }
-        match self.state()? {
+        match state {
             State::Idle => None,
             State::Checking => Some("Checking for updates...".to_owned()),
             State::UpToDate => Some("Drydock is up to date.".to_owned()),
@@ -406,10 +417,9 @@ impl UpdateUi {
         self.launcher_error = None;
     }
 
-    /// Per frame: with the setting `Auto` and a manual check that found an update, ask for the
-    /// download once per version (`Background::download_now`); keep the UI repainting while a
-    /// check or download runs. Then draw the Updates window (while open) and the "ready"
-    /// prompt (while [`UpdateUi::prompt_showing`]). Returns what was clicked.
+    /// Per frame: keep the UI repainting while a check or download runs. Then draw the Updates
+    /// window (while open), the "available" notice and the "ready" prompt (while
+    /// [`UpdateUi::prompt_showing`]). Returns what was clicked.
     pub fn show(&mut self, ctx: &egui::Context) -> Option<UpdateEvent> {
         if !supported() {
             return None;
@@ -423,14 +433,6 @@ impl UpdateUi {
             self.prompt_armed = false;
         }
         let draw_prompt = showing && self.prompt_armed;
-        if self.setting == UpdateSetting::Auto
-            && let Some(State::Available(manifest)) = &state
-            && self.requested_download.as_ref() != Some(&manifest.version)
-            && let Some(background) = &self.background
-        {
-            background.download_now();
-            self.requested_download = Some(manifest.version);
-        }
         let working = matches!(
             state,
             Some(State::Checking) | Some(State::Downloading { .. })
@@ -448,6 +450,7 @@ impl UpdateUi {
 
         let has_channel = self.has_channel();
         let status = self.status_text();
+        let notice = self.notice_showing();
         let mut chosen = self.setting;
         let mut check_clicked = false;
         let mut download_clicked = false;
@@ -475,9 +478,9 @@ impl UpdateUi {
                     if let Some(text) = &status {
                         ui.label(text);
                     }
-                    if matches!(state, Some(State::Available(_)))
-                        && self.setting == UpdateSetting::NotifyOnly
-                        && ui.button("Download").clicked()
+                    if !notice
+                        && matches!(state, Some(State::Available(_)))
+                        && ui.button("Download and update").clicked()
                     {
                         download_clicked = true;
                     }
@@ -491,8 +494,85 @@ impl UpdateUi {
         if check_clicked {
             self.check_now();
         }
-        if download_clicked && let Some(background) = &self.background {
-            background.download_now();
+        if download_clicked {
+            self.download_and_update();
+        }
+
+        if notice {
+            let mut open = true;
+            let mut later = false;
+            let mut start_download = false;
+            let mut cancel = false;
+            match &state {
+                Some(State::Available(manifest)) => {
+                    crate::dialog::dialog_window(
+                        ctx,
+                        &crate::dialog::DialogWindow {
+                            title: "Update available",
+                            size: egui::vec2(360.0, 180.0),
+                        },
+                        &mut open,
+                        |ui| {
+                            ui.label(format!("Drydock {} is available", manifest.version));
+                            let link = ui.hyperlink_to("Release notes", &manifest.notes_url);
+                            link.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Link,
+                                    true,
+                                    "Release notes",
+                                )
+                            });
+                            if crate::look::primary_button(ui, "Download and update").clicked() {
+                                start_download = true;
+                            }
+                            if ui.button("Later").clicked() {
+                                later = true;
+                            }
+                        },
+                    );
+                    if later || !open {
+                        self.later = Some(manifest.version);
+                        self.clear_status();
+                    }
+                }
+                Some(State::Downloading {
+                    manifest, received, ..
+                }) => {
+                    let fraction = if manifest.size > 0 {
+                        *received as f32 / manifest.size as f32
+                    } else {
+                        0.0
+                    };
+                    crate::dialog::dialog_window(
+                        ctx,
+                        &crate::dialog::DialogWindow {
+                            title: "Update available",
+                            size: egui::vec2(360.0, 180.0),
+                        },
+                        &mut open,
+                        |ui| {
+                            ui.label(format!(
+                                "Downloading Drydock {}... {} of {} bytes",
+                                manifest.version, received, manifest.size
+                            ));
+                            ui.add(egui::ProgressBar::new(fraction).show_percentage());
+                            if ui.button("Cancel").clicked() {
+                                cancel = true;
+                            }
+                        },
+                    );
+                    if !open {
+                        cancel = true;
+                    }
+                }
+                _ => {}
+            }
+            if start_download {
+                self.download_and_update();
+            }
+            if cancel {
+                self.cancel_download();
+            }
         }
 
         let mut event = None;
@@ -525,14 +605,68 @@ impl UpdateUi {
                 self.clear_status();
             }
         }
+
+        if event.is_none()
+            && let Some(State::Ready { manifest, .. }) = &state
+            && self.requested_download.as_ref() == Some(&manifest.version)
+        {
+            self.requested_download = None;
+            event = Some(UpdateEvent::Restart);
+        }
         event
+    }
+
+    /// The "Drydock X.Y.Z is available" notice is on screen: the state is `Available` or
+    /// `Downloading` and the user has not answered "Later" for that version this run.
+    pub fn notice_showing(&self) -> bool {
+        match self.state() {
+            Some(State::Available(manifest)) => self.later != Some(manifest.version),
+            Some(State::Downloading { manifest, .. }) => self.later != Some(manifest.version),
+            _ => false,
+        }
+    }
+
+    /// While downloading: bytes received and the installer's size from the manifest.
+    pub fn download_progress(&self) -> Option<(u64, u64)> {
+        match self.state()? {
+            State::Downloading {
+                manifest, received, ..
+            } => Some((received, manifest.size)),
+            _ => None,
+        }
+    }
+
+    /// The user's "Download and update": clears "Later" for the version, remembers that the user
+    /// asked, and sends `Background::download_now`. Does nothing unless the state is `Available`
+    /// (when `Ready` already, the next `show` reports the restart at once).
+    pub fn download_and_update(&mut self) {
+        let Some(State::Available(manifest)) = self.state() else {
+            return;
+        };
+        if self.later == Some(manifest.version) {
+            self.later = None;
+        }
+        self.requested_download = Some(manifest.version);
+        self.clear_status();
+        if let Some(background) = &self.background {
+            background.download_now();
+        }
+    }
+
+    /// Stops a download in progress (the notice's Cancel); the state returns to `Available`.
+    pub fn cancel_download(&mut self) {
+        if let Some(updater) = &self.updater {
+            updater.cancel();
+        }
     }
 
     /// The state is `Ready` and the user has not answered "Later" for that version this run.
     pub fn prompt_showing(&self) -> bool {
         matches!(
             self.state(),
-            Some(State::Ready { manifest, .. }) if self.later != Some(manifest.version)
+            Some(State::Ready { manifest, .. })
+                if self.later != Some(manifest.version)
+                    && self.requested_download != Some(manifest.version)
         )
     }
 
