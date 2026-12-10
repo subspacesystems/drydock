@@ -7,6 +7,9 @@
 //! orbit, pan and zoom it. The window code lives in `app`; `input` and `document`
 //! hold the logic that tests exercise without a display.
 
+pub mod app_menu;
+#[cfg(target_os = "macos")]
+pub mod app_menu_mac;
 pub mod background_ui;
 pub mod board_info;
 pub mod board_tool;

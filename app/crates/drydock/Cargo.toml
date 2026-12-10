@@ -39,6 +39,11 @@ winit = { version = "0.30", default-features = false, features = ["wayland-csd-a
 [target.'cfg(windows)'.dependencies]
 winit = { version = "0.30", default-features = false }
 
+# macOS only: the native app menu (About, Hide, Quit); safe API, no unsafe in our code
+# (docs/adr/011-macos-app-menu.md).
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.17", default-features = false }
+
 [build-dependencies]
 drydock-guide.workspace = true
 winresource.workspace = true
