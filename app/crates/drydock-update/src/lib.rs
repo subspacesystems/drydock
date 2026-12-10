@@ -23,6 +23,8 @@ mod verify;
 mod version;
 #[cfg(windows)]
 mod winshell;
+#[cfg(windows)]
+mod winsign;
 
 pub use channel::{Channel, ChannelError};
 pub use manifest::{Manifest, ParseError, hex_decode_32, hex_encode};
@@ -35,8 +37,10 @@ pub use drydock_net::{
     error_from_win32, header_block, parse_https_url,
 };
 pub use shell::{ERROR_CANCELLED, LAUNCH_CANCELLED, join_parameters, launch_failure, quote_arg};
-pub use updater::{Background, Config, Mode, State, Updater};
+pub use updater::{Background, Config, Mode, PublisherCheck, State, Updater, signer_name_matches};
 pub use verify::{FileCheckError, VerifyError, verify, verify_file_sha256};
 pub use version::Version;
 #[cfg(windows)]
 pub use winshell::run_elevated;
+#[cfg(windows)]
+pub use winsign::check_publisher;
