@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::LibraryError;
 
@@ -26,8 +27,20 @@ pub struct Id(String);
 
 impl Id {
     /// Validates `s`; otherwise `LibraryError::BadResponse` naming it.
-    pub fn new(_s: &str) -> Result<Id, LibraryError> {
-        unimplemented!("m14-library-protocol")
+    pub fn new(s: &str) -> Result<Id, LibraryError> {
+        let ok = !s.is_empty()
+            && s.len() <= 200
+            && s.split('/').all(|seg| {
+                !seg.is_empty()
+                    && seg.bytes().all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_'
+                    })
+            });
+        if ok {
+            Ok(Id(s.to_owned()))
+        } else {
+            Err(LibraryError::BadResponse(format!("bad item id {s:?}")))
+        }
     }
 
     pub fn as_str(&self) -> &str {
@@ -62,13 +75,26 @@ pub struct BlobHash(String);
 
 impl BlobHash {
     /// Fails unless `s` is exactly 64 characters of `0-9a-f`.
-    pub fn new(_s: &str) -> Result<BlobHash, LibraryError> {
-        unimplemented!("m14-library-protocol")
+    pub fn new(s: &str) -> Result<BlobHash, LibraryError> {
+        if s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            Ok(BlobHash(s.to_owned()))
+        } else {
+            Err(LibraryError::BadResponse(format!("bad blob hash {s:?}")))
+        }
     }
 
     /// The hash of `bytes`.
-    pub fn of(_bytes: &[u8]) -> BlobHash {
-        unimplemented!("m14-library-protocol")
+    pub fn of(bytes: &[u8]) -> BlobHash {
+        let digest = Sha256::digest(bytes);
+        let mut text = String::with_capacity(64);
+        for b in digest {
+            use fmt::Write as _;
+            let _ = write!(text, "{b:02x}");
+        }
+        BlobHash(text)
     }
 
     pub fn as_str(&self) -> &str {
@@ -256,14 +282,30 @@ impl Version {
     /// Checks the version number is at least 1, every key of `files` with [`validate_path`] and
     /// every size with [`crate::check_blob_size`].
     pub fn validate(&self) -> Result<(), LibraryError> {
-        unimplemented!("m14-library-protocol")
+        if self.version == 0 {
+            return Err(LibraryError::BadResponse(format!(
+                "bad version number {}",
+                self.version
+            )));
+        }
+        for path in self.files.keys() {
+            validate_path(path)?;
+        }
+        for file in self.files.values() {
+            crate::check_blob_size(file.size)?;
+        }
+        Ok(())
     }
 
     /// Parses a manifest: refuses input over [`crate::MAX_MANIFEST_BYTES`] before parsing
     /// (`TooLarge`), then parses (`BadResponse` for bad JSON, ids, hashes or a missing field) and
     /// calls [`Version::validate`].
-    pub fn from_json(_bytes: &[u8]) -> Result<Version, LibraryError> {
-        unimplemented!("m14-library-protocol")
+    pub fn from_json(bytes: &[u8]) -> Result<Version, LibraryError> {
+        crate::check_manifest_len(bytes.len())?;
+        let version: Version =
+            serde_json::from_slice(bytes).map_err(|e| LibraryError::BadResponse(e.to_string()))?;
+        version.validate()?;
+        Ok(version)
     }
 }
 
@@ -277,6 +319,19 @@ pub struct ItemResponse {
 /// Checks a path used as a key of `Version::files`: non-empty, at most 255 bytes, not starting
 /// with `/`, no empty, `.` or `..` segment, and no backslash, colon or control character
 /// (bytes below 0x20 and 0x7f). Otherwise `LibraryError::BadResponse` naming the path.
-pub fn validate_path(_path: &str) -> Result<(), LibraryError> {
-    unimplemented!("m14-library-protocol")
+pub fn validate_path(path: &str) -> Result<(), LibraryError> {
+    let ok = !path.is_empty()
+        && path.len() <= 255
+        && !path.starts_with('/')
+        && path
+            .split('/')
+            .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+        && !path
+            .bytes()
+            .any(|b| b == b'\\' || b == b':' || b < 0x20 || b == 0x7f);
+    if ok {
+        Ok(())
+    } else {
+        Err(LibraryError::BadResponse(format!("bad file path {path:?}")))
+    }
 }

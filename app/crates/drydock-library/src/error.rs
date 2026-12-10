@@ -38,8 +38,15 @@ pub enum LibraryError {
 }
 
 impl From<TransportError> for LibraryError {
-    fn from(_e: TransportError) -> LibraryError {
-        unimplemented!("m14-library-protocol")
+    fn from(e: TransportError) -> LibraryError {
+        match e {
+            TransportError::Offline => LibraryError::Offline,
+            TransportError::Http(404) => LibraryError::NotFound,
+            TransportError::Http(code) => LibraryError::Http(code),
+            TransportError::TooLarge => LibraryError::TooLarge,
+            TransportError::Other(why) => LibraryError::Transport(why),
+            other => LibraryError::Transport(format!("{other:?}")),
+        }
     }
 }
 

@@ -19,17 +19,29 @@ pub const MAX_CATALOG_LIMIT: u32 = 100;
 pub const MAX_MOVES: usize = 3;
 
 /// Ok when `len` is at most [`MAX_MANIFEST_BYTES`]; otherwise `LibraryError::TooLarge`.
-pub fn check_manifest_len(_len: usize) -> Result<(), LibraryError> {
-    unimplemented!("m14-library-protocol")
+pub fn check_manifest_len(len: usize) -> Result<(), LibraryError> {
+    if len <= MAX_MANIFEST_BYTES {
+        Ok(())
+    } else {
+        Err(LibraryError::TooLarge)
+    }
 }
 
 /// Ok when `size` is at most [`MAX_BLOB_BYTES`]; otherwise `LibraryError::TooLarge`.
-pub fn check_blob_size(_size: u64) -> Result<(), LibraryError> {
-    unimplemented!("m14-library-protocol")
+pub fn check_blob_size(size: u64) -> Result<(), LibraryError> {
+    if size <= MAX_BLOB_BYTES {
+        Ok(())
+    } else {
+        Err(LibraryError::TooLarge)
+    }
 }
 
 /// Ok when both sides are from 1 to [`MAX_TEXTURE_PX`] inclusive; otherwise
 /// `LibraryError::TooLarge`.
-pub fn check_texture_size(_width: u32, _height: u32) -> Result<(), LibraryError> {
-    unimplemented!("m14-library-protocol")
+pub fn check_texture_size(width: u32, height: u32) -> Result<(), LibraryError> {
+    if (1..=MAX_TEXTURE_PX).contains(&width) && (1..=MAX_TEXTURE_PX).contains(&height) {
+        Ok(())
+    } else {
+        Err(LibraryError::TooLarge)
+    }
 }

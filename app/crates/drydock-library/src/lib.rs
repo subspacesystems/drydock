@@ -6,6 +6,7 @@
 //! crate's behaviour is `docs/specs/m14-library-protocol.md`. No cache and no UI here.
 
 mod client;
+pub mod cache;
 mod error;
 pub mod fake;
 mod limits;
