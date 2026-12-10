@@ -182,10 +182,8 @@ impl Client {
         }
     }
 
-    /// A client from a handshake read earlier, with no request. Runs the same checks as
-    /// [`Client::connect`] on a handshake it has just read (`api`, the library id, then
-    /// `min_client`); `root` is trimmed and validated like `connect`'s and no `base` move is
-    /// followed (the stored root already is the final one).
+    /// A client from a handshake read earlier: it runs the checks `connect` does on a handshake
+    /// it has just read, without a request, and does not follow `base`.
     pub fn resume(
         transport: Arc<dyn Transport>,
         root: &str,
@@ -193,18 +191,10 @@ impl Client {
         app_version: &str,
     ) -> Result<Client, LibraryError> {
         check_url(root, false)?;
+        let root = root.trim_end_matches('/').to_owned();
+
         if handshake.api != API_VERSION {
             return Err(LibraryError::UnsupportedApi(handshake.api));
-        }
-        if handshake.library.is_empty()
-            || !handshake
-                .library
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        {
-            return Err(LibraryError::BadResponse(
-                "the library id is not letters, digits, '-' or '_'".into(),
-            ));
         }
         match version_at_least(app_version, &handshake.min_client) {
             None => {
@@ -219,9 +209,10 @@ impl Client {
             }
             Some(true) => {}
         }
+
         Ok(Client {
             transport,
-            root: root.trim_end_matches('/').to_owned(),
+            root,
             handshake,
         })
     }

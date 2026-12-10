@@ -457,6 +457,7 @@ Tyrel picked cut lists and materials lists for woodworking (2026-12-06), then al
 | `m14-stock-field-ui` | The Stock field (board or sheet and its size) in the material editor | `m14-material-stock` |
 | `m14-format-source-attr` | Kernel and native format v10: `source` records for definitions and materials, typed `attr` records on definitions | |
 | `m14-copy-source-attr` | Kernel: copies of a definition or material (clipboard, paste, component import) keep its source and attributes | `m14-format-source-attr` |
+| `m14-copy-stock-board` | Kernel: copies (clipboard, paste into another model, component import) keep "made from" (bringing or matching the stock item) and board parameters with their end cuts | `m14-copy-source-attr`, `m14-end-cuts` |
 | `m14-stock-items` | Kernel and format: stock items in the model, "made from" on definitions; the cut list names the stock and flags oversize parts | `m14-format-source-attr` |
 | `m14-board-kernel` | Kernel: board and panel parameters, geometry from them, shared definitions, regenerate on edit, turning freeform | `m14-stock-items` |
 | `m14-end-cuts` | Kernel: a miter and a bevel angle per board end, in the geometry and the cut list | `m14-board-kernel` |
