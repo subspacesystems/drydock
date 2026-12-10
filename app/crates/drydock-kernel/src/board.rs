@@ -275,8 +275,38 @@ pub fn params_match(a: &PartParams, b: &PartParams) -> bool {
 /// the wrong kind for `item` come back unchanged. A UI can compare the result with `params`
 /// to tell the user which parts a stock change cuts down.
 pub fn restock_params(params: &PartParams, item: &StockItem) -> PartParams {
-    let _ = (params, item);
-    unimplemented!("m14-board-restock")
+    match params {
+        PartParams::Board(board) => {
+            let StockKind::Board { width, .. } = &item.kind else {
+                return params.clone();
+            };
+            let mut result = board.clone();
+            if let Some(rip) = board.rip
+                && rip > *width + LINEAR_TOL
+            {
+                result.rip = None;
+            }
+            if let Some(planed) = board.planed
+                && planed > item.thickness + LINEAR_TOL
+            {
+                result.planed = None;
+            }
+            PartParams::Board(result)
+        }
+        PartParams::Panel(panel) => {
+            let StockKind::Sheet { length, width } = &item.kind else {
+                return params.clone();
+            };
+            let mut result = panel.clone();
+            if panel.length > *length + LINEAR_TOL {
+                result.length = *length;
+            }
+            if panel.width > *width + LINEAR_TOL {
+                result.width = *width;
+            }
+            PartParams::Panel(result)
+        }
+    }
 }
 
 /// The six faces of the box, outward-facing, in order: bottom, top, front, back, end 1, end 0.
@@ -288,6 +318,69 @@ const BOX_FACES: [&[usize]; 6] = [
     &[1, 2, 6, 5],
     &[3, 0, 4, 7],
 ];
+
+/// The box `params` make against `item`, whose rules `board_size` checks.
+pub(crate) fn board_size_for_item(
+    params: &PartParams,
+    item: &StockItem,
+) -> Result<DVec3, ModelError> {
+    match params {
+        PartParams::Board(board) => {
+            let StockKind::Board { width, .. } = &item.kind else {
+                return Err(ModelError::BadBoard);
+            };
+            if !is_positive(board.length) {
+                return Err(ModelError::BadBoard);
+            }
+            if let Some(rip) = board.rip
+                && !(is_positive(rip) && rip <= *width + LINEAR_TOL)
+            {
+                return Err(ModelError::BadBoard);
+            }
+            if let Some(planed) = board.planed
+                && !(is_positive(planed) && planed <= item.thickness + LINEAR_TOL)
+            {
+                return Err(ModelError::BadBoard);
+            }
+            for cut in &board.ends {
+                if !cut.miter.is_finite()
+                    || !cut.bevel.is_finite()
+                    || cut.miter.abs() > MAX_END_ANGLE
+                    || cut.bevel.abs() > MAX_END_ANGLE
+                {
+                    return Err(ModelError::BadBoard);
+                }
+            }
+            let size = DVec3::new(
+                board.length,
+                board.rip.unwrap_or(*width),
+                board.planed.unwrap_or(item.thickness),
+            );
+            for (y, z) in [(0.0, 0.0), (size.y, 0.0), (0.0, size.z), (size.y, size.z)] {
+                let remaining = board.length
+                    - end_inset(board.ends[0], y, z, size.y, size.z)
+                    - end_inset(board.ends[1], y, z, size.y, size.z);
+                if remaining.is_nan() || remaining <= LINEAR_TOL {
+                    return Err(ModelError::BadBoard);
+                }
+            }
+            Ok(size)
+        }
+        PartParams::Panel(panel) => {
+            let StockKind::Sheet { length, width } = &item.kind else {
+                return Err(ModelError::BadBoard);
+            };
+            if !is_positive(panel.length)
+                || !is_positive(panel.width)
+                || panel.length > *length + LINEAR_TOL
+                || panel.width > *width + LINEAR_TOL
+            {
+                return Err(ModelError::BadBoard);
+            }
+            Ok(DVec3::new(panel.length, panel.width, item.thickness))
+        }
+    }
+}
 
 /// Put a clean hexahedron with these eight corners (`board_corners` order) into the
 /// definition's fresh body.
@@ -369,62 +462,7 @@ impl Model {
         let item = self
             .stock_item(params.stock())
             .ok_or(ModelError::MissingStock(params.stock()))?;
-        match params {
-            PartParams::Board(board) => {
-                let StockKind::Board { width, .. } = &item.kind else {
-                    return Err(ModelError::BadBoard);
-                };
-                if !is_positive(board.length) {
-                    return Err(ModelError::BadBoard);
-                }
-                if let Some(rip) = board.rip
-                    && !(is_positive(rip) && rip <= *width + LINEAR_TOL)
-                {
-                    return Err(ModelError::BadBoard);
-                }
-                if let Some(planed) = board.planed
-                    && !(is_positive(planed) && planed <= item.thickness + LINEAR_TOL)
-                {
-                    return Err(ModelError::BadBoard);
-                }
-                for cut in &board.ends {
-                    if !cut.miter.is_finite()
-                        || !cut.bevel.is_finite()
-                        || cut.miter.abs() > MAX_END_ANGLE
-                        || cut.bevel.abs() > MAX_END_ANGLE
-                    {
-                        return Err(ModelError::BadBoard);
-                    }
-                }
-                let size = DVec3::new(
-                    board.length,
-                    board.rip.unwrap_or(*width),
-                    board.planed.unwrap_or(item.thickness),
-                );
-                for (y, z) in [(0.0, 0.0), (size.y, 0.0), (0.0, size.z), (size.y, size.z)] {
-                    let remaining = board.length
-                        - end_inset(board.ends[0], y, z, size.y, size.z)
-                        - end_inset(board.ends[1], y, z, size.y, size.z);
-                    if remaining.is_nan() || remaining <= LINEAR_TOL {
-                        return Err(ModelError::BadBoard);
-                    }
-                }
-                Ok(size)
-            }
-            PartParams::Panel(panel) => {
-                let StockKind::Sheet { length, width } = &item.kind else {
-                    return Err(ModelError::BadBoard);
-                };
-                if !is_positive(panel.length)
-                    || !is_positive(panel.width)
-                    || panel.length > *length + LINEAR_TOL
-                    || panel.width > *width + LINEAR_TOL
-                {
-                    return Err(ModelError::BadBoard);
-                }
-                Ok(DVec3::new(panel.length, panel.width, item.thickness))
-            }
-        }
+        board_size_for_item(params, item)
     }
 
     /// The lowest-id board or panel definition whose values match `params` (`params_match`).
@@ -557,52 +595,7 @@ impl Model {
             self.set_instance(location, instance, updated, &mut local)?;
 
             if self.instances_of(definition).is_empty() {
-                let old_body = BodyId::Definition(definition);
-                let removable = self.body(old_body).is_some_and(|body| {
-                    body.instances().next().is_none() && body.guides().is_empty()
-                });
-                if removable {
-                    let (curves, faces, edges, vertices, materials) = {
-                        let body = self.body(old_body).expect("body checked");
-                        let geometry = body.geometry();
-                        (
-                            geometry.curves().map(|(id, _)| id).collect::<Vec<_>>(),
-                            geometry.faces().map(|(id, _)| id).collect::<Vec<_>>(),
-                            geometry.edges().map(|(id, _)| id).collect::<Vec<_>>(),
-                            geometry.vertices().map(|(id, _)| id).collect::<Vec<_>>(),
-                            body.face_material_entries().collect::<Vec<_>>(),
-                        )
-                    };
-                    self.edit_geometry(
-                        old_body,
-                        &mut local,
-                        |ctx, edit| -> Result<(), TopoError> {
-                            for curve in curves {
-                                ctx.delete_curve(curve, edit)?;
-                            }
-                            for face in faces {
-                                ctx.delete_face(face, edit)?;
-                            }
-                            for edge in edges {
-                                ctx.delete_edge(edge, edit)?;
-                            }
-                            for vertex in vertices {
-                                ctx.delete_vertex(vertex, edit)?;
-                            }
-                            Ok(())
-                        },
-                    )?
-                    .map_err(ModelError::Topo)?;
-                    for (face, _) in materials {
-                        self.set_face_materials(
-                            old_body,
-                            face,
-                            FaceMaterials::default(),
-                            &mut local,
-                        )?;
-                    }
-                    self.remove_definition(definition, &mut local)?;
-                }
+                self.remove_board_definition(definition, &mut local)?;
             }
             Ok(())
         })();
@@ -616,6 +609,54 @@ impl Model {
                 Err(error)
             }
         }
+    }
+
+    /// Remove the definition and its body's geometry when nothing is placed in it; returns
+    /// whether it was removed. A body that holds instances or guides is left alone.
+    pub(crate) fn remove_board_definition(
+        &mut self,
+        definition: DefinitionId,
+        log: &mut ModelEdit,
+    ) -> Result<bool, ModelError> {
+        let old_body = BodyId::Definition(definition);
+        let removable = self
+            .body(old_body)
+            .is_some_and(|body| body.instances().next().is_none() && body.guides().is_empty());
+        if !removable {
+            return Ok(false);
+        }
+        let (curves, faces, edges, vertices, materials) = {
+            let body = self.body(old_body).expect("body checked");
+            let geometry = body.geometry();
+            (
+                geometry.curves().map(|(id, _)| id).collect::<Vec<_>>(),
+                geometry.faces().map(|(id, _)| id).collect::<Vec<_>>(),
+                geometry.edges().map(|(id, _)| id).collect::<Vec<_>>(),
+                geometry.vertices().map(|(id, _)| id).collect::<Vec<_>>(),
+                body.face_material_entries().collect::<Vec<_>>(),
+            )
+        };
+        self.edit_geometry(old_body, log, |ctx, edit| -> Result<(), TopoError> {
+            for curve in curves {
+                ctx.delete_curve(curve, edit)?;
+            }
+            for face in faces {
+                ctx.delete_face(face, edit)?;
+            }
+            for edge in edges {
+                ctx.delete_edge(edge, edit)?;
+            }
+            for vertex in vertices {
+                ctx.delete_vertex(vertex, edit)?;
+            }
+            Ok(())
+        })?
+        .map_err(ModelError::Topo)?;
+        for (face, _) in materials {
+            self.set_face_materials(old_body, face, FaceMaterials::default(), log)?;
+        }
+        self.remove_definition(definition, log)?;
+        Ok(true)
     }
 
     /// Drop the definition's values, keeping its geometry and its "made from" stock item.
