@@ -92,6 +92,7 @@ jobs:
       # Built into the program: where it looks for updates, and the key their manifests must be
       # signed with. "latest" is the newest published (non-draft, non-prerelease) release.
       DRYDOCK_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/manifest
+      DRYDOCK_UPDATE_SIGNER: Subspace Systems LLC
       DRYDOCK_UPDATE_KEY: ${{ vars.DRYDOCK_UPDATE_KEY }}
       AZURE_SIGNING_ENDPOINT: wus2.codesigning.azure.net
       AZURE_SIGNING_ACCOUNT: subspace-signing

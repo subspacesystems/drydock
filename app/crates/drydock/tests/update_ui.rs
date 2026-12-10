@@ -40,6 +40,7 @@ fn channel() -> Channel {
         manifest_url: MANIFEST_URL.into(),
         public_key: key().verifying_key().to_bytes(),
         headers: Vec::new(),
+        signer: None,
     }
 }
 
