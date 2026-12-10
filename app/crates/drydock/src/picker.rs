@@ -235,6 +235,14 @@ pub fn lists_file_chooser(introspection: &str) -> bool {
     false
 }
 
+/// Whether the system picker can be used on `os`. Windows and Mac: always true (the common item
+/// dialog; the native open and save panels through `rfd`), and `probe` is not called. Linux:
+/// whatever `probe` says (see [`system_picker_available`]). `probe` runs at most once.
+pub fn system_picker_available_on(os: crate::look::Os, probe: impl FnOnce() -> bool) -> bool {
+    let _ = (os, probe);
+    unimplemented!("m15-mac-compile")
+}
+
 /// Whether the system picker can be used here. Windows: always true. Linux: runs that
 /// `gdbus introspect` (about 2 seconds at most, like `portal::read_scheme`) and checks it with
 /// [`lists_file_chooser`]; false when `gdbus` is missing or fails. Other systems: false.
