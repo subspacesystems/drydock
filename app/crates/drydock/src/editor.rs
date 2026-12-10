@@ -24,6 +24,7 @@ use drydock_kernel::erase::erase;
 use drydock_kernel::explode::explode;
 use drydock_kernel::faceoffset::{self, FaceOffsetError};
 use drydock_kernel::infer::{self, Inference, Probe, Snap};
+use drydock_kernel::meta::{SourceTarget, source_is_good};
 use drydock_kernel::model::{
     BodyId, DefinitionId, DefinitionInfo, Instance, InstanceId, Material, MaterialId, Model,
     ModelEdit, UndoStack,
@@ -2011,6 +2012,143 @@ impl Editor {
         Ok(id)
     }
 
+    /// [`Editor::import_component`], and in the same undo step (the label stays "Import
+    /// Component") the new definition's source is set to `from`. A `from` that
+    /// `drydock_kernel::meta::source_is_good` refuses is `Err("Can't import <name>: bad
+    /// library source")` (name as `import_failure_message` trims it), also kept as the message,
+    /// before anything changes. Every other error is `import_component`'s, with nothing
+    /// changed. Uses `UndoStack::extend_last`. Behaviour: `docs/specs/m14-library-source.md`.
+    pub fn import_component_sourced(
+        &mut self,
+        model: &mut Model,
+        source: &Model,
+        name: &str,
+        from: drydock_kernel::meta::Source,
+    ) -> Result<DefinitionId, String> {
+        let trimmed = name.trim();
+        let display = if trimmed.is_empty() {
+            "Component"
+        } else {
+            trimmed
+        };
+        if !source_is_good(&from) {
+            let message = format!("Can't import {display}: bad library source");
+            self.message = Some(message.clone());
+            return Err(message);
+        }
+        let id = self.import_component(model, source, name)?;
+        let mut log = ModelEdit::new();
+        let _ = model.set_source(SourceTarget::Definition(id), Some(from), &mut log);
+        let _ = self.undo.extend_last(log);
+        Ok(id)
+    }
+
+    /// Put a material that came from a library into `model`, as one undo step "Add Library
+    /// Material", and make it the Paint Bucket's current material. When a material of `model`
+    /// already has the source `from` (same library, item and version), nothing is added (no
+    /// undo step) and that material becomes the current one. Otherwise `material` is added under
+    /// a unique name (as `create_material` does) and gets the source `from` in the same step.
+    /// Returns the material's id. `Err` is a one-line message (also kept as the editor's
+    /// message) with nothing changed, when `from` is not a good source or the kernel refuses the
+    /// material. Behaviour: `docs/specs/m14-library-source.md`.
+    pub fn add_library_material(
+        &mut self,
+        model: &mut Model,
+        material: Material,
+        from: drydock_kernel::meta::Source,
+    ) -> Result<MaterialId, String> {
+        if !source_is_good(&from) {
+            return Err(self.fail("Can't add that material"));
+        }
+        let existing = model.sources().find_map(|(target, source)| {
+            if source == &from
+                && let SourceTarget::Material(id) = target
+            {
+                return Some(id);
+            }
+            None
+        });
+        if let Some(id) = existing
+            && model.material(id).is_some()
+        {
+            self.material = Some(id);
+            self.message = None;
+            return Ok(id);
+        }
+        let id =
+            match paint::create_material(model, material, &mut self.undo, "Add Library Material") {
+                Ok(id) => id,
+                Err(_) => return Err(self.fail("Can't add that material")),
+            };
+        let mut log = ModelEdit::new();
+        let _ = model.set_source(SourceTarget::Material(id), Some(from), &mut log);
+        let _ = self.undo.extend_last(log);
+        self.material = Some(id);
+        self.message = None;
+        Ok(id)
+    }
+
+    /// [`Editor::add_library_material`], then paint the material on the front side of every
+    /// selected face and on every selected group or component (`paint::paint` with
+    /// `Side::Front`, one undo step "Paint", pushed after the add step). The selection stays.
+    /// With nothing to paint (an empty selection, or only edges) the material is still added
+    /// and made current, and the result is `Ok`. Returns the material's id; `Err` as for
+    /// `add_library_material`. Behaviour: `docs/specs/m14-library-source.md`.
+    pub fn apply_library_material(
+        &mut self,
+        model: &mut Model,
+        material: Material,
+        from: drydock_kernel::meta::Source,
+    ) -> Result<MaterialId, String> {
+        let id = self.add_library_material(model, material, from)?;
+        let targets = self.selection.clone();
+        let body = self.body(model);
+        let _ = paint::paint(
+            model,
+            body,
+            &targets,
+            Side::Front,
+            Some(id),
+            &mut self.undo,
+            "Paint",
+        );
+        Ok(id)
+    }
+
+    /// Put a stock item that came from a library into `model` as one undo step "Add Stock".
+    /// `item.source` must be `Some` and good, else `Err`. When a stock item of `model` already
+    /// has an equal source, nothing is added (no undo step) and its id is returned. Otherwise
+    /// the item is added as `add_stock_item` does. `Err` is a one-line message (also kept as the
+    /// editor's message) with nothing changed. Behaviour: `docs/specs/m14-library-source.md`.
+    pub fn add_library_stock(
+        &mut self,
+        model: &mut Model,
+        item: drydock_kernel::stock_items::StockItem,
+    ) -> Result<drydock_kernel::stock_items::StockId, String> {
+        let Some(from) = item.source.clone() else {
+            return Err(self.fail("Can't add that stock item"));
+        };
+        if !source_is_good(&from) {
+            return Err(self.fail("Can't add that stock item"));
+        }
+        if let Some((id, _)) = model
+            .stock_items()
+            .find(|(_, other)| other.source.as_ref() == Some(&from))
+        {
+            self.message = None;
+            return Ok(id);
+        }
+        let mut log = ModelEdit::new();
+        match model.add_stock_item(item, &mut log) {
+            Ok(id) => {
+                self.undo.push("Add Stock", log);
+                self.message = None;
+                Ok(id)
+            }
+            Err(_) => Err(self.fail("Can't add that stock item")),
+        }
+    }
+
     /// Add everything in `source`'s root (the groups of an imported mesh file) to the root of
     /// `model` where it was, through the editor's undo stack: one step labelled "Import
     /// Mesh". Returns the number of instances `source`'s root holds. `Err` is a one-line
@@ -3863,6 +4001,11 @@ impl Editor {
             hover: state.hover,
             held: state.held,
         })
+    }
+
+    fn fail(&mut self, message: &str) -> String {
+        self.message = Some(message.to_string());
+        message.to_string()
     }
 
     /// The Paint Bucket's current material (`None` = the default material).
