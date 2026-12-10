@@ -13,77 +13,6 @@ use crate::{
     MAX_MANIFEST_BYTES, MAX_MOVES, Version, VersionNumber, check_blob_size,
 };
 
-const JSON_HEADERS: [(&str, &str); 1] = [("Accept", "application/json")];
-
-fn json_headers() -> Vec<(String, String)> {
-    JSON_HEADERS
-        .iter()
-        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-        .collect()
-}
-
-fn valid_root(root: &str, https_only: bool) -> Result<String, LibraryError> {
-    if root.is_empty() || root.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(LibraryError::BadUrl(
-            "empty or whitespace in the address".into(),
-        ));
-    }
-    let rest = if https_only {
-        root.strip_prefix("https://")
-            .ok_or_else(|| LibraryError::BadUrl("the address must use https".into()))?
-    } else {
-        root.strip_prefix("https://")
-            .or_else(|| root.strip_prefix("http://"))
-            .ok_or_else(|| LibraryError::BadUrl("the address must use http or https".into()))?
-    };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if host.is_empty() {
-        return Err(LibraryError::BadUrl("the address has no host".into()));
-    }
-    Ok(root.trim_end_matches('/').to_owned())
-}
-
-fn get(
-    transport: &Arc<dyn Transport>,
-    url: &str,
-    headers: Vec<(String, String)>,
-    max_bytes: u64,
-) -> Result<Vec<u8>, LibraryError> {
-    transport
-        .get(url, &headers, max_bytes)
-        .map_err(LibraryError::from)
-}
-
-fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, LibraryError> {
-    serde_json::from_slice(bytes).map_err(|e| LibraryError::BadResponse(e.to_string()))
-}
-
-fn check_handshake(h: &Handshake, app_version: &str) -> Result<(), LibraryError> {
-    if h.api != API_VERSION {
-        return Err(LibraryError::UnsupportedApi(h.api));
-    }
-    let library_ok = !h.library.is_empty()
-        && h.library
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if !library_ok {
-        return Err(LibraryError::BadResponse(format!(
-            "bad library id {:?}",
-            h.library
-        )));
-    }
-    match version_at_least(app_version, &h.min_client) {
-        None => Err(LibraryError::BadResponse(format!(
-            "bad min_client {:?}",
-            h.min_client
-        ))),
-        Some(false) => Err(LibraryError::NeedsNewerClient {
-            min_client: h.min_client.clone(),
-        }),
-        Some(true) => Ok(()),
-    }
-}
-
 /// The filters of `GET /v1/catalog`. Empty strings and `None` are left out of the URL.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CatalogQuery {
@@ -101,13 +30,16 @@ pub struct CatalogQuery {
 /// Percent-encodes `s` for a URL query value: bytes `A-Z a-z 0-9 - . _ ~` stay, every other
 /// byte of the UTF-8 text becomes `%XX` with uppercase hex.
 pub fn percent_encode(s: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+
     let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(b as char);
+    for byte in s.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(byte as char);
         } else {
-            use std::fmt::Write as _;
-            let _ = write!(out, "%{b:02X}");
+            out.push('%');
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 0x0f) as usize] as char);
         }
     }
     out
@@ -117,41 +49,64 @@ pub fn percent_encode(s: &str) -> String {
 /// number, a missing number counts as 0. `None` when either text is not 1 to 4 dot-separated
 /// decimal numbers.
 pub fn version_at_least(app: &str, min: &str) -> Option<bool> {
-    fn parse(text: &str) -> Option<Vec<u64>> {
+    let parse = |text: &str| -> Option<Vec<u64>> {
         let parts: Vec<&str> = text.split('.').collect();
         if parts.is_empty() || parts.len() > 4 {
             return None;
         }
         parts
-            .iter()
-            .map(|p| {
-                if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+            .into_iter()
+            .map(|part| {
+                if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
                     None
                 } else {
-                    p.parse::<u64>().ok()
+                    part.parse().ok()
                 }
             })
             .collect()
-    }
-    let a = parse(app)?;
-    let b = parse(min)?;
-    let len = a.len().max(b.len());
-    for i in 0..len {
-        let x = a.get(i).copied().unwrap_or(0);
-        let y = b.get(i).copied().unwrap_or(0);
-        if x != y {
-            return Some(x > y);
+    };
+
+    let app = parse(app)?;
+    let min = parse(min)?;
+    for i in 0..app.len().max(min.len()) {
+        let a = app.get(i).copied().unwrap_or(0);
+        let b = min.get(i).copied().unwrap_or(0);
+        if a != b {
+            return Some(a > b);
         }
     }
     Some(true)
 }
 
 /// A connected library: the handshake has been read and checked.
-#[derive(Clone)]
 pub struct Client {
     transport: Arc<dyn Transport>,
     root: String,
     handshake: Handshake,
+}
+
+fn json_headers() -> Vec<(String, String)> {
+    vec![("Accept".to_string(), "application/json".to_string())]
+}
+
+fn check_url(url: &str, https_only: bool) -> Result<(), LibraryError> {
+    let rest = if let Some(rest) = url.strip_prefix("https://") {
+        rest
+    } else if !https_only {
+        url.strip_prefix("http://")
+            .ok_or_else(|| LibraryError::BadUrl("must start with http:// or https://".into()))?
+    } else {
+        return Err(LibraryError::BadUrl("must start with https://".into()));
+    };
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(LibraryError::BadUrl(
+            "contains whitespace or control characters".into(),
+        ));
+    }
+    if rest.split('/').next().unwrap_or("").is_empty() {
+        return Err(LibraryError::BadUrl("has no host".into()));
+    }
+    Ok(())
 }
 
 impl Client {
@@ -162,57 +117,90 @@ impl Client {
         root: &str,
         app_version: &str,
     ) -> Result<Client, LibraryError> {
-        let mut root = valid_root(root, false)?;
+        check_url(root, false)?;
+        let mut root = root.trim_end_matches('/').to_owned();
         let mut moves = 0;
+
         loop {
             let url = format!("{root}/v1");
-            let body = get(&transport, &url, json_headers(), MAX_JSON_BYTES)?;
-            let handshake: Handshake = parse(&body)?;
-            check_handshake(&handshake, app_version)?;
-            match &handshake.base {
-                Some(base) => {
-                    let base = valid_root(base, true)?;
-                    if base == root {
-                        return Ok(Client {
-                            transport,
-                            root,
-                            handshake,
-                        });
-                    }
-                    moves += 1;
-                    if moves > MAX_MOVES {
-                        return Err(LibraryError::BadUrl("too many moves".into()));
-                    }
-                    root = base;
-                }
+            let body = transport
+                .get(&url, &json_headers(), MAX_JSON_BYTES)
+                .map_err(LibraryError::from)?;
+            let handshake: Handshake = serde_json::from_slice(&body)
+                .map_err(|e| LibraryError::BadResponse(format!("bad handshake: {e}")))?;
+
+            if handshake.api != API_VERSION {
+                return Err(LibraryError::UnsupportedApi(handshake.api));
+            }
+            if handshake.library.is_empty()
+                || !handshake
+                    .library
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                return Err(LibraryError::BadResponse(
+                    "the library id is not letters, digits, '-' or '_'".into(),
+                ));
+            }
+            match version_at_least(app_version, &handshake.min_client) {
                 None => {
+                    return Err(LibraryError::BadResponse(
+                        "the handshake's min_client is not a version".into(),
+                    ));
+                }
+                Some(false) => {
+                    return Err(LibraryError::NeedsNewerClient {
+                        min_client: handshake.min_client.clone(),
+                    });
+                }
+                Some(true) => {}
+            }
+
+            if let Some(base) = &handshake.base {
+                let base = base.trim_end_matches('/');
+                if base == root {
                     return Ok(Client {
                         transport,
                         root,
                         handshake,
                     });
                 }
+                check_url(base, true)?;
+                if moves >= MAX_MOVES {
+                    return Err(LibraryError::BadUrl("too many base moves".into()));
+                }
+                moves += 1;
+                root = base.to_owned();
+                continue;
             }
+
+            return Ok(Client {
+                transport,
+                root,
+                handshake,
+            });
         }
     }
 
-    /// Builds a client from a handshake read earlier. See the spec for the rules.
+    /// A client from a handshake read earlier: it runs the checks `connect` does on a handshake
+    /// it has just read, without a request, and does not follow `base`.
     pub fn resume(
         transport: Arc<dyn Transport>,
         root: &str,
         handshake: Handshake,
         app_version: &str,
     ) -> Result<Client, LibraryError> {
-        let root = valid_root(root, false)?;
+        check_url(root, false)?;
+        let root = root.trim_end_matches('/').to_owned();
+
         if handshake.api != API_VERSION {
             return Err(LibraryError::UnsupportedApi(handshake.api));
         }
         match version_at_least(app_version, &handshake.min_client) {
             None => {
-                return Err(LibraryError::BadResponse(format!(
-                    "bad min_client {:?}",
-                    handshake.min_client
-                )));
+                return Err(LibraryError::BadResponse(
+                    "the handshake's min_client is not a version".into(),
+                ));
             }
             Some(false) => {
                 return Err(LibraryError::NeedsNewerClient {
@@ -221,6 +209,7 @@ impl Client {
             }
             Some(true) => {}
         }
+
         Ok(Client {
             transport,
             root,
@@ -264,13 +253,18 @@ impl Client {
             let limit = limit.clamp(1, MAX_CATALOG_LIMIT);
             params.push(format!("limit={limit}"));
         }
+
         let mut url = format!("{}/v1/catalog", self.root);
         if !params.is_empty() {
             url.push('?');
             url.push_str(&params.join("&"));
         }
-        let body = get(&self.transport, &url, json_headers(), MAX_JSON_BYTES)?;
-        let mut page: CatalogPage = parse(&body)?;
+        let body = self
+            .transport
+            .get(&url, &json_headers(), MAX_JSON_BYTES)
+            .map_err(LibraryError::from)?;
+        let mut page: CatalogPage = serde_json::from_slice(&body)
+            .map_err(|e| LibraryError::BadResponse(format!("bad catalog page: {e}")))?;
         page.items.retain(|item| item.kind.is_known());
         Ok(page)
     }
@@ -282,8 +276,12 @@ impl Client {
             url.push_str("?kind=");
             url.push_str(&percent_encode(kind.as_str()));
         }
-        let body = get(&self.transport, &url, json_headers(), MAX_JSON_BYTES)?;
-        parse(&body)
+        let body = self
+            .transport
+            .get(&url, &json_headers(), MAX_JSON_BYTES)
+            .map_err(LibraryError::from)?;
+        serde_json::from_slice(&body)
+            .map_err(|e| LibraryError::BadResponse(format!("bad category tree: {e}")))
     }
 
     /// `GET /v1/items/{id}`: the item and its latest version. An unknown kind is
@@ -291,45 +289,46 @@ impl Client {
     /// version that is not the item's `latest`, is `BadResponse`.
     pub fn item(&self, id: &Id) -> Result<ItemResponse, LibraryError> {
         let url = format!("{}/v1/items/{}", self.root, id.as_str());
-        let body = get(
-            &self.transport,
-            &url,
-            json_headers(),
-            MAX_ITEM_RESPONSE_BYTES,
-        )?;
-        let answer: ItemResponse = parse(&body)?;
-        if !answer.item.kind.is_known() {
-            return Err(LibraryError::UnknownKind(answer.item.kind.as_str().into()));
-        }
-        if answer.item.id != *id
-            || answer.version.id != *id
-            || answer.version.kind != answer.item.kind
-            || answer.version.version != answer.item.latest
-        {
-            return Err(LibraryError::BadResponse(
-                "the item answer is for something else".into(),
+        let body = self
+            .transport
+            .get(&url, &json_headers(), MAX_ITEM_RESPONSE_BYTES)
+            .map_err(LibraryError::from)?;
+        let response: ItemResponse = serde_json::from_slice(&body)
+            .map_err(|e| LibraryError::BadResponse(format!("bad item answer: {e}")))?;
+
+        if !response.item.kind.is_known() {
+            return Err(LibraryError::UnknownKind(
+                response.item.kind.as_str().to_owned(),
             ));
         }
-        answer.version.validate()?;
-        Ok(answer)
+        if &response.item.id != id
+            || &response.version.id != id
+            || response.version.kind != response.item.kind
+            || response.version.version != response.item.latest
+        {
+            return Err(LibraryError::BadResponse(
+                "the item answer does not match the request".into(),
+            ));
+        }
+        response.version.validate()?;
+        Ok(response)
     }
 
     /// `GET /v1/items/{id}/versions/{n}`; the same checks, against the id and `n`.
     pub fn version(&self, id: &Id, number: VersionNumber) -> Result<Version, LibraryError> {
         let url = format!("{}/v1/items/{}/versions/{number}", self.root, id.as_str());
-        let body = get(
-            &self.transport,
-            &url,
-            json_headers(),
-            MAX_MANIFEST_BYTES as u64,
-        )?;
+        let body = self
+            .transport
+            .get(&url, &json_headers(), MAX_MANIFEST_BYTES as u64)
+            .map_err(LibraryError::from)?;
         let version = Version::from_json(&body)?;
+
         if !version.kind.is_known() {
-            return Err(LibraryError::UnknownKind(version.kind.as_str().into()));
+            return Err(LibraryError::UnknownKind(version.kind.as_str().to_owned()));
         }
-        if version.id != *id || version.version != number {
+        if &version.id != id || version.version != number {
             return Err(LibraryError::BadResponse(
-                "the version answer is for something else".into(),
+                "the version answer does not match the request".into(),
             ));
         }
         Ok(version)
@@ -342,16 +341,18 @@ impl Client {
         if let Some(size) = size {
             check_blob_size(size)?;
         }
-        let url = format!("{}/v1/blobs/{}", self.root, hash.as_str());
         let max_bytes = size.unwrap_or(MAX_BLOB_BYTES);
-        let bytes = get(&self.transport, &url, Vec::new(), max_bytes)?;
-        if let Some(expected) = size
-            && bytes.len() as u64 != expected
-        {
-            return Err(LibraryError::SizeMismatch {
-                expected,
-                actual: bytes.len() as u64,
-            });
+        let url = format!("{}/v1/blobs/{}", self.root, hash.as_str());
+        let bytes = self
+            .transport
+            .get(&url, &[], max_bytes)
+            .map_err(LibraryError::from)?;
+
+        if let Some(expected) = size {
+            let actual = bytes.len() as u64;
+            if actual != expected {
+                return Err(LibraryError::SizeMismatch { expected, actual });
+            }
         }
         if BlobHash::of(&bytes) != *hash {
             return Err(LibraryError::HashMismatch);

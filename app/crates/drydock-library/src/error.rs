@@ -44,7 +44,7 @@ impl From<TransportError> for LibraryError {
             TransportError::Http(404) => LibraryError::NotFound,
             TransportError::Http(code) => LibraryError::Http(code),
             TransportError::TooLarge => LibraryError::TooLarge,
-            TransportError::Other(why) => LibraryError::Transport(why),
+            TransportError::Other(message) => LibraryError::Transport(message),
             other => LibraryError::Transport(format!("{other:?}")),
         }
     }

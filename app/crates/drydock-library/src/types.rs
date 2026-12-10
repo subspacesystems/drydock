@@ -28,19 +28,20 @@ pub struct Id(String);
 impl Id {
     /// Validates `s`; otherwise `LibraryError::BadResponse` naming it.
     pub fn new(s: &str) -> Result<Id, LibraryError> {
-        let ok = !s.is_empty()
-            && s.len() <= 200
-            && s.split('/').all(|seg| {
-                !seg.is_empty()
-                    && seg.bytes().all(|b| {
-                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_'
-                    })
-            });
-        if ok {
-            Ok(Id(s.to_owned()))
-        } else {
-            Err(LibraryError::BadResponse(format!("bad item id {s:?}")))
+        let bad = || LibraryError::BadResponse(format!("bad item id {s:?}"));
+        if s.is_empty() || s.len() > 200 {
+            return Err(bad());
         }
+        for segment in s.split('/') {
+            if segment.is_empty()
+                || !segment
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+            {
+                return Err(bad());
+            }
+        }
+        Ok(Id(s.to_owned()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -88,13 +89,14 @@ impl BlobHash {
 
     /// The hash of `bytes`.
     pub fn of(bytes: &[u8]) -> BlobHash {
+        use std::fmt::Write as _;
+
         let digest = Sha256::digest(bytes);
-        let mut text = String::with_capacity(64);
-        for b in digest {
-            use fmt::Write as _;
-            let _ = write!(text, "{b:02x}");
+        let mut hex = String::with_capacity(64);
+        for byte in digest {
+            write!(&mut hex, "{byte:02x}").expect("writing to a String cannot fail");
         }
-        BlobHash(text)
+        BlobHash(hex)
     }
 
     pub fn as_str(&self) -> &str {
@@ -283,16 +285,13 @@ impl Version {
     /// every size with [`crate::check_blob_size`].
     pub fn validate(&self) -> Result<(), LibraryError> {
         if self.version == 0 {
-            return Err(LibraryError::BadResponse(format!(
-                "bad version number {}",
-                self.version
-            )));
+            return Err(LibraryError::BadResponse(
+                "a version number must be at least 1".into(),
+            ));
         }
-        for path in self.files.keys() {
+        for (path, entry) in &self.files {
             validate_path(path)?;
-        }
-        for file in self.files.values() {
-            crate::check_blob_size(file.size)?;
+            crate::check_blob_size(entry.size)?;
         }
         Ok(())
     }
@@ -302,8 +301,8 @@ impl Version {
     /// calls [`Version::validate`].
     pub fn from_json(bytes: &[u8]) -> Result<Version, LibraryError> {
         crate::check_manifest_len(bytes.len())?;
-        let version: Version =
-            serde_json::from_slice(bytes).map_err(|e| LibraryError::BadResponse(e.to_string()))?;
+        let version: Version = serde_json::from_slice(bytes)
+            .map_err(|e| LibraryError::BadResponse(format!("bad manifest: {e}")))?;
         version.validate()?;
         Ok(version)
     }
@@ -320,18 +319,20 @@ pub struct ItemResponse {
 /// with `/`, no empty, `.` or `..` segment, and no backslash, colon or control character
 /// (bytes below 0x20 and 0x7f). Otherwise `LibraryError::BadResponse` naming the path.
 pub fn validate_path(path: &str) -> Result<(), LibraryError> {
-    let ok = !path.is_empty()
-        && path.len() <= 255
-        && !path.starts_with('/')
-        && path
-            .split('/')
-            .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
-        && !path
-            .bytes()
-            .any(|b| b == b'\\' || b == b':' || b < 0x20 || b == 0x7f);
-    if ok {
-        Ok(())
-    } else {
-        Err(LibraryError::BadResponse(format!("bad file path {path:?}")))
+    let bad = || LibraryError::BadResponse(format!("bad path {path:?}"));
+    if path.is_empty() || path.len() > 255 || path.starts_with('/') {
+        return Err(bad());
     }
+    if path
+        .bytes()
+        .any(|b| b == b'\\' || b == b':' || b < 0x20 || b == 0x7f)
+    {
+        return Err(bad());
+    }
+    for segment in path.split('/') {
+        if segment.is_empty() || segment == "." || segment == ".." {
+            return Err(bad());
+        }
+    }
+    Ok(())
 }

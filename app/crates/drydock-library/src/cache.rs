@@ -441,7 +441,7 @@ pub struct CachedClient {
     app_version: String,
     cache: Cache,
     offline: AtomicBool,
-    connection: Mutex<Option<(Client, u64)>>,
+    connection: Mutex<Option<(Arc<Client>, u64)>>,
 }
 
 impl CachedClient {
@@ -525,15 +525,15 @@ impl CachedClient {
         }
     }
 
-    fn remember_connection(&self, client: &Client) {
+    fn remember_connection(&self, client: Arc<Client>) {
         let now = self.cache.now();
         *self
             .connection
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((client.clone(), now));
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((client, now));
     }
 
-    fn connected_client(&self) -> Result<Client, LibraryError> {
+    fn connected_client(&self) -> Result<Arc<Client>, LibraryError> {
         if self.is_offline() {
             return Err(LibraryError::Offline);
         }
@@ -545,25 +545,29 @@ impl CachedClient {
             .as_ref()
             && now.saturating_sub(*made_at) < self.cache.config().fresh_secs
         {
-            return Ok(client.clone());
+            return Ok(Arc::clone(client));
         }
         if let Some((stored, age)) = self.stored_handshake_with_age()
             && self.is_fresh(age)
         {
             self.check_library(&stored.handshake)?;
-            let client = Client::resume(
+            let client = Arc::new(Client::resume(
                 self.transport.clone(),
                 &stored.root,
                 stored.handshake,
                 &self.app_version,
-            )?;
-            self.remember_connection(&client);
+            )?);
+            self.remember_connection(Arc::clone(&client));
             return Ok(client);
         }
-        let client = Client::connect(self.transport.clone(), &self.root(), &self.app_version)?;
+        let client = Arc::new(Client::connect(
+            self.transport.clone(),
+            &self.root(),
+            &self.app_version,
+        )?);
         self.check_library(client.handshake())?;
         self.store_handshake(client.handshake(), client.root());
-        self.remember_connection(&client);
+        self.remember_connection(Arc::clone(&client));
         Ok(client)
     }
 
@@ -677,8 +681,9 @@ impl CachedClient {
             });
         match result {
             Ok(client) => {
+                let client = Arc::new(client);
                 self.store_handshake(client.handshake(), client.root());
-                self.remember_connection(&client);
+                self.remember_connection(Arc::clone(&client));
                 Ok(Answer {
                     value: client.handshake().clone(),
                     origin: Origin::Network,
