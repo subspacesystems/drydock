@@ -13,6 +13,9 @@ pub struct Channel {
     pub public_key: [u8; 32],
     /// (name, value) pairs in file order.
     pub headers: Vec<(String, String)>,
+    /// The name a downloaded installer's code signature must carry (`signer = ...` in the
+    /// file). `None`: the installer's signature is not checked (test and development channels).
+    pub signer: Option<String>,
 }
 
 /// Why a channel file was rejected.
@@ -44,6 +47,7 @@ impl Channel {
         let mut manifest_url = None;
         let mut public_key = None;
         let mut headers = Vec::new();
+        let mut signer = None;
 
         for (index, line) in text.lines().enumerate() {
             let line = line.trim();
@@ -84,6 +88,15 @@ impl Channel {
                 "header" => {
                     headers.push(parse_header(value).ok_or(ChannelError::Invalid("header"))?);
                 }
+                "signer" => {
+                    if signer.is_some() {
+                        return Err(ChannelError::Duplicate("signer"));
+                    }
+                    if value.is_empty() || value.chars().any(char::is_control) {
+                        return Err(ChannelError::Invalid("signer"));
+                    }
+                    signer = Some(value.to_string());
+                }
                 _ => {}
             }
         }
@@ -93,6 +106,7 @@ impl Channel {
             manifest_url: manifest_url.ok_or(ChannelError::Missing("manifest_url"))?,
             public_key: public_key.ok_or(ChannelError::Missing("public_key"))?,
             headers,
+            signer,
         })
     }
 }

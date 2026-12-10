@@ -30,6 +30,10 @@ pub const BUILT_IN_URL: Option<&str> = option_env!("DRYDOCK_UPDATE_URL");
 /// throwaway test key in `packaging/update-key.pub`.
 pub const BUILT_IN_KEY: Option<&str> = option_env!("DRYDOCK_UPDATE_KEY");
 
+/// Build-time publisher name (`DRYDOCK_UPDATE_SIGNER`; the release workflow sets it): the
+/// built-in channel's installers must be signed by it. `None` in ordinary builds: no check.
+pub const BUILT_IN_SIGNER: Option<&str> = option_env!("DRYDOCK_UPDATE_SIGNER");
+
 static FORCED_SUPPORTED: AtomicBool = AtomicBool::new(false);
 
 /// Turn updating on for tests on any OS (a process-wide flag read by [`supported`]).
@@ -164,6 +168,7 @@ pub fn built_in_channel(url: Option<&str>, key_hex: &str) -> Option<Channel> {
         manifest_url: url.to_owned(),
         public_key: hex_decode_32(key_hex)?,
         headers: Vec::new(),
+        signer: BUILT_IN_SIGNER.map(str::to_owned),
     })
 }
 
