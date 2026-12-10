@@ -439,13 +439,15 @@ pub enum ModelError {
     /// lengths (`stock_items::stock_item_is_good`).
     BadStockItem,
     /// A `RemoveStock` record while a definition is still made from the item; a `SetStock`
-    /// that changes the kind or a size of an item a board or panel is made from
-    /// (`docs/specs/m14-board-kernel.md`).
+    /// that changes the kind (board or sheet) of an item a board or panel is made from
+    /// (`docs/specs/m14-board-restock.md`).
     StockInUse(StockId),
     /// Board or panel values that don't fit their stock item: the wrong kind of item, a
     /// length that isn't finite and > 0, or a rip, planed thickness or panel size bigger than
     /// the stock (`docs/specs/m14-board-kernel.md`). Also a `SetBoard` record for a
-    /// definition not made from the values' stock item.
+    /// definition not made from the values' stock item, and a `SetStock` that leaves some
+    /// board's or panel's values not fitting the item (end cuts that would meet on a wider or
+    /// thicker board; `docs/specs/m14-board-restock.md`).
     BadBoard,
     /// The definition has no board or panel values.
     NotBoard(DefinitionId),

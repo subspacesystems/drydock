@@ -33,7 +33,7 @@ use crate::model::{
     BodyId, DefinitionId, FaceMaterials, Instance, InstanceId, Model, ModelEdit, ModelError,
     ModelRecord,
 };
-use crate::stock_items::{StockId, StockKind, StockRecord};
+use crate::stock_items::{StockId, StockItem, StockKind, StockRecord};
 use crate::topology::{EdgeId, EdgeUse, Face, Loop, TopoError, VertexId};
 
 /// The largest miter or bevel angle, in degrees, either sign (inclusive).
@@ -265,6 +265,18 @@ pub fn params_match(a: &PartParams, b: &PartParams) -> bool {
         }
         _ => false,
     }
+}
+
+/// The values `params` take when their stock item becomes `item` (`docs/specs/m14-board-restock.md`):
+/// a board's `rip` or `planed` value more than `geom::LINEAR_TOL` bigger than the item's
+/// width or thickness becomes `None` (the full width or thickness); a panel's `length` or
+/// `width` more than `LINEAR_TOL` bigger than the sheet's becomes exactly the sheet's (never
+/// swapped). Everything else, the stock id and end cuts included, stays as given; values of
+/// the wrong kind for `item` come back unchanged. A UI can compare the result with `params`
+/// to tell the user which parts a stock change cuts down.
+pub fn restock_params(params: &PartParams, item: &StockItem) -> PartParams {
+    let _ = (params, item);
+    unimplemented!("m14-board-restock")
 }
 
 /// The six faces of the box, outward-facing, in order: bottom, top, front, back, end 1, end 0.

@@ -1073,45 +1073,25 @@ fn made_from_of_a_board_can_not_change() {
 }
 
 #[test]
-fn a_stock_item_in_use_by_boards_keeps_its_sizes() {
+fn a_stock_item_in_use_by_boards_keeps_its_kind() {
+    // Sizes follow into the boards (`docs/specs/m14-board-restock.md`); the kind can't change.
     let (mut m, b, s) = setup();
     add_root(&mut m, &board(b, 1.0));
     add_root(&mut m, &panel(s, 1.0, 0.5));
     let board_item = m.stock_item(b).unwrap().clone();
     let sheet_item = m.stock_item(s).unwrap().clone();
 
-    let mut thicker = board_item.clone();
-    thicker.thickness = 0.04;
-    let mut wider = board_item.clone();
-    wider.kind = StockKind::Board {
-        width: 0.1,
-        lengths: vec![],
-    };
     let mut as_sheet = board_item.clone();
     as_sheet.kind = StockKind::Sheet {
         length: 2.0,
         width: 1.0,
     };
-    let mut longer_sheet = sheet_item.clone();
-    longer_sheet.kind = StockKind::Sheet {
-        length: 3.0,
-        width: SHEET_W,
+    let mut as_board = sheet_item.clone();
+    as_board.kind = StockKind::Board {
+        width: 0.1,
+        lengths: vec![],
     };
-    let mut wider_sheet = sheet_item.clone();
-    wider_sheet.kind = StockKind::Sheet {
-        length: SHEET_L,
-        width: 1.5,
-    };
-    let mut thinner_sheet = sheet_item.clone();
-    thinner_sheet.thickness = 0.012;
-    for (id, item) in [
-        (b, thicker),
-        (b, wider),
-        (b, as_sheet),
-        (s, longer_sheet),
-        (s, wider_sheet),
-        (s, thinner_sheet),
-    ] {
+    for (id, item) in [(b, as_sheet), (s, as_board)] {
         let before = m.clone();
         let mut log = ModelEdit::new();
         assert_eq!(
