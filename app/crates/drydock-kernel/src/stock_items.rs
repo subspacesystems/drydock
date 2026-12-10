@@ -102,6 +102,15 @@ impl StockItem {
     }
 }
 
+/// `base` if no stock item has that name, else `base 2`, `base 3`, ... (the first free one).
+/// Leading and trailing whitespace of `base` is dropped; an empty or blank `base` counts as
+/// `Stock`. Used when a copy brings a stock item into a model that has a different item of
+/// that name (`docs/specs/m14-copy-stock-board.md`).
+pub fn unique_stock_name(model: &Model, base: &str) -> String {
+    let _ = (model, base);
+    unimplemented!("m14-copy-stock-board")
+}
+
 /// Whether the item's name and sizes are good: the name is not empty and not only
 /// whitespace (`char::is_whitespace`); the thickness, a board's width and each of its lengths,
 /// and a sheet's length and width are finite and > 0; a board lists at most
