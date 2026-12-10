@@ -50,7 +50,7 @@ proptest = "1"
 ed25519-dalek = { version = "3", default-features = false }
 # Update installer hashing (MIT OR Apache-2.0).
 sha2 = { version = "0.10", default-features = false }
-egui_kittest = "0.36"
+egui_kittest = { version = "0.36", features = ["wgpu"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
