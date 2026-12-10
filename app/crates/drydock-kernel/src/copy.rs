@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{DMat4, DVec3};
 
+use crate::board::PartParams;
 use crate::component::unique_definition_name;
 use crate::explode::{ExplodeError, explode_inner};
 use crate::meta::{AttrValue, SourceTarget};
@@ -20,6 +21,7 @@ use crate::model::{
 };
 use crate::paint::unique_material_name;
 use crate::select::Entity;
+use crate::stock_items::{StockId, StockRecord, unique_stock_name};
 use crate::topology::{
     CurveId, EdgeId, EdgeUse, Face, FaceId, Loop, TopoError, VertexId, Violation,
 };
@@ -231,6 +233,88 @@ fn map_materials(
     Ok(material_map)
 }
 
+fn map_stock_items(
+    model: &mut Model,
+    clip: &Model,
+    material_map: &BTreeMap<MaterialId, MaterialId>,
+    edit: &mut ModelEdit,
+) -> Result<BTreeMap<StockId, StockId>, ModelError> {
+    let mut stock_map = BTreeMap::new();
+    for (id, item) in clip.stock_items() {
+        let mut mapped = item.clone();
+        if let Some(material) = mapped.material {
+            mapped.material = material_map.get(&material).copied();
+        }
+        let target = if model.stock_item(id) == Some(&mapped) {
+            id
+        } else if let Some((target, _)) = model.stock_items().find(|(_, other)| *other == &mapped) {
+            target
+        } else {
+            mapped.name = unique_stock_name(model, &mapped.name);
+            model.add_stock_item(mapped, edit)?
+        };
+        stock_map.insert(id, target);
+    }
+    Ok(stock_map)
+}
+
+fn mapped_stock(stock_map: &BTreeMap<StockId, StockId>, stock: StockId) -> StockId {
+    stock_map.get(&stock).copied().unwrap_or(stock)
+}
+
+fn restock(params: &PartParams, stock: StockId) -> PartParams {
+    let mut params = params.clone();
+    match &mut params {
+        PartParams::Board(board) => board.stock = stock,
+        PartParams::Panel(panel) => panel.stock = stock,
+    }
+    params
+}
+
+fn carry_definition_stock(
+    model: &mut Model,
+    to: DefinitionId,
+    source_model: &Model,
+    from: DefinitionId,
+    stock_map: &BTreeMap<StockId, StockId>,
+    log: &mut ModelEdit,
+) -> Result<(), ModelError> {
+    if let Some(stock) = source_model.made_from(from) {
+        model.set_made_from(to, Some(mapped_stock(stock_map, stock)), log)?;
+    }
+    if let Some(values) = source_model.board_params(from) {
+        let values = restock(values, mapped_stock(stock_map, values.stock()));
+        let record = ModelRecord::Stock(StockRecord::SetBoard {
+            definition: to,
+            from: None,
+            to: Some(values),
+        });
+        model.apply(&record)?;
+        log.records.push(record);
+    }
+    Ok(())
+}
+
+fn same_definition_stock(
+    model: &Model,
+    id: DefinitionId,
+    clip: &Model,
+    clip_id: DefinitionId,
+    stock_map: &BTreeMap<StockId, StockId>,
+) -> bool {
+    let made = clip
+        .made_from(clip_id)
+        .map(|stock| mapped_stock(stock_map, stock));
+    if model.made_from(id) != made {
+        return false;
+    }
+    match (model.board_params(id), clip.board_params(clip_id)) {
+        (None, None) => true,
+        (Some(a), Some(b)) => *a == restock(b, mapped_stock(stock_map, b.stock())),
+        _ => false,
+    }
+}
+
 /// Snapshot `selection` of `body`. The model is not changed.
 pub fn extract(model: &Model, body: BodyId, selection: &[Entity]) -> Result<Clipboard, CopyError> {
     if selection.is_empty() {
@@ -299,6 +383,17 @@ pub fn extract(model: &Model, body: BodyId, selection: &[Entity]) -> Result<Clip
             materials.extend(used_materials(definition_body));
         }
     }
+    let mut stock_items = BTreeSet::new();
+    for &definition in &definitions {
+        if let Some(stock) = model.made_from(definition) {
+            stock_items.insert(stock);
+        }
+    }
+    for &stock in &stock_items {
+        if let Some(material) = model.stock_item(stock).and_then(|item| item.material) {
+            materials.insert(material);
+        }
+    }
 
     let mut clipboard = Model::new();
     let mut log = ModelEdit::new();
@@ -309,6 +404,13 @@ pub fn extract(model: &Model, body: BodyId, selection: &[Entity]) -> Result<Clip
             log.records.push(record);
             carry_material_source(&mut clipboard, id, model, id, &mut log)
                 .map_err(CopyError::Model)?;
+        }
+    }
+    for &id in &stock_items {
+        if let Some(item) = model.stock_item(id) {
+            let record = ModelRecord::Stock(StockRecord::AddStock(id, item.clone()));
+            clipboard.apply(&record).map_err(CopyError::Model)?;
+            log.records.push(record);
         }
     }
     for definition in definition_order(model, &definitions) {
@@ -323,6 +425,15 @@ pub fn extract(model: &Model, body: BodyId, selection: &[Entity]) -> Result<Clip
             .map_err(CopyError::Model)?;
         carry_definition_meta(&mut clipboard, definition, model, definition, &mut log)
             .map_err(CopyError::Model)?;
+        carry_definition_stock(
+            &mut clipboard,
+            definition,
+            model,
+            definition,
+            &BTreeMap::new(),
+            &mut log,
+        )
+        .map_err(CopyError::Model)?;
     }
 
     let source_curves: Vec<crate::curve::Curve> =
@@ -583,6 +694,7 @@ fn insert_inner(
 ) -> Result<Vec<Entity>, CopyError> {
     let clip = clipboard.model();
     let material_map = map_materials(model, clip, edit).map_err(CopyError::Model)?;
+    let stock_map = map_stock_items(model, clip, &material_map, edit).map_err(CopyError::Model)?;
 
     let definitions: BTreeSet<DefinitionId> = clip.definitions().map(|(id, _)| id).collect();
     let mut definition_map = BTreeMap::new();
@@ -604,7 +716,8 @@ fn insert_inner(
             && model.body(BodyId::Definition(definition)) == Some(clip_body)
             && materials_self
             && definitions_self
-            && same_definition_meta(model, definition, clip, definition);
+            && same_definition_meta(model, definition, clip, definition)
+            && same_definition_stock(model, definition, clip, definition, &stock_map);
         if reuse {
             definition_map.insert(definition, definition);
         } else {
@@ -614,6 +727,8 @@ fn insert_inner(
             };
             let new = model.add_definition(info, edit);
             carry_definition_meta(model, new, clip, definition, edit).map_err(CopyError::Model)?;
+            carry_definition_stock(model, new, clip, definition, &stock_map, edit)
+                .map_err(CopyError::Model)?;
             definition_map.insert(definition, new);
             copy_body_into(
                 model,
@@ -798,6 +913,13 @@ pub fn import_component(
             return Err(CopyError::Model(error));
         }
     };
+    let stock_map = match map_stock_items(model, clip, &material_map, &mut edit) {
+        Ok(map) => map,
+        Err(error) => {
+            rollback(model, &edit);
+            return Err(CopyError::Model(error));
+        }
+    };
 
     let definitions: BTreeSet<DefinitionId> = clip.definitions().map(|(id, _)| id).collect();
     let mut definition_map = BTreeMap::new();
@@ -816,6 +938,12 @@ pub fn import_component(
             &mut edit,
         );
         if let Err(error) = carry_definition_meta(model, new, clip, definition, &mut edit) {
+            rollback(model, &edit);
+            return Err(CopyError::Model(error));
+        }
+        if let Err(error) =
+            carry_definition_stock(model, new, clip, definition, &stock_map, &mut edit)
+        {
             rollback(model, &edit);
             return Err(CopyError::Model(error));
         }

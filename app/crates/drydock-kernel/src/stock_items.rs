@@ -107,8 +107,19 @@ impl StockItem {
 /// `Stock`. Used when a copy brings a stock item into a model that has a different item of
 /// that name (`docs/specs/m14-copy-stock-board.md`).
 pub fn unique_stock_name(model: &Model, base: &str) -> String {
-    let _ = (model, base);
-    unimplemented!("m14-copy-stock-board")
+    let base = base.trim();
+    let base = if base.is_empty() { "Stock" } else { base };
+    if !model.stock_items().any(|(_, item)| item.name == base) {
+        return base.to_string();
+    }
+    let mut n = 2;
+    loop {
+        let candidate = format!("{base} {n}");
+        if !model.stock_items().any(|(_, item)| item.name == candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
 }
 
 /// Whether the item's name and sizes are good: the name is not empty and not only
