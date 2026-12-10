@@ -17,6 +17,7 @@ drydock-render = { path = "crates/drydock-render" }
 drydock-kernel = { path = "crates/drydock-kernel" }
 drydock-mesh = { path = "crates/drydock-mesh" }
 drydock-guide = { path = "crates/drydock-guide" }
+drydock-net = { path = "crates/drydock-net" }
 drydock-update = { path = "crates/drydock-update" }
 glam = "0.34"
 # Markdown parser for the user guide generator (MIT); no command-line or HTML-bin features.
