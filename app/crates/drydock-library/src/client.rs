@@ -182,6 +182,41 @@ impl Client {
         }
     }
 
+    /// A client from a handshake read earlier: it runs the checks `connect` does on a handshake
+    /// it has just read, without a request, and does not follow `base`.
+    pub fn resume(
+        transport: Arc<dyn Transport>,
+        root: &str,
+        handshake: Handshake,
+        app_version: &str,
+    ) -> Result<Client, LibraryError> {
+        check_url(root, false)?;
+        let root = root.trim_end_matches('/').to_owned();
+
+        if handshake.api != API_VERSION {
+            return Err(LibraryError::UnsupportedApi(handshake.api));
+        }
+        match version_at_least(app_version, &handshake.min_client) {
+            None => {
+                return Err(LibraryError::BadResponse(
+                    "the handshake's min_client is not a version".into(),
+                ));
+            }
+            Some(false) => {
+                return Err(LibraryError::NeedsNewerClient {
+                    min_client: handshake.min_client.clone(),
+                });
+            }
+            Some(true) => {}
+        }
+
+        Ok(Client {
+            transport,
+            root,
+            handshake,
+        })
+    }
+
     /// The root URL in use, after any `base` move and without a trailing `/`. The caller stores
     /// it so the next run starts there.
     pub fn root(&self) -> &str {
