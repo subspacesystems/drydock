@@ -51,6 +51,13 @@ struct Fake {
     gets: Mutex<HashMap<String, Vec<u8>>>,
     offline: AtomicBool,
     calls: AtomicUsize,
+    /// Installer requests (`download`), also counted in `calls`.
+    downloads: AtomicUsize,
+    /// A download writes half the file, reports it and waits for `release` (or a cancel).
+    hold: AtomicBool,
+    release: AtomicBool,
+    /// Every download fails with a transport error.
+    fail_downloads: AtomicBool,
 }
 
 impl Fake {
@@ -66,6 +73,10 @@ impl Fake {
             gets: Mutex::new(HashMap::new()),
             offline: AtomicBool::new(false),
             calls: AtomicUsize::new(0),
+            downloads: AtomicUsize::new(0),
+            hold: AtomicBool::new(false),
+            release: AtomicBool::new(false),
+            fail_downloads: AtomicBool::new(false),
         };
         fake.gets
             .lock()
@@ -83,6 +94,10 @@ impl Fake {
 
     fn calls(&self) -> usize {
         self.calls.load(Ordering::SeqCst)
+    }
+
+    fn downloads(&self) -> usize {
+        self.downloads.load(Ordering::SeqCst)
     }
 }
 
@@ -111,12 +126,27 @@ impl Transport for Fake {
         _headers: &[(String, String)],
         _max: u64,
         dest: &Path,
-        _cancel: &AtomicBool,
+        cancel: &AtomicBool,
         progress: &mut dyn FnMut(u64),
     ) -> Result<(), TransportError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        self.downloads.fetch_add(1, Ordering::SeqCst);
         if self.offline.load(Ordering::SeqCst) {
             return Err(TransportError::Offline);
+        }
+        if self.fail_downloads.load(Ordering::SeqCst) {
+            return Err(TransportError::Other("connection reset".into()));
+        }
+        if self.hold.load(Ordering::SeqCst) {
+            let half = INSTALLER.len() / 2;
+            std::fs::write(dest, &INSTALLER[..half]).map_err(|e| TransportError::Io(e.kind()))?;
+            progress(half as u64);
+            while !self.release.load(Ordering::SeqCst) {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(TransportError::Cancelled);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
         std::fs::write(dest, INSTALLER).map_err(|e| TransportError::Io(e.kind()))?;
         progress(INSTALLER.len() as u64);
@@ -235,13 +265,22 @@ fn has(h: &Harness<'_, St>, text: &str) -> bool {
     h.query_all_by_label_contains(text).next().is_some()
 }
 
-/// A Ready updater with the prompt showing.
+fn is_available(ui: &UpdateUi) -> bool {
+    matches!(ui.state(), Some(State::Available(_)))
+}
+
+/// The user chose Download and update and the installer arrived: state `Ready`, the restart
+/// event reported once (and cleared here), so the notice's work is done and the prompt shows.
 fn ready(name: &str) -> (Harness<'static, St>, Fake2) {
     let r = rig(name, UpdateSetting::Auto);
     let Rig { ui, fake, rec, dir } = r;
     let mut h = harness(ui);
     h.state_mut().ui.open_dialog();
+    wait(&mut h, "notice", |ui| ui.notice_showing());
+    h.get_by_label("Download and update").click();
     wait(&mut h, "ready", is_ready);
+    assert_eq!(h.state().events, vec![UpdateEvent::Restart]);
+    h.state_mut().events.clear();
     (
         h,
         Fake2 {
@@ -265,10 +304,9 @@ fn setting_defaults_to_check_automatically_and_maps_to_modes() {
     assert_eq!(UpdateSetting::default(), UpdateSetting::Auto);
     assert_eq!(
         UpdateSetting::ALL.map(UpdateSetting::label),
-        ["Check automatically", "Notify only", "Off"]
+        ["Check automatically", "Off"]
     );
     assert_eq!(UpdateSetting::Auto.mode(), Mode::Auto);
-    assert_eq!(UpdateSetting::NotifyOnly.mode(), Mode::NotifyOnly);
     assert_eq!(UpdateSetting::Off.mode(), Mode::Off);
 }
 
@@ -287,9 +325,15 @@ fn setting_text_round_trips_and_ignores_junk() {
         UpdateSetting::parse("check off\r\ncheck bogus\r\n"),
         UpdateSetting::Off
     );
+    // Files written by earlier versions: "notify" is Check automatically now.
+    assert_eq!(UpdateSetting::parse("check notify\n"), UpdateSetting::Auto);
     assert_eq!(
         UpdateSetting::parse("check off\ncheck notify\n"),
-        UpdateSetting::NotifyOnly
+        UpdateSetting::Auto
+    );
+    assert_eq!(
+        UpdateSetting::parse("check notify\ncheck off\n"),
+        UpdateSetting::Off
     );
 }
 
@@ -302,9 +346,12 @@ fn setting_is_kept_in_a_file_and_survives_a_new_run() {
         UpdateSetting::Auto,
         "missing file"
     );
-    UpdateSetting::NotifyOnly.save(&file).unwrap();
-    assert_eq!(UpdateSetting::load(&file), UpdateSetting::NotifyOnly);
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "check notify\n");
+    UpdateSetting::Off.save(&file).unwrap();
+    assert_eq!(UpdateSetting::load(&file), UpdateSetting::Off);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "check off\n");
+    // An old settings file that says notify loads as Check automatically.
+    std::fs::write(&file, "check notify\n").unwrap();
+    assert_eq!(UpdateSetting::load(&file), UpdateSetting::Auto);
     let leftovers: Vec<_> = std::fs::read_dir(file.parent().unwrap()).unwrap().collect();
     assert_eq!(leftovers.len(), 1, "no temporary file left");
 }
@@ -316,14 +363,16 @@ fn choosing_in_the_window_saves_and_reaches_the_updater() {
     let mut h = harness(r.ui);
     h.state_mut().ui.open_dialog();
     h.run();
-    h.get_by_label("Notify only").click();
-    h.run();
-    assert_eq!(h.state().ui.setting(), UpdateSetting::NotifyOnly);
-    assert_eq!(UpdateSetting::load(&file), UpdateSetting::NotifyOnly);
     h.get_by_label("Off").click();
     h.run();
     assert_eq!(h.state().ui.setting(), UpdateSetting::Off);
     assert_eq!(UpdateSetting::load(&file), UpdateSetting::Off);
+    h.get_by_label("Check automatically").click();
+    h.run();
+    assert_eq!(h.state().ui.setting(), UpdateSetting::Auto);
+    assert_eq!(UpdateSetting::load(&file), UpdateSetting::Auto);
+    h.get_by_label("Off").click();
+    h.run();
     // A new run starts from the saved choice.
     let again = rig_with(
         "choose",
@@ -457,16 +506,17 @@ fn without_a_channel_the_item_is_greyed_and_says_so() {
 // ---- the Updates window ----
 
 #[test]
-fn window_shows_the_three_choices_and_the_current_one() {
+fn window_shows_the_two_choices_and_the_current_one() {
     let r = rig("window", UpdateSetting::Off);
     let mut h = harness(r.ui);
     h.run();
     assert!(!has(&h, "Check automatically"), "closed until asked for");
     h.state_mut().ui.open_dialog();
     h.run();
-    for label in ["Check automatically", "Notify only", "Off", "Check now"] {
+    for label in ["Check automatically", "Off", "Check now"] {
         assert!(h.query_by_label(label).is_some(), "{label}");
     }
+    assert!(!has(&h, "Notify only"));
 }
 
 #[test]
@@ -515,7 +565,7 @@ fn manual_check_offline_is_a_quiet_message() {
 
 #[test]
 fn check_now_button_checks_again() {
-    let r = rig("check-button", UpdateSetting::NotifyOnly);
+    let r = rig("check-button", UpdateSetting::Auto);
     let fake = r.fake.clone();
     let mut h = harness(r.ui);
     h.state_mut().ui.open_dialog();
@@ -526,26 +576,6 @@ fn check_now_button_checks_again() {
     h.get_by_label("Check now").click();
     h.run();
     wait(&mut h, "second check", |_| fake.calls() > before);
-}
-
-#[test]
-fn notify_only_offers_the_update_and_downloads_when_asked() {
-    let r = rig("notify", UpdateSetting::NotifyOnly);
-    let mut h = harness(r.ui);
-    h.state_mut().ui.open_dialog();
-    wait(&mut h, "available", |ui| {
-        matches!(ui.state(), Some(State::Available(_)))
-    });
-    assert!(has(&h, "Drydock 9.9.9 is available."));
-    std::thread::sleep(Duration::from_millis(200));
-    h.run();
-    assert!(
-        matches!(h.state().ui.state(), Some(State::Available(_))),
-        "no download without being asked"
-    );
-    h.get_by_label("Download").click();
-    h.run();
-    wait(&mut h, "ready", is_ready);
 }
 
 #[test]
@@ -574,7 +604,7 @@ fn no_channel_means_no_checking_and_the_window_says_so() {
 // ---- schedule and mode ----
 
 #[test]
-fn auto_downloads_in_the_background_without_any_message() {
+fn automatic_checks_download_nothing_and_show_no_status_text() {
     let r = rig_with(
         "auto",
         Fake::new(NEW_VERSION),
@@ -582,8 +612,20 @@ fn auto_downloads_in_the_background_without_any_message() {
         Duration::ZERO,
         true,
     );
+    let fake = r.fake.clone();
+    let dl = r.dir.join("dl");
     let mut h = harness(r.ui);
-    wait(&mut h, "ready", is_ready);
+    wait(&mut h, "available", is_available);
+    std::thread::sleep(Duration::from_millis(300));
+    h.run();
+    assert!(is_available(&h.state().ui), "still just Available");
+    assert_eq!(fake.downloads(), 0, "nothing is downloaded without a click");
+    assert!(
+        std::fs::read_dir(&dl)
+            .map(|mut d| d.next().is_none())
+            .unwrap_or(true),
+        "nothing on disk"
+    );
     assert!(
         h.state().ui.status_text().is_none(),
         "automatic work shows no status text"
@@ -591,6 +633,161 @@ fn auto_downloads_in_the_background_without_any_message() {
     assert!(
         !has(&h, "Check automatically"),
         "the Updates window stays closed"
+    );
+    assert!(h.state().events.is_empty());
+}
+
+#[test]
+fn a_manual_check_downloads_nothing_either() {
+    let r = rig("manual-nodl", UpdateSetting::Auto);
+    let fake = r.fake.clone();
+    let mut h = harness(r.ui);
+    h.state_mut().ui.open_dialog();
+    wait(&mut h, "available", is_available);
+    h.get_by_label("Check now").click();
+    std::thread::sleep(Duration::from_millis(300));
+    h.run();
+    assert!(is_available(&h.state().ui));
+    assert_eq!(fake.downloads(), 0);
+}
+
+// ---- the notice ----
+
+#[test]
+fn the_notice_offers_release_notes_download_and_later() {
+    let r = rig_with(
+        "notice",
+        Fake::new(NEW_VERSION),
+        UpdateSetting::Auto,
+        Duration::ZERO,
+        true,
+    );
+    let fake = r.fake.clone();
+    let mut h = harness(r.ui);
+    wait(&mut h, "notice", |ui| ui.notice_showing());
+    assert!(has(&h, "Drydock 9.9.9 is available"));
+    assert!(!has(&h, "ready to install"));
+    assert!(h.query_by_label("Release notes").is_some());
+    assert!(h.query_by_label("Download and update").is_some());
+    assert!(h.query_by_label("Later").is_some());
+    assert!(
+        h.query_by_label("Cancel").is_none(),
+        "Cancel only while downloading"
+    );
+    assert_eq!(fake.downloads(), 0);
+    assert!(!h.state().ui.prompt_showing());
+}
+
+#[test]
+fn later_hides_the_notice_downloads_nothing_and_the_window_can_still_download() {
+    let r = rig_with(
+        "notice-later",
+        Fake::new(NEW_VERSION),
+        UpdateSetting::Auto,
+        Duration::ZERO,
+        true,
+    );
+    let fake = r.fake.clone();
+    let mut h = harness(r.ui);
+    wait(&mut h, "notice", |ui| ui.notice_showing());
+    h.get_by_label("Later").click();
+    h.run();
+    assert!(!h.state().ui.notice_showing());
+    assert!(!has(&h, "is available"));
+    assert_eq!(fake.downloads(), 0);
+    assert!(h.state().events.is_empty());
+    // Help > Check for Updates still offers it.
+    h.state_mut().ui.open_dialog();
+    h.run();
+    assert!(
+        !h.state().ui.notice_showing(),
+        "Later holds until the next start"
+    );
+    assert!(has(&h, "Drydock 9.9.9 is available."));
+    h.get_by_label("Download and update").click();
+    wait(&mut h, "ready", is_ready);
+    assert_eq!(fake.downloads(), 1);
+    assert_eq!(h.state().events, vec![UpdateEvent::Restart]);
+}
+
+#[test]
+fn download_and_update_shows_progress_and_cancel_throws_the_download_away() {
+    let r = rig("progress", UpdateSetting::Auto);
+    r.fake.hold.store(true, Ordering::SeqCst);
+    let fake = r.fake.clone();
+    let rec = r.rec.clone();
+    let dl = r.dir.join("dl");
+    let mut h = harness(r.ui);
+    h.state_mut().ui.open_dialog();
+    wait(&mut h, "notice", |ui| ui.notice_showing());
+    h.get_by_label("Download and update").click();
+    wait(&mut h, "progress", |ui| {
+        ui.download_progress() == Some((INSTALLER.len() as u64 / 2, INSTALLER.len() as u64))
+    });
+    assert!(has(&h, "Downloading Drydock 9.9.9"));
+    assert!(h.query_by_label("Download and update").is_none());
+    assert!(h.state().ui.notice_showing());
+    assert!(h.state().events.is_empty(), "no guard while downloading");
+    assert!(!h.state().ui.restart_pending());
+    h.get_by_label("Cancel").click();
+    wait(&mut h, "available again", is_available);
+    assert!(h.state().ui.download_progress().is_none());
+    assert!(
+        std::fs::read_dir(&dl).unwrap().next().is_none(),
+        "nothing left behind"
+    );
+    assert!(h.state().events.is_empty());
+    assert!(h.query_by_label("Download and update").is_some());
+    assert!(rec.launched.lock().unwrap().is_empty());
+    // And it can be started again.
+    fake.hold.store(false, Ordering::SeqCst);
+    h.get_by_label("Download and update").click();
+    wait(&mut h, "ready", is_ready);
+    assert_eq!(h.state().events, vec![UpdateEvent::Restart]);
+}
+
+#[test]
+fn a_finished_download_reports_the_restart_once_and_launches_nothing() {
+    let r = rig("once", UpdateSetting::Auto);
+    let Rig { ui, rec, .. } = r;
+    let mut h = harness(ui);
+    h.state_mut().ui.open_dialog();
+    wait(&mut h, "notice", |ui| ui.notice_showing());
+    h.get_by_label("Download and update").click();
+    wait(&mut h, "ready", is_ready);
+    std::thread::sleep(Duration::from_millis(300));
+    h.run();
+    assert_eq!(
+        h.state().events,
+        vec![UpdateEvent::Restart],
+        "one event, then the app's guard runs"
+    );
+    assert!(rec.launched.lock().unwrap().is_empty());
+    assert!(!h.state().ui.notice_showing());
+}
+
+#[test]
+fn a_failed_download_says_why_and_starts_nothing() {
+    let r = rig("dl-fail", UpdateSetting::Auto);
+    r.fake.fail_downloads.store(true, Ordering::SeqCst);
+    let Rig { ui, rec, .. } = r;
+    let mut h = harness(ui);
+    h.state_mut().ui.open_dialog();
+    wait(&mut h, "notice", |ui| ui.notice_showing());
+    h.get_by_label("Download and update").click();
+    wait(&mut h, "failure", |ui| {
+        matches!(ui.state(), Some(State::Failed(_)))
+    });
+    let text = h.state().ui.status_text().unwrap();
+    assert!(text.starts_with("download failed"), "{text}");
+    assert!(h.state().events.is_empty());
+    assert!(rec.launched.lock().unwrap().is_empty());
+    // A new check starts over with the usual wording.
+    h.state_mut().ui.check_now();
+    wait(&mut h, "available", is_available);
+    assert_eq!(
+        h.state().ui.status_text().as_deref(),
+        Some("Drydock 9.9.9 is available.")
     );
 }
 
@@ -722,6 +919,18 @@ fn unsaved_changes_ask_first_and_cancel_keeps_the_app() {
     assert!(launched(&f).is_empty(), "Cancel aborts the update");
     // The update is still there for later.
     assert!(matches!(ui.state(), Some(State::Ready { .. })));
+}
+
+#[test]
+fn cancelling_the_guard_leaves_the_ready_prompt_to_try_again() {
+    let (mut ui, f) = ready_ui("guard-cancel-prompt");
+    assert_eq!(ui.begin_restart(true), Step::Ask);
+    assert_eq!(ui.answer_unsaved(UnsavedChoice::Cancel), Step::Stay);
+    assert!(launched(&f).is_empty());
+    assert!(ui.prompt_showing(), "Restart and update stays available");
+    assert!(!ui.restart_pending());
+    assert_eq!(ui.begin_restart(false), Step::Quit);
+    assert_eq!(launched(&f).len(), 1);
 }
 
 #[test]
