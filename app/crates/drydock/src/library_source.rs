@@ -84,11 +84,13 @@ impl LibraryEntry {
     }
 }
 
-/// What a search returned: its entries and whether the cache answered or the list was cut off.
+/// What a search found, and how it was obtained.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchResult {
     pub entries: Vec<LibraryEntry>,
+    /// Some page came from the cache because the library was not reached.
     pub offline: bool,
+    /// `MAX_LIST_PAGES` cut the list off; more pages were left unread.
     pub truncated: bool,
 }
 
@@ -286,13 +288,14 @@ impl LibrarySource {
         Ok(self.search(query, kind, "")?.entries)
     }
 
-    /// Like [`LibrarySource::entries`], with a category filter (`""` = all) and the flags the
-    /// window shows: `offline` is true when any page came from the cache because the library
-    /// was not reached, `truncated` when [`MAX_LIST_PAGES`] was reached with pages left.
+    /// Like [`LibrarySource::entries`] but with the optional `category` filter (trimmed; empty
+    /// means every category), and reporting whether a page came from the cache and whether the
+    /// page limit cut the list off. `Err` is one line starting `Library: `.
     pub fn search(&self, query: &str, kind: Kind, category: &str) -> Result<SearchResult, String> {
         let mut entries = Vec::new();
         let mut cursor = None;
         let mut offline = false;
+        let mut truncated = false;
         for _ in 0..MAX_LIST_PAGES {
             let request = drydock_library::CatalogQuery {
                 q: query.trim().to_string(),
@@ -320,9 +323,12 @@ impl LibrarySource {
                 });
             }
             match answer.value.next {
-                Some(next) => cursor = Some(next),
+                Some(next) => {
+                    cursor = Some(next);
+                    truncated = true;
+                }
                 None => {
-                    cursor = None;
+                    truncated = false;
                     break;
                 }
             }
@@ -330,11 +336,12 @@ impl LibrarySource {
         Ok(SearchResult {
             entries,
             offline,
-            truncated: cursor.is_some(),
+            truncated,
         })
     }
 
-    /// The tab kind's category tree and whether the cache answered.
+    /// The category tree of `kind`, and whether it came from the cache.
+    /// `Err` is one line starting `Library: `.
     pub fn category_tree(&self, kind: Kind) -> Result<(CategoryTree, bool), String> {
         let answer = self
             .client

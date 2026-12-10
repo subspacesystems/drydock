@@ -31,8 +31,8 @@ use drydock::guide_help::{self, SystemBrowser};
 use drydock::hints::hint_label;
 use drydock::icons::{self, Icon};
 use drydock::input::{self, Button, Modifiers, Tool};
-use drydock::library_panel::{self, LibraryPanel};
-use drydock::library_source::{self, LibrarySource};
+use drydock::library_panel::{self, LibraryPanel, apply_fetched};
+use drydock::library_source::{LibrarySource, OFFICIAL_LIBRARY_ID, OFFICIAL_LIBRARY_URL};
 use drydock::look;
 use drydock::materials_panel::{MaterialAction, MaterialsPanel, materials_panel};
 use drydock::mesh_export::{
@@ -81,6 +81,7 @@ use drydock_kernel::sun::ShadowSettings;
 use drydock_kernel::tools::plane::DrawPlane;
 use drydock_kernel::tools::scale;
 use drydock_kernel::topology::FaceId;
+use drydock_library::cache::{Cache, CacheConfig, CachedClient, SystemClock};
 use drydock_render::{GpuScene, Renderer, Style, Viewport};
 use drydock_update::Version;
 use drydock_view::Projection;
@@ -142,9 +143,8 @@ pub struct App {
     /// The Tools > Cut List window.
     cut_list: CutListDialog,
     stock: StockDialog,
-    /// The Tools > Library window and the source it made on first use.
+    /// The Tools > Library window.
     library: LibraryPanel,
-    library_source: Option<Arc<LibrarySource>>,
     /// The Tools > Print Setup window is showing.
     print_setup_open: bool,
     /// The print bed, outline and overhang angle kept between runs.
@@ -305,7 +305,6 @@ impl App {
             cut_list: CutListDialog::default(),
             stock: StockDialog::default(),
             library: LibraryPanel::new(None),
-            library_source: None,
             print_setup_open: false,
             print_settings,
             print_setup_file,
@@ -1329,14 +1328,10 @@ impl App {
         }
     }
 
-    /// The Library window; it collects finished searches and fetches every frame it shows.
+    /// The Library window, its finished worker replies and the items they fetched.
     fn library_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
-        if !self.library.open {
-            return;
-        }
-        if self.model.is_none() {
+        if self.library.open && self.model.is_none() {
             self.library.open = false;
-            return;
         }
         library_panel::library_window(ctx, &mut self.library);
         let fetched = self.library.poll();
@@ -1344,21 +1339,17 @@ impl App {
             return;
         }
         let mut changed = false;
-        let mut results = Vec::new();
         if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
             && let Some(model) = document.kernel.as_mut()
         {
             for item in fetched {
-                results.push(library_panel::apply_fetched(editor, model, item));
-            }
-        }
-        for result in results {
-            match result {
-                Ok(message) => {
-                    self.library.status = Some(message);
-                    changed = true;
+                match apply_fetched(editor, model, item) {
+                    Ok(message) => {
+                        self.library.status = Some(message);
+                        changed = true;
+                    }
+                    Err(message) => self.library.set_error(&message),
                 }
-                Err(message) => self.library.set_error(&message),
             }
         }
         if changed {
@@ -1623,16 +1614,14 @@ impl App {
             Effect::CutList => self.cut_list.open = self.model.is_some(),
             Effect::Stock => self.stock.open = self.model.is_some(),
             Effect::Library => {
-                if self.model.is_some() {
-                    if self.library_source.is_none() {
-                        self.library_source = make_library_source();
-                    }
+                if self.model.is_none() {
+                    return;
+                }
+                self.library.open = true;
+                if self.library.listing().is_none() && !self.library.busy() {
+                    self.library = LibraryPanel::new(make_library_source().map(Arc::new));
                     self.library.open = true;
-                    if self.library.listing().is_none() && !self.library.busy() {
-                        self.library = LibraryPanel::new(self.library_source.clone());
-                        self.library.open = true;
-                        self.library.search(ctx);
-                    }
+                    self.library.search(ctx);
                 }
             }
             Effect::Text3dDialog => {
@@ -3935,37 +3924,35 @@ fn update_ui_for_new() -> Option<UpdateUi> {
     }))
 }
 
-fn make_library_source() -> Option<Arc<LibrarySource>> {
-    let xdg = std::env::var("XDG_CACHE_HOME").ok();
-    let home = std::env::var("HOME").ok();
-    let local = std::env::var("LOCALAPPDATA").ok();
+/// The official library over its on-disk cache, or `None` when there is no place to keep it.
+fn make_library_source() -> Option<LibrarySource> {
     let root = library_panel::library_root(
         cfg!(windows),
-        xdg.as_deref(),
-        home.as_deref(),
-        local.as_deref(),
+        std::env::var("XDG_CACHE_HOME").ok().as_deref(),
+        std::env::var("HOME").ok().as_deref(),
+        std::env::var("LOCALAPPDATA").ok().as_deref(),
     )?;
     std::fs::create_dir_all(root.join("cache")).ok()?;
     std::fs::create_dir_all(root.join("files")).ok()?;
-    let cache = drydock_library::cache::Cache::open(
+    let cache = Cache::open(
         &root.join("cache"),
-        library_source::OFFICIAL_LIBRARY_ID,
-        drydock_library::cache::CacheConfig::default(),
-        Arc::new(drydock_library::cache::SystemClock),
+        OFFICIAL_LIBRARY_ID,
+        CacheConfig::default(),
+        Arc::new(SystemClock),
     )
     .ok()?;
-    let client = Arc::new(drydock_library::cache::CachedClient::new(
+    let client = CachedClient::new(
         Arc::new(drydock_net::NativeTransport::new()),
-        library_source::OFFICIAL_LIBRARY_URL,
+        OFFICIAL_LIBRARY_URL,
         chrome::VERSION,
         cache,
-    ));
-    Some(Arc::new(LibrarySource::new(
-        client,
-        library_source::OFFICIAL_LIBRARY_ID,
+    );
+    Some(LibrarySource::new(
+        Arc::new(client),
+        OFFICIAL_LIBRARY_ID,
         chrome::VERSION,
         root.join("files"),
-    )))
+    ))
 }
 
 fn update_transport() -> std::sync::Arc<dyn drydock_update::Transport> {

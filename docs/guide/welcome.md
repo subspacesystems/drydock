@@ -24,7 +24,7 @@ Read the pages below in order when you are new. Each one is short and builds on 
 - [Groups and components](groups.md) keeps pieces together and lets you reuse them.
 - [Cut List](cut-list.md) counts the parts and the materials to buy.
 - [Stock](stock.md) lists the boards and sheets your parts are cut from.
-- [Library](library.md) finds ready-made components, materials and stock.
+- [Library](library.md) searches ready-made components, materials and stock.
 - [Materials and painting](materials.md) adds color and texture.
 - [Files, import and export](files.md) saves your work and moves models in and out.
 - [3D printing](printing.md) checks a model and prepares it for a printer.
