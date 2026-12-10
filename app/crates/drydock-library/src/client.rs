@@ -147,7 +147,7 @@ pub fn version_at_least(app: &str, min: &str) -> Option<bool> {
 }
 
 /// A connected library: the handshake has been read and checked.
-// The fields are read once the client is written; remove this then.
+#[derive(Clone)]
 pub struct Client {
     transport: Arc<dyn Transport>,
     root: String,
@@ -317,7 +317,12 @@ impl Client {
     /// `GET /v1/items/{id}/versions/{n}`; the same checks, against the id and `n`.
     pub fn version(&self, id: &Id, number: VersionNumber) -> Result<Version, LibraryError> {
         let url = format!("{}/v1/items/{}/versions/{number}", self.root, id.as_str());
-        let body = get(&self.transport, &url, json_headers(), MAX_MANIFEST_BYTES as u64)?;
+        let body = get(
+            &self.transport,
+            &url,
+            json_headers(),
+            MAX_MANIFEST_BYTES as u64,
+        )?;
         let version = Version::from_json(&body)?;
         if !version.kind.is_known() {
             return Err(LibraryError::UnknownKind(version.kind.as_str().into()));

@@ -6,16 +6,19 @@
 //! file's own business (tests reach files only through [`Cache::blob_path`] and
 //! [`Cache::entry_path`]).
 
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, UNIX_EPOCH};
 
 use drydock_net::Transport;
+use serde::{Deserialize, Serialize};
 
 use crate::{
-    BlobHash, CatalogPage, CatalogQuery, CategoryTree, Handshake, Id, ItemResponse, Kind,
-    LibraryError, Version, VersionNumber,
+    BlobHash, CatalogPage, CatalogQuery, CategoryTree, Client, Handshake, Id, ItemResponse, Kind,
+    LibraryError, Version, VersionNumber, percent_encode,
 };
 
 /// How long a handshake, catalog page, category tree or item answer counts as fresh, in seconds.
@@ -35,34 +38,37 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now_secs(&self) -> u64 {
-        unimplemented!("m14-library-cache")
+        std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
     }
 }
 
 /// A clock a test moves by hand.
 pub struct ManualClock {
-    #[allow(dead_code)] // read once the clock is written; remove this then
     secs: AtomicU64,
 }
 
 impl ManualClock {
     pub fn new(start_secs: u64) -> ManualClock {
-        let _ = start_secs;
-        unimplemented!("m14-library-cache")
+        ManualClock {
+            secs: AtomicU64::new(start_secs),
+        }
     }
 
-    pub fn set(&self, _secs: u64) {
-        unimplemented!("m14-library-cache")
+    pub fn set(&self, secs: u64) {
+        self.secs.store(secs, Ordering::Relaxed);
     }
 
-    pub fn advance(&self, _secs: u64) {
-        unimplemented!("m14-library-cache")
+    pub fn advance(&self, secs: u64) {
+        self.secs.fetch_add(secs, Ordering::Relaxed);
     }
 }
 
 impl Clock for ManualClock {
     fn now_secs(&self) -> u64 {
-        unimplemented!("m14-library-cache")
+        self.secs.load(Ordering::Relaxed)
     }
 }
 
@@ -79,7 +85,10 @@ pub struct CacheConfig {
 impl Default for CacheConfig {
     /// [`DEFAULT_FRESH_SECS`] and [`DEFAULT_MAX_BLOB_BYTES`].
     fn default() -> CacheConfig {
-        unimplemented!("m14-library-cache")
+        CacheConfig {
+            fresh_secs: DEFAULT_FRESH_SECS,
+            max_blob_bytes: DEFAULT_MAX_BLOB_BYTES,
+        }
     }
 }
 
@@ -91,12 +100,113 @@ pub struct Entry {
     pub fetched_at: u64,
 }
 
+#[derive(Serialize, Deserialize)]
+struct StoredEntry {
+    key: String,
+    fetched_at: u64,
+    body: Vec<u8>,
+}
+
 /// One library's folder on disk: blobs by hash and small keyed entries. No network here.
 /// Handles to the same folder (several in one process, or in two Drydock processes) may be used
 /// at once.
 pub struct Cache {
-    #[allow(dead_code)] // read once the cache is written; remove this then
     dir: PathBuf,
+    library: String,
+    config: CacheConfig,
+    clock: Arc<dyn Clock>,
+}
+
+fn library_is_safe(library: &str) -> bool {
+    !library.is_empty()
+        && library.len() <= 64
+        && library
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn now_from_metadata(path: &Path) -> u64 {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn remove_old_temps(dir: &Path, now: u64) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            remove_old_temps(&path, now);
+        } else if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with(".tmp"))
+        {
+            let old = now_from_metadata(&path);
+            if old.saturating_add(TEMP_MAX_AGE_SECS) < now {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+}
+
+fn temp_path(parent: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    parent.join(format!(".tmp-{}-{n}", std::process::id()))
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let temp = temp_path(parent);
+    let result = fs::write(&temp, bytes).and_then(|_| fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+fn touch(path: &Path, secs: u64) -> io::Result<()> {
+    let file = fs::OpenOptions::new().write(true).open(path)?;
+    file.set_modified(UNIX_EPOCH + Duration::from_secs(secs))
+}
+
+struct BlobFile {
+    path: PathBuf,
+    name: String,
+    len: u64,
+    modified: u64,
+}
+
+fn collect_blobs(dir: &Path, out: &mut Vec<BlobFile>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if path.is_dir() {
+            collect_blobs(&path, out);
+        } else if !name.starts_with(".tmp") {
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            out.push(BlobFile {
+                name: name.to_owned(),
+                len: metadata.len(),
+                modified: now_from_metadata(&path),
+                path,
+            });
+        }
+    }
 }
 
 impl Cache {
@@ -104,68 +214,144 @@ impl Cache {
     /// characters of `a-z A-Z 0-9 - _`; anything else is `ErrorKind::InvalidInput`. Deletes
     /// leftover temporary files older than [`TEMP_MAX_AGE_SECS`].
     pub fn open(
-        _root: &Path,
-        _library: &str,
-        _config: CacheConfig,
-        _clock: Arc<dyn Clock>,
+        root: &Path,
+        library: &str,
+        config: CacheConfig,
+        clock: Arc<dyn Clock>,
     ) -> io::Result<Cache> {
-        unimplemented!("m14-library-cache")
+        if !library_is_safe(library) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the library id is not a safe folder name",
+            ));
+        }
+        let dir = root.join(library);
+        fs::create_dir_all(&dir)?;
+        let cache = Cache {
+            dir,
+            library: library.to_owned(),
+            config,
+            clock,
+        };
+        remove_old_temps(&cache.dir, cache.now());
+        Ok(cache)
     }
 
     /// The library's folder.
     pub fn dir(&self) -> &Path {
-        unimplemented!("m14-library-cache")
+        &self.dir
     }
 
     pub fn library(&self) -> &str {
-        unimplemented!("m14-library-cache")
+        &self.library
     }
 
     pub fn config(&self) -> &CacheConfig {
-        unimplemented!("m14-library-cache")
+        &self.config
     }
 
     /// The clock's seconds now.
     pub fn now(&self) -> u64 {
-        unimplemented!("m14-library-cache")
+        self.clock.now_secs()
     }
 
     /// The file a blob is (or would be) kept in; its file name is the hash.
-    pub fn blob_path(&self, _hash: &BlobHash) -> PathBuf {
-        unimplemented!("m14-library-cache")
+    pub fn blob_path(&self, hash: &BlobHash) -> PathBuf {
+        let hash = hash.as_str();
+        self.dir.join("blobs").join(&hash[..2]).join(hash)
     }
 
     /// The file an entry is (or would be) kept in.
-    pub fn entry_path(&self, _key: &str) -> PathBuf {
-        unimplemented!("m14-library-cache")
+    pub fn entry_path(&self, key: &str) -> PathBuf {
+        self.dir
+            .join("meta")
+            .join(BlobHash::of(key.as_bytes()).as_str())
     }
 
     /// Stores `bytes` under their SHA-256, atomically, marks it used now, then evicts blobs
     /// (least recently used first, never this one) until the total is within the cap.
-    pub fn put_blob(&self, _bytes: &[u8]) -> io::Result<BlobHash> {
-        unimplemented!("m14-library-cache")
+    pub fn put_blob(&self, bytes: &[u8]) -> io::Result<BlobHash> {
+        let hash = BlobHash::of(bytes);
+        let path = self.blob_path(&hash);
+        write_atomic(&path, bytes)?;
+        if let Err(error) = touch(&path, self.now())
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            return Err(error);
+        }
+        self.evict(&path);
+        Ok(hash)
+    }
+
+    fn evict(&self, keep: &Path) {
+        loop {
+            let mut files = Vec::new();
+            collect_blobs(&self.dir.join("blobs"), &mut files);
+            let total: u64 = files.iter().map(|f| f.len).sum();
+            if total <= self.config.max_blob_bytes {
+                break;
+            }
+            let victim = files.iter().filter(|f| f.path != keep).min_by(|a, b| {
+                a.modified
+                    .cmp(&b.modified)
+                    .then_with(|| a.name.cmp(&b.name))
+            });
+            let Some(victim) = victim else {
+                break;
+            };
+            if fs::remove_file(&victim.path).is_err() && victim.path.exists() {
+                break;
+            }
+        }
     }
 
     /// The blob, after hashing the file again. A file whose hash is not its name is deleted and
     /// gives `None`. A hit is marked used now.
-    pub fn get_blob(&self, _hash: &BlobHash) -> Option<Vec<u8>> {
-        unimplemented!("m14-library-cache")
+    pub fn get_blob(&self, hash: &BlobHash) -> Option<Vec<u8>> {
+        let path = self.blob_path(hash);
+        let bytes = fs::read(&path).ok()?;
+        if BlobHash::of(&bytes) != *hash {
+            let _ = fs::remove_file(&path);
+            return None;
+        }
+        let _ = touch(&path, self.now());
+        Some(bytes)
     }
 
     /// The total size of the stored blobs.
     pub fn blob_bytes(&self) -> u64 {
-        unimplemented!("m14-library-cache")
+        let mut files = Vec::new();
+        collect_blobs(&self.dir.join("blobs"), &mut files);
+        files.iter().map(|f| f.len).sum()
     }
 
     /// Stores `body` under `key` atomically, with the time now.
-    pub fn put_entry(&self, _key: &str, _body: &[u8]) -> io::Result<()> {
-        unimplemented!("m14-library-cache")
+    pub fn put_entry(&self, key: &str, body: &[u8]) -> io::Result<()> {
+        let record = StoredEntry {
+            key: key.to_owned(),
+            fetched_at: self.now(),
+            body: body.to_vec(),
+        };
+        let bytes = serde_json::to_vec(&record)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        write_atomic(&self.entry_path(key), &bytes)
     }
 
     /// The entry for `key`. A file that cannot be read back (damaged, or another key's) is
     /// deleted and gives `None`.
-    pub fn get_entry(&self, _key: &str) -> Option<Entry> {
-        unimplemented!("m14-library-cache")
+    pub fn get_entry(&self, key: &str) -> Option<Entry> {
+        let path = self.entry_path(key);
+        let bytes = fs::read(&path).ok()?;
+        match serde_json::from_slice::<StoredEntry>(&bytes) {
+            Ok(record) if record.key == key => Some(Entry {
+                body: record.body,
+                fetched_at: record.fetched_at,
+            }),
+            _ => {
+                let _ = fs::remove_file(&path);
+                None
+            }
+        }
     }
 }
 
@@ -194,79 +380,420 @@ pub struct Answer<T> {
     pub offline: bool,
 }
 
+const HANDSHAKE_KEY: &str = "handshake";
+
+#[derive(Serialize, Deserialize)]
+struct StoredHandshake {
+    handshake: Handshake,
+    root: String,
+}
+
+fn version_key(id: &Id, number: VersionNumber) -> String {
+    format!("version:{}@{number}", id.as_str())
+}
+
+fn item_key(id: &Id) -> String {
+    format!("item:{}", id.as_str())
+}
+
+fn catalog_key(query: &CatalogQuery) -> String {
+    let kind = query
+        .kind
+        .as_ref()
+        .map(|k| format!("S{}", percent_encode(k.as_str())))
+        .unwrap_or_else(|| "N".to_owned());
+    let cursor = query
+        .cursor
+        .as_ref()
+        .map(|c| format!("S{}", percent_encode(c)))
+        .unwrap_or_else(|| "N".to_owned());
+    let limit = query
+        .limit
+        .map(|l| format!("S{l}"))
+        .unwrap_or_else(|| "N".to_owned());
+    format!(
+        "catalog:q=S{}&kind={kind}&category=S{}&tag=S{}&region=S{}&cursor={cursor}&limit={limit}",
+        percent_encode(&query.q),
+        percent_encode(&query.category),
+        percent_encode(&query.tag),
+        percent_encode(&query.region),
+    )
+}
+
+fn categories_key(kind: Option<&Kind>) -> String {
+    let kind = kind
+        .map(|k| format!("S{}", percent_encode(k.as_str())))
+        .unwrap_or_else(|| "N".to_owned());
+    format!("categories:{kind}")
+}
+
+fn stale_fallback(error: &LibraryError) -> bool {
+    matches!(
+        error,
+        LibraryError::Offline | LibraryError::Http(_) | LibraryError::Transport(_)
+    )
+}
+
 /// A [`crate::Client`] with a [`Cache`] behind it.
 pub struct CachedClient {
-    #[allow(dead_code)] // read once the client is written; remove this then
+    transport: Arc<dyn Transport>,
+    root: String,
+    app_version: String,
     cache: Cache,
+    offline: AtomicBool,
+    connection: Mutex<Option<(Client, u64)>>,
 }
 
 impl CachedClient {
     /// No request is sent here. `root` is where to start; a stored handshake may name a moved
     /// root, which is used instead.
     pub fn new(
-        _transport: Arc<dyn Transport>,
-        _root: &str,
-        _app_version: &str,
-        _cache: Cache,
+        transport: Arc<dyn Transport>,
+        root: &str,
+        app_version: &str,
+        cache: Cache,
     ) -> CachedClient {
-        unimplemented!("m14-library-cache")
+        CachedClient {
+            transport,
+            root: root.to_owned(),
+            app_version: app_version.to_owned(),
+            cache,
+            offline: AtomicBool::new(false),
+            connection: Mutex::new(None),
+        }
     }
 
     pub fn cache(&self) -> &Cache {
-        unimplemented!("m14-library-cache")
+        &self.cache
     }
 
     /// Offline mode: while on, no request is sent; see the spec.
-    pub fn set_offline(&self, _offline: bool) {
-        unimplemented!("m14-library-cache")
+    pub fn set_offline(&self, offline: bool) {
+        self.offline.store(offline, Ordering::Relaxed);
     }
 
     pub fn is_offline(&self) -> bool {
-        unimplemented!("m14-library-cache")
+        self.offline.load(Ordering::Relaxed)
     }
 
     /// The root URL in use now: the stored (moved) one if there is one, else the one given to
     /// [`CachedClient::new`]. The caller stores it so the next run starts there.
     pub fn root(&self) -> String {
-        unimplemented!("m14-library-cache")
+        self.stored_handshake()
+            .map(|stored| stored.root)
+            .unwrap_or_else(|| self.root.clone())
+    }
+
+    fn age(&self, fetched_at: u64) -> u64 {
+        self.cache.now().saturating_sub(fetched_at)
+    }
+
+    fn is_fresh(&self, age: u64) -> bool {
+        age < self.cache.config().fresh_secs
+    }
+
+    fn stored_handshake(&self) -> Option<StoredHandshake> {
+        let entry = self.cache.get_entry(HANDSHAKE_KEY)?;
+        serde_json::from_slice(&entry.body).ok()
+    }
+
+    fn stored_handshake_with_age(&self) -> Option<(StoredHandshake, u64)> {
+        let entry = self.cache.get_entry(HANDSHAKE_KEY)?;
+        let stored = serde_json::from_slice(&entry.body).ok()?;
+        Some((stored, self.age(entry.fetched_at)))
+    }
+
+    fn check_library(&self, handshake: &Handshake) -> Result<(), LibraryError> {
+        if handshake.library == self.cache.library() {
+            Ok(())
+        } else {
+            Err(LibraryError::BadResponse(format!(
+                "library {:?} cannot fill {:?}'s cache",
+                handshake.library,
+                self.cache.library()
+            )))
+        }
+    }
+
+    fn store_handshake(&self, handshake: &Handshake, root: &str) {
+        let stored = StoredHandshake {
+            handshake: handshake.clone(),
+            root: root.to_owned(),
+        };
+        if let Ok(bytes) = serde_json::to_vec(&stored) {
+            let _ = self.cache.put_entry(HANDSHAKE_KEY, &bytes);
+        }
+    }
+
+    fn remember_connection(&self, client: &Client) {
+        let now = self.cache.now();
+        *self
+            .connection
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((client.clone(), now));
+    }
+
+    fn connected_client(&self) -> Result<Client, LibraryError> {
+        if self.is_offline() {
+            return Err(LibraryError::Offline);
+        }
+        let now = self.cache.now();
+        if let Some((client, made_at)) = self
+            .connection
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            && now.saturating_sub(*made_at) < self.cache.config().fresh_secs
+        {
+            return Ok(client.clone());
+        }
+        if let Some((stored, age)) = self.stored_handshake_with_age()
+            && self.is_fresh(age)
+        {
+            self.check_library(&stored.handshake)?;
+            let client = Client::resume(
+                self.transport.clone(),
+                &stored.root,
+                stored.handshake,
+                &self.app_version,
+            )?;
+            self.remember_connection(&client);
+            return Ok(client);
+        }
+        let client = Client::connect(self.transport.clone(), &self.root(), &self.app_version)?;
+        self.check_library(client.handshake())?;
+        self.store_handshake(client.handshake(), client.root());
+        self.remember_connection(&client);
+        Ok(client)
+    }
+
+    fn read_entry<T: serde::de::DeserializeOwned>(&self, key: &str) -> Option<(T, u64)> {
+        let entry = self.cache.get_entry(key)?;
+        let value = serde_json::from_slice(&entry.body).ok()?;
+        Some((value, self.age(entry.fetched_at)))
+    }
+
+    fn short_lived<T>(
+        &self,
+        key: &str,
+        fetch: impl FnOnce(&Client) -> Result<T, LibraryError>,
+    ) -> Result<Answer<T>, LibraryError>
+    where
+        T: Serialize + serde::de::DeserializeOwned,
+    {
+        let mut old = self.read_entry::<T>(key);
+        if let Some((value, age)) = old.take() {
+            if self.is_fresh(age) {
+                return Ok(Answer {
+                    value,
+                    origin: Origin::Cache,
+                    age_secs: age,
+                    offline: self.is_offline(),
+                });
+            }
+            old = Some((value, age));
+        }
+        if self.is_offline() {
+            if let Some((value, age)) = old {
+                let origin = if self.is_fresh(age) {
+                    Origin::Cache
+                } else {
+                    Origin::Stale
+                };
+                return Ok(Answer {
+                    value,
+                    origin,
+                    age_secs: age,
+                    offline: true,
+                });
+            }
+            return Err(LibraryError::Offline);
+        }
+        let result = self.connected_client().and_then(|client| fetch(&client));
+        match result {
+            Ok(value) => {
+                if let Ok(bytes) = serde_json::to_vec(&value) {
+                    let _ = self.cache.put_entry(key, &bytes);
+                }
+                Ok(Answer {
+                    value,
+                    origin: Origin::Network,
+                    age_secs: 0,
+                    offline: false,
+                })
+            }
+            Err(error) => {
+                if stale_fallback(&error)
+                    && let Some((value, age)) = old
+                {
+                    return Ok(Answer {
+                        value,
+                        origin: Origin::Stale,
+                        age_secs: age,
+                        offline: true,
+                    });
+                }
+                Err(error)
+            }
+        }
     }
 
     pub fn handshake(&self) -> Result<Answer<Handshake>, LibraryError> {
-        unimplemented!("m14-library-cache")
+        let mut old = self.stored_handshake_with_age();
+        if let Some((stored, _)) = &old {
+            self.check_library(&stored.handshake)?;
+        }
+        if let Some((stored, age)) = old.take() {
+            if self.is_fresh(age) {
+                return Ok(Answer {
+                    value: stored.handshake,
+                    origin: Origin::Cache,
+                    age_secs: age,
+                    offline: self.is_offline(),
+                });
+            }
+            old = Some((stored, age));
+        }
+        if self.is_offline() {
+            if let Some((stored, age)) = old {
+                let origin = if self.is_fresh(age) {
+                    Origin::Cache
+                } else {
+                    Origin::Stale
+                };
+                return Ok(Answer {
+                    value: stored.handshake,
+                    origin,
+                    age_secs: age,
+                    offline: true,
+                });
+            }
+            return Err(LibraryError::Offline);
+        }
+        let result = Client::connect(self.transport.clone(), &self.root(), &self.app_version)
+            .and_then(|client| {
+                self.check_library(client.handshake())?;
+                Ok(client)
+            });
+        match result {
+            Ok(client) => {
+                self.store_handshake(client.handshake(), client.root());
+                self.remember_connection(&client);
+                Ok(Answer {
+                    value: client.handshake().clone(),
+                    origin: Origin::Network,
+                    age_secs: 0,
+                    offline: false,
+                })
+            }
+            Err(error) => {
+                if stale_fallback(&error)
+                    && let Some((stored, age)) = old
+                {
+                    return Ok(Answer {
+                        value: stored.handshake,
+                        origin: Origin::Stale,
+                        age_secs: age,
+                        offline: true,
+                    });
+                }
+                Err(error)
+            }
+        }
     }
 
-    pub fn catalog(&self, _query: &CatalogQuery) -> Result<Answer<CatalogPage>, LibraryError> {
-        unimplemented!("m14-library-cache")
+    pub fn catalog(&self, query: &CatalogQuery) -> Result<Answer<CatalogPage>, LibraryError> {
+        let key = catalog_key(query);
+        self.short_lived(&key, |client| client.catalog(query))
     }
 
-    pub fn categories(&self, _kind: Option<&Kind>) -> Result<Answer<CategoryTree>, LibraryError> {
-        unimplemented!("m14-library-cache")
+    pub fn categories(&self, kind: Option<&Kind>) -> Result<Answer<CategoryTree>, LibraryError> {
+        let key = categories_key(kind);
+        self.short_lived(&key, |client| client.categories(kind))
     }
 
     /// The item and its latest version. The version is also stored as an immutable manifest.
-    pub fn item(&self, _id: &Id) -> Result<Answer<ItemResponse>, LibraryError> {
-        unimplemented!("m14-library-cache")
+    pub fn item(&self, id: &Id) -> Result<Answer<ItemResponse>, LibraryError> {
+        let key = item_key(id);
+        self.short_lived(&key, |client| {
+            let answer = client.item(id)?;
+            if let Ok(bytes) = serde_json::to_vec(&answer.version) {
+                let _ = self
+                    .cache
+                    .put_entry(&version_key(id, answer.version.version), &bytes);
+            }
+            Ok(answer)
+        })
     }
 
     /// A version's manifest: immutable, so a stored one is always used.
-    pub fn version(
-        &self,
-        _id: &Id,
-        _number: VersionNumber,
-    ) -> Result<Answer<Version>, LibraryError> {
-        unimplemented!("m14-library-cache")
+    pub fn version(&self, id: &Id, number: VersionNumber) -> Result<Answer<Version>, LibraryError> {
+        let key = version_key(id, number);
+        if let Some((value, age)) = self.read_entry::<Version>(&key) {
+            return Ok(Answer {
+                value,
+                origin: Origin::Cache,
+                age_secs: age,
+                offline: self.is_offline(),
+            });
+        }
+        if self.is_offline() {
+            return Err(LibraryError::Offline);
+        }
+        let client = self.connected_client()?;
+        let value = client.version(id, number)?;
+        if let Ok(bytes) = serde_json::to_vec(&value) {
+            let _ = self.cache.put_entry(&key, &bytes);
+        }
+        Ok(Answer {
+            value,
+            origin: Origin::Network,
+            age_secs: 0,
+            offline: false,
+        })
     }
 
     pub fn blob(
         &self,
-        _hash: &BlobHash,
-        _size: Option<u64>,
+        hash: &BlobHash,
+        size: Option<u64>,
     ) -> Result<Answer<Vec<u8>>, LibraryError> {
-        unimplemented!("m14-library-cache")
+        if let Some(bytes) = self.cache.get_blob(hash) {
+            if let Some(expected) = size
+                && bytes.len() as u64 != expected
+            {
+                return Err(LibraryError::SizeMismatch {
+                    expected,
+                    actual: bytes.len() as u64,
+                });
+            }
+            return Ok(Answer {
+                value: bytes,
+                origin: Origin::Cache,
+                age_secs: 0,
+                offline: self.is_offline(),
+            });
+        }
+        if self.is_offline() {
+            return Err(LibraryError::Offline);
+        }
+        let client = self.connected_client()?;
+        let value = client.blob(hash, size)?;
+        let _ = self.cache.put_blob(&value);
+        Ok(Answer {
+            value,
+            origin: Origin::Network,
+            age_secs: 0,
+            offline: false,
+        })
     }
 
     /// The blob of `path` in `version`, as [`crate::Client::file`] but through the cache.
-    pub fn file(&self, _version: &Version, _path: &str) -> Result<Answer<Vec<u8>>, LibraryError> {
-        unimplemented!("m14-library-cache")
+    pub fn file(&self, version: &Version, path: &str) -> Result<Answer<Vec<u8>>, LibraryError> {
+        let entry = version
+            .files
+            .get(path)
+            .ok_or_else(|| LibraryError::NoSuchFile(path.to_owned()))?;
+        self.blob(&entry.sha256, Some(entry.size))
     }
 }
