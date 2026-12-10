@@ -439,13 +439,15 @@ pub enum ModelError {
     /// lengths (`stock_items::stock_item_is_good`).
     BadStockItem,
     /// A `RemoveStock` record while a definition is still made from the item; a `SetStock`
-    /// that changes the kind or a size of an item a board or panel is made from
-    /// (`docs/specs/m14-board-kernel.md`).
+    /// that changes the kind (board or sheet) of an item a board or panel is made from
+    /// (`docs/specs/m14-board-restock.md`).
     StockInUse(StockId),
     /// Board or panel values that don't fit their stock item: the wrong kind of item, a
     /// length that isn't finite and > 0, or a rip, planed thickness or panel size bigger than
     /// the stock (`docs/specs/m14-board-kernel.md`). Also a `SetBoard` record for a
-    /// definition not made from the values' stock item.
+    /// definition not made from the values' stock item, and a `SetStock` that leaves some
+    /// board's or panel's values not fitting the item (end cuts that would meet on a wider or
+    /// thicker board; `docs/specs/m14-board-restock.md`).
     BadBoard,
     /// The definition has no board or panel values.
     NotBoard(DefinitionId),
@@ -1560,6 +1562,24 @@ impl UndoStack {
             edit,
         });
         self.redo.clear();
+    }
+
+    /// Add the records of `edit`, already applied, to the newest undo step, so one undo takes
+    /// both back. False, and nothing recorded, when there is no undo step. An empty `edit`
+    /// changes nothing and gives true. Otherwise the redo list is cleared and the stack's
+    /// `state` changes (to a value no earlier state had).
+    pub fn extend_last(&mut self, edit: ModelEdit) -> bool {
+        let Some(entry) = self.undo.last_mut() else {
+            return false;
+        };
+        if edit.is_empty() {
+            return true;
+        }
+        self.next_state = self.next_state.wrapping_add(1);
+        entry.state = self.next_state;
+        entry.edit.records.extend(edit.records);
+        self.redo.clear();
+        true
     }
 
     /// Undo the last edit; returns its label, or `None` when there is nothing to undo.
