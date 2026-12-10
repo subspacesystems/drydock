@@ -179,6 +179,7 @@ fn config(dir: &Path, mode: Mode) -> Config {
             manifest_url: MANIFEST_URL.into(),
             public_key: key(7).verifying_key().to_bytes(),
             headers: vec![("X-Channel".into(), "one".into())],
+            signer: None,
         },
         running: Version::parse("1.0.0").unwrap(),
         mode,

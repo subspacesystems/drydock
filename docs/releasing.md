@@ -110,6 +110,10 @@ The Release workflow signs `drydock.exe`, the uninstaller and the installer with
 certificate names Subspace Systems LLC. Signing is separate from the update key: Windows checks
 the code signature, and Drydock checks the update manifest's signature.
 
+Official builds name the publisher (Subspace Systems LLC), and the updater refuses an installer
+whose code signature is not issued to that name. A channel file for testing can leave out
+`signer` (or name another publisher) to skip that check.
+
 - `release.sh` signs when `DRYDOCK_SIGN_COMMAND` names a program that signs, in place, each file
   given to it. It signs `drydock.exe` before packing it. makensis runs the same command on the
   uninstaller before packing that (`!uninstfinalize` in `drydock.nsi`), and `release.sh` then
