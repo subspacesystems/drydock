@@ -37,6 +37,7 @@ pub mod icons;
 pub mod input;
 pub mod library_panel;
 pub mod library_source;
+pub mod library_thumbs;
 pub mod look;
 pub mod materials_panel;
 pub mod mesh_export;

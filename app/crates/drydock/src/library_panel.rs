@@ -24,6 +24,7 @@ use eframe::egui;
 use crate::dialog::{DialogWindow, dialog_window, field_label, focus_when_window_active};
 use crate::editor::Editor;
 use crate::library_source::{LibraryEntry, LibraryMaterial, LibrarySource, entry_id};
+use crate::library_thumbs::ThumbCache;
 use crate::model_source::{SourceEntry, SourceFormat, fetch_component};
 
 /// The three kinds of item the window browses, in the order of its tabs.
@@ -174,6 +175,7 @@ pub struct LibraryPanel {
     fetching: Option<String>,
     tx: Sender<Reply>,
     rx: Receiver<Reply>,
+    thumbs: ThumbCache,
 }
 
 impl LibraryPanel {
@@ -196,7 +198,14 @@ impl LibraryPanel {
             fetching: None,
             tx,
             rx,
+            thumbs: ThumbCache::new(),
         }
+    }
+
+    /// The window's thumbnails: textures by blob hash, decoded on worker threads (see
+    /// [`ThumbCache`]). Switching tabs does not clear it.
+    pub fn thumbs(&self) -> &ThumbCache {
+        &self.thumbs
     }
 
     /// A search or a fetch is running, or finished but not yet taken by `poll`.
@@ -226,6 +235,7 @@ impl LibraryPanel {
     /// but set `error` ("The library is not available") when there is no source. The thread
     /// calls `ctx.request_repaint()` when it is done.
     pub fn search(&mut self, ctx: &egui::Context) {
+        self.thumbs.retry_failed();
         let Some(source) = self.source.clone() else {
             self.error = Some("The library is not available".to_string());
             return;
@@ -418,6 +428,7 @@ pub fn apply_fetched(
 /// for the exact labels. Buttons start jobs on `panel` (through `ui.ctx()`); nothing here
 /// blocks.
 pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
+    panel.thumbs.poll(ui.ctx());
     ui.horizontal(|ui| {
         for tab in LibraryTab::ALL {
             if ui.selectable_label(panel.tab == tab, tab.label()).clicked() {
@@ -488,6 +499,54 @@ pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
             .show(&mut columns[1], |ui| {
                 for (index, entry) in entries.iter().enumerate() {
                     ui.horizontal(|ui| {
+                        let square = egui::vec2(40.0, 40.0);
+                        let (rect, response) = ui.allocate_exact_size(square, egui::Sense::hover());
+                        if ui.ctx().cumulative_frame_nr() >= 8
+                            && ui.is_rect_visible(rect)
+                            && let (Some(hash), Some(source)) =
+                                (entry.thumb.as_ref(), panel.source.as_ref())
+                        {
+                            panel.thumbs.request(ui.ctx(), source, hash);
+                        }
+                        match entry
+                            .thumb
+                            .as_ref()
+                            .and_then(|hash| panel.thumbs.texture(hash))
+                        {
+                            Some(texture) => {
+                                let scale =
+                                    (square.x / texture.size.x).min(square.y / texture.size.y);
+                                let size = texture.size * scale;
+                                egui::Image::from_texture(texture).paint_at(
+                                    ui,
+                                    egui::Rect::from_center_size(rect.center(), size),
+                                );
+                                response.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::WidgetType::Image,
+                                        true,
+                                        format!("Thumbnail: {}", entry.title),
+                                    )
+                                });
+                            }
+                            None => {
+                                ui.painter()
+                                    .rect_filled(rect, 2.0, ui.visuals().faint_bg_color);
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    2.0,
+                                    egui::Stroke::new(1.0, ui.visuals().weak_text_color()),
+                                    egui::StrokeKind::Inside,
+                                );
+                                response.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::WidgetType::Image,
+                                        true,
+                                        format!("No thumbnail: {}", entry.title),
+                                    )
+                                });
+                            }
+                        }
                         if ui
                             .selectable_label(selected == Some(index), &entry.title)
                             .clicked()
