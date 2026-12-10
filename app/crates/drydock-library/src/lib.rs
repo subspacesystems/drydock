@@ -5,6 +5,7 @@
 //! client over the shared HTTP transport. The protocol is `docs/library-protocol.md`; this
 //! crate's behaviour is `docs/specs/m14-library-protocol.md`. No cache and no UI here.
 
+pub mod cache;
 mod client;
 mod error;
 pub mod fake;
