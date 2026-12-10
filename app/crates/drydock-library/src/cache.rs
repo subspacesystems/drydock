@@ -337,6 +337,8 @@ impl Cache {
         let mut blobs: Vec<(PathBuf, u64, SystemTime)> = files
             .into_iter()
             .filter_map(|path| {
+                let name = path.file_name()?.to_str()?;
+                BlobHash::new(name).ok()?;
                 let metadata = fs::metadata(&path).ok()?;
                 if !metadata.is_file() {
                     return None;
