@@ -18,7 +18,9 @@ use drydock_kernel::meta::Source;
 use drydock_kernel::model::{DefinitionId, Material, Model, Stock, Texture};
 use drydock_kernel::stock_items::{Grain, StockItem, StockKind, stock_item_is_good};
 use drydock_library::cache::CachedClient;
-use drydock_library::{BlobHash, Id, Kind, Version, check_texture_size, version_at_least};
+use drydock_library::{
+    BlobHash, CategoryTree, Id, Kind, Version, check_texture_size, version_at_least,
+};
 use glam::DVec2;
 use serde_json::Value;
 
@@ -80,6 +82,14 @@ impl LibraryEntry {
     pub fn source(&self, library: &str) -> Source {
         Source::new(library, &self.item, &self.version.to_string())
     }
+}
+
+/// What a search returned: its entries and whether the cache answered or the list was cut off.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchResult {
+    pub entries: Vec<LibraryEntry>,
+    pub offline: bool,
+    pub truncated: bool,
 }
 
 /// The `SourceEntry::id` of a library component: `"<item id>#<version>"`.
@@ -273,12 +283,21 @@ impl LibrarySource {
     /// Follows `next` pages until there are none or `MAX_LIST_PAGES` were read. Items whose kind
     /// is not `kind` are left out. `Err` is one line starting `Library: `.
     pub fn entries(&self, query: &str, kind: Kind) -> Result<Vec<LibraryEntry>, String> {
+        Ok(self.search(query, kind, "")?.entries)
+    }
+
+    /// Like [`LibrarySource::entries`], with a category filter (`""` = all) and the flags the
+    /// window shows: `offline` is true when any page came from the cache because the library
+    /// was not reached, `truncated` when [`MAX_LIST_PAGES`] was reached with pages left.
+    pub fn search(&self, query: &str, kind: Kind, category: &str) -> Result<SearchResult, String> {
         let mut entries = Vec::new();
         let mut cursor = None;
+        let mut offline = false;
         for _ in 0..MAX_LIST_PAGES {
             let request = drydock_library::CatalogQuery {
                 q: query.trim().to_string(),
                 kind: Some(kind.clone()),
+                category: category.trim().to_string(),
                 cursor: cursor.clone(),
                 ..Default::default()
             };
@@ -286,6 +305,7 @@ impl LibrarySource {
                 .client
                 .catalog(&request)
                 .map_err(|error| format!("Library: {error}"))?;
+            offline |= answer.offline;
             for item in answer.value.items {
                 if item.kind != kind {
                     continue;
@@ -301,10 +321,26 @@ impl LibrarySource {
             }
             match answer.value.next {
                 Some(next) => cursor = Some(next),
-                None => break,
+                None => {
+                    cursor = None;
+                    break;
+                }
             }
         }
-        Ok(entries)
+        Ok(SearchResult {
+            entries,
+            offline,
+            truncated: cursor.is_some(),
+        })
+    }
+
+    /// The tab kind's category tree and whether the cache answered.
+    pub fn category_tree(&self, kind: Kind) -> Result<(CategoryTree, bool), String> {
+        let answer = self
+            .client
+            .categories(Some(&kind))
+            .map_err(|error| format!("Library: {error}"))?;
+        Ok((answer.value, answer.offline))
     }
 
     /// The `source` record for a component entry this source listed; `None` when

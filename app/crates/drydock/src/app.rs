@@ -5,6 +5,7 @@
 //! offscreen-rendered scene. Behaviour: `docs/specs/m0-app.md`.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -30,6 +31,8 @@ use drydock::guide_help::{self, SystemBrowser};
 use drydock::hints::hint_label;
 use drydock::icons::{self, Icon};
 use drydock::input::{self, Button, Modifiers, Tool};
+use drydock::library_panel::{self, LibraryPanel};
+use drydock::library_source::{self, LibrarySource};
 use drydock::look;
 use drydock::materials_panel::{MaterialAction, MaterialsPanel, materials_panel};
 use drydock::mesh_export::{
@@ -139,6 +142,9 @@ pub struct App {
     /// The Tools > Cut List window.
     cut_list: CutListDialog,
     stock: StockDialog,
+    /// The Tools > Library window and the source it made on first use.
+    library: LibraryPanel,
+    library_source: Option<Arc<LibrarySource>>,
     /// The Tools > Print Setup window is showing.
     print_setup_open: bool,
     /// The print bed, outline and overhang angle kept between runs.
@@ -298,6 +304,8 @@ impl App {
             model_info_open: false,
             cut_list: CutListDialog::default(),
             stock: StockDialog::default(),
+            library: LibraryPanel::new(None),
+            library_source: None,
             print_setup_open: false,
             print_settings,
             print_setup_file,
@@ -1321,6 +1329,43 @@ impl App {
         }
     }
 
+    /// The Library window; it collects finished searches and fetches every frame it shows.
+    fn library_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        if !self.library.open {
+            return;
+        }
+        if self.model.is_none() {
+            self.library.open = false;
+            return;
+        }
+        library_panel::library_window(ctx, &mut self.library);
+        let fetched = self.library.poll();
+        if fetched.is_empty() {
+            return;
+        }
+        let mut changed = false;
+        let mut results = Vec::new();
+        if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
+            && let Some(model) = document.kernel.as_mut()
+        {
+            for item in fetched {
+                results.push(library_panel::apply_fetched(editor, model, item));
+            }
+        }
+        for result in results {
+            match result {
+                Ok(message) => {
+                    self.library.status = Some(message);
+                    changed = true;
+                }
+                Err(message) => self.library.set_error(&message),
+            }
+        }
+        if changed {
+            self.refresh_document(ctx, frame);
+        }
+    }
+
     /// Ask for a file name for the cut list's CSV, in the model's folder.
     fn open_csv_save_dialog(&mut self) {
         let Some(document) = &self.model else {
@@ -1577,8 +1622,19 @@ impl App {
             Effect::PrintSetup => self.print_setup_open = true,
             Effect::CutList => self.cut_list.open = self.model.is_some(),
             Effect::Stock => self.stock.open = self.model.is_some(),
-            // The Library window opens here (`docs/specs/m14-library-panel.md`).
-            Effect::Library => {}
+            Effect::Library => {
+                if self.model.is_some() {
+                    if self.library_source.is_none() {
+                        self.library_source = make_library_source();
+                    }
+                    self.library.open = true;
+                    if self.library.listing().is_none() && !self.library.busy() {
+                        self.library = LibraryPanel::new(self.library_source.clone());
+                        self.library.open = true;
+                        self.library.search(ctx);
+                    }
+                }
+            }
             Effect::Text3dDialog => {
                 if self.model.is_some() {
                     let dialog = self
@@ -3508,6 +3564,7 @@ impl eframe::App for App {
         self.print_setup_window(&ctx, frame);
         self.cut_list_window(&ctx);
         self.stock_window(&ctx, frame);
+        self.library_window(&ctx, frame);
         self.board_options_window(&ctx);
         self.panel_options_window(&ctx);
         chrome::about_window(&ctx, &mut self.about_open);
@@ -3876,6 +3933,39 @@ fn update_ui_for_new() -> Option<UpdateUi> {
         startup_delay: Duration::from_secs(20),
         interval: Duration::from_secs(24 * 60 * 60),
     }))
+}
+
+fn make_library_source() -> Option<Arc<LibrarySource>> {
+    let xdg = std::env::var("XDG_CACHE_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    let local = std::env::var("LOCALAPPDATA").ok();
+    let root = library_panel::library_root(
+        cfg!(windows),
+        xdg.as_deref(),
+        home.as_deref(),
+        local.as_deref(),
+    )?;
+    std::fs::create_dir_all(root.join("cache")).ok()?;
+    std::fs::create_dir_all(root.join("files")).ok()?;
+    let cache = drydock_library::cache::Cache::open(
+        &root.join("cache"),
+        library_source::OFFICIAL_LIBRARY_ID,
+        drydock_library::cache::CacheConfig::default(),
+        Arc::new(drydock_library::cache::SystemClock),
+    )
+    .ok()?;
+    let client = Arc::new(drydock_library::cache::CachedClient::new(
+        Arc::new(drydock_net::NativeTransport::new()),
+        library_source::OFFICIAL_LIBRARY_URL,
+        chrome::VERSION,
+        cache,
+    ));
+    Some(Arc::new(LibrarySource::new(
+        client,
+        library_source::OFFICIAL_LIBRARY_ID,
+        chrome::VERSION,
+        root.join("files"),
+    )))
 }
 
 fn update_transport() -> std::sync::Arc<dyn drydock_update::Transport> {
