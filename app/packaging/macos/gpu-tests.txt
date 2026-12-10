@@ -1,0 +1,24 @@
+# Test targets that need a graphics adapter (`crate/target`: a file under crates/<crate>/tests).
+# The macOS job runs the rest of the workspace tests when the runner has no usable adapter, and
+# `packaging/macos/ci-test.sh` prints this list as the skipped tests. Linux never skips them
+# (lavapipe is always there). A test file that renders or asks for an adapter belongs here;
+# `tests/macos_workflow.rs` checks that. See docs/specs/m15-mac-ci.md.
+drydock-render/coincident
+drydock-render/corpus_render
+drydock-render/display_view
+drydock-render/extra_lines
+drydock-render/extra_lines_screen
+drydock-render/gpu_report
+drydock-render/ground_pass_horizon
+drydock-render/ground_shadow_pass
+drydock-render/overhang_render
+drydock-render/render
+drydock-render/shadow_edges
+drydock-render/sky_ground
+drydock-render/solid_marks_render
+drydock-render/sun_light
+drydock-render/sun_shadows
+drydock-render/tags_hidden_render
+drydock-render/texture_cache
+drydock-render/viewport_colors
+drydock/print_setup_render
