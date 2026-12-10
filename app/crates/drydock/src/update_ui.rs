@@ -344,10 +344,18 @@ impl UpdateUi {
     }
 
     /// Help > Check for Updates: open the Updates window and start a manual check
-    /// ([`UpdateUi::check_now`]).
+    /// ([`UpdateUi::check_now`]). A check that already found an update is reported as it is.
     pub fn open_dialog(&mut self) {
         self.dialog_open = true;
-        self.check_now();
+        match self.state() {
+            Some(State::Available(_))
+            | Some(State::Downloading { .. })
+            | Some(State::Ready { .. }) => {
+                self.manual = true;
+                self.launcher_error = None;
+            }
+            _ => self.check_now(),
+        }
     }
 
     pub fn dialog_open(&self) -> bool {
@@ -632,10 +640,8 @@ impl UpdateUi {
     /// asked, and sends `Background::download_now`. Does nothing unless the state is `Available`
     /// (when `Ready` already, the next `show` reports the restart at once).
     pub fn download_and_update(&mut self) {
-        let manifest = match self.state() {
-            Some(State::Available(manifest)) => manifest,
-            Some(State::Ready { manifest, .. }) => manifest,
-            _ => return,
+        let Some(State::Available(manifest)) = self.state() else {
+            return;
         };
         if self.later == Some(manifest.version) {
             self.later = None;
