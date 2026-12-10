@@ -19,14 +19,14 @@ on 127.0.0.1, one of them a TLS server with a self-signed certificate). The exis
 - `Cargo.toml`: dev-dependencies `rcgen` and `rustls` for the self-signed-certificate test.
 
 ## What it does
-- **Stack:** `ureq` 3 with `default-features = false` and the features `rustls-no-provider` and
-  `platform-verifier`, plus `rustls` itself (`default-features = false`, features `ring`, `std`)
-  for the crypto provider; give ureq the ring provider and `RootCerts::PlatformVerifier`. A
-  scratch prototype of exactly this passes all 40 tests, and `cargo tree` shows no `aws-lc-rs`,
-  no `webpki-roots`. Do **not** enable ureq's `rustls` or `native-tls` features (they pull
-  `aws-lc-rs` and `webpki-roots`), `gzip` or `cookies`. If you see either crate in
-  `cargo tree -p drydock-net`, something is wrong.
-- **Trust:** the system trust store through the platform verifier. TLS verification is never
+- **Stack:** `ureq` 3 with `default-features = false` and the feature `rustls-no-provider`, plus
+  `rustls` itself (`default-features = false`, features `ring`, `std`) for the crypto provider,
+  and `rustls-native-certs` for the system's roots; give ureq the ring provider and
+  `RootCerts::Specific` with those roots. (ureq's `platform-verifier` feature was the first plan,
+  but it pulls `webpki-root-certs`, whose license deny rejects; ADR-010.) `cargo tree` must show
+  no `aws-lc-rs`, `webpki-roots` or `webpki-root-certs`. Do **not** enable ureq's `rustls` or
+  `native-tls` features (they pull `aws-lc-rs` and `webpki-roots`), `gzip` or `cookies`.
+- **Trust:** the system trust store, loaded with `rustls-native-certs`. TLS verification is never
   switched off, there is no option for it, and a certificate that does not verify is an error
   (`Other` or `Offline`, the test accepts both).
 - **Identity:** `USER_AGENT` and the caller's headers only, plus whatever HTTP itself needs
@@ -67,7 +67,7 @@ on 127.0.0.1, one of them a TLS server with a self-signed certificate). The exis
 
 ## Also in this task
 - **ADR-010** (`docs/adr/010-http-stack.md`): the HTTP stack for non-Windows platforms. Say why
-  ureq + rustls + ring + the platform verifier (a TLS stack with no `webpki-roots`, whose
+  ureq + rustls + ring + the system's roots (a TLS stack with no `webpki-roots`, whose
   CDLA-Permissive-2.0 is outside the allowed licenses, and no `aws-lc-rs`, whose OpenSSL-licensed
   parts are too), list every new crate from `Cargo.lock` that the build adds with its license as
   `cargo deny` sees it (ring is `Apache-2.0 AND ISC`), and state the design limits above.
