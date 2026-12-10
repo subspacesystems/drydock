@@ -1982,6 +1982,10 @@ fn menu_bar_inner(
                 chosen = Some(Action::Stock);
                 ui.close();
             }
+            if menu_item(ui, None, "Library...", "", false).clicked() {
+                chosen = Some(Action::Library);
+                ui.close();
+            }
         });
         top_menu(ui, "Help", |ui| {
             if menu_item(ui, None, "User Guide", "F1", false).clicked() {
