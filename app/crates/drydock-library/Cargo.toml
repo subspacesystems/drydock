@@ -1,0 +1,18 @@
+[package]
+name = "drydock-library"
+description = "Library client: protocol types, limits, hash checks and the client over the shared HTTP transport"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+drydock-net = { path = "../drydock-net" }
+# serde and serde_json: MIT OR Apache-2.0 (serde_json pulls itoa, ryu and memchr, all allowed).
+serde = { version = "1", default-features = false, features = ["std", "derive"] }
+serde_json = "1"
+sha2 = { workspace = true }
+
+[lints]
+workspace = true
