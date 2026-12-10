@@ -457,9 +457,11 @@ Tyrel picked cut lists and materials lists for woodworking (2026-12-06), then al
 | `m14-stock-field-ui` | The Stock field (board or sheet and its size) in the material editor | `m14-material-stock` |
 | `m14-format-source-attr` | Kernel and native format v10: `source` records for definitions and materials, typed `attr` records on definitions | |
 | `m14-copy-source-attr` | Kernel: copies of a definition or material (clipboard, paste, component import) keep its source and attributes | `m14-format-source-attr` |
+| `m14-copy-stock-board` | Kernel: copies (clipboard, paste into another model, component import) keep "made from" (bringing or matching the stock item) and board parameters with their end cuts | `m14-copy-source-attr`, `m14-end-cuts` |
 | `m14-stock-items` | Kernel and format: stock items in the model, "made from" on definitions; the cut list names the stock and flags oversize parts | `m14-format-source-attr` |
 | `m14-board-kernel` | Kernel: board and panel parameters, geometry from them, shared definitions, regenerate on edit, turning freeform | `m14-stock-items` |
 | `m14-end-cuts` | Kernel: a miter and a bevel angle per board end, in the geometry and the cut list | `m14-board-kernel` |
+| `m14-board-restock` | Kernel: changing a stock item's thickness, width or sheet size updates the boards and panels made from it (`m14-board-kernel` refuses it with `StockInUse` while any exist) | `m14-board-kernel` |
 | `m14-stock-ui` | Stock window (stock items in the model, added and edited by hand) and the "Made from" field in Entity Info | `m14-stock-items` |
 | `m14-board-tool` | Board tool: pick a stock item, two points or a typed length | `m14-board-kernel`, `m14-stock-ui` |
 | `m14-panel-tool` | Panel tool: a rectangle on a plane becomes a panel of a sheet stock item | `m14-board-kernel`, `m14-stock-ui` |
@@ -469,6 +471,7 @@ Tyrel picked cut lists and materials lists for woodworking (2026-12-06), then al
 | `m14-library-cache` | On-disk cache for the library: blobs by hash, short-lived catalog pages, offline use | `m14-library-protocol` |
 | `m14-library-source` | Library source for components, material and stock calls into the model with `source` records, the library list | `m14-library-cache`, `m14-stock-items` |
 | `m14-library-panel` | Library panel: search, categories, thumbnails, insert or apply, offline from the cache | `m14-library-source` |
+| `m14-library-thumbnails` | Library panel: thumbnails on the result rows, blobs from the cache decoded off the UI thread | `m14-library-panel` |
 | `m14-update-publisher-check` | Updater (#54): before an installer counts as ready, Windows must find a valid Authenticode signature whose signer is Subspace Systems LLC (the expected signer comes from the channel definition); otherwise the file is deleted and the update fails with a clear message | |
 | `m14-update-ask-first` | Updater (#54): never download without asking. Checks only notify ("Drydock X.Y.Z is available", Release notes, Download and update, Later); Download and update downloads with progress and Cancel, verifies, asks about unsaved changes, then runs the installer; the setting becomes Check automatically / Off (old "notify" settings load as Check automatically); guide page | `m14-update-publisher-check` |
 

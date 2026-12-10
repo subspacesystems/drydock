@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Subspace Systems
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -14,9 +14,10 @@ use crate::{Channel, Manifest, Transport, TransportError, Version, verify, verif
 /// The user's choice (the setting in `m13-update-ui`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Check at startup (after a delay) and then daily; download in the background.
+    /// Check at startup (after a delay) and then daily, and report Available. Nothing is
+    /// downloaded until the user asks ([`Updater::download`]).
     Auto,
-    /// Check the same way and report Available; download only when asked ([`Updater::download`]).
+    /// The same as [`Mode::Auto`], kept so older callers compile; it has no behaviour of its own.
     NotifyOnly,
     /// No network at all from the schedule. A manual check still works.
     Off,
@@ -56,6 +57,26 @@ pub struct Config {
     pub interval: Duration,
 }
 
+/// Checks that the installer file at the path is signed by the named publisher (the channel's
+/// `signer`). `Err` carries a reason for the log, never shown to the user.
+pub type PublisherCheck = Arc<dyn Fn(&Path, &str) -> Result<(), String> + Send + Sync>;
+
+/// True when the certificate's name `actual` is the expected publisher `expected`: equal
+/// strings, case-sensitive, no trimming or partial matches; never true for an empty `expected`.
+pub fn signer_name_matches(expected: &str, actual: &str) -> bool {
+    !expected.is_empty() && expected == actual
+}
+
+#[cfg(windows)]
+fn default_publisher_check() -> Option<PublisherCheck> {
+    Some(Arc::new(crate::check_publisher))
+}
+
+#[cfg(not(windows))]
+fn default_publisher_check() -> Option<PublisherCheck> {
+    None
+}
+
 /// The updater's state machine. All methods take `&self`, so share it in an `Arc`. `check` and
 /// `download` block for as long as the network takes: call them from a background thread
 /// (see [`Updater::spawn`]), never from the UI thread. `state`, `cancel` and `set_mode` never block on I/O.
@@ -65,6 +86,8 @@ pub struct Updater {
     state: Mutex<State>,
     mode: Mutex<Mode>,
     cancel: Arc<AtomicBool>,
+    /// Runs on a verified download when the channel names a signer.
+    publisher_check: Option<PublisherCheck>,
 }
 
 /// Keeps the schedule thread alive; dropping it stops the thread (and cancels a download in progress).
@@ -95,7 +118,29 @@ impl Updater {
             state: Mutex::new(State::Idle),
             mode: Mutex::new(mode),
             cancel: Arc::new(AtomicBool::new(false)),
+            publisher_check: default_publisher_check(),
         }
+    }
+
+    /// Replaces the publisher check (tests install fakes). See the spec.
+    pub fn with_publisher_check(mut self, check: PublisherCheck) -> Updater {
+        self.publisher_check = Some(check);
+        self
+    }
+
+    /// Runs the publisher check when the channel names a signer and a check is installed.
+    fn verify_publisher(&self, path: &Path) -> Result<(), String> {
+        match (&self.config.channel.signer, &self.publisher_check) {
+            (Some(signer), Some(check)) => check(path, signer),
+            _ => Ok(()),
+        }
+    }
+
+    fn not_signed_message(&self) -> String {
+        format!(
+            "The downloaded installer is not signed by {}.",
+            self.config.channel.signer.as_deref().unwrap_or_default()
+        )
     }
 
     pub fn state(&self) -> State {
@@ -172,6 +217,12 @@ impl Updater {
             .join(format!("drydock-{}-setup.exe", manifest.version));
         if final_path.exists() {
             if verify_file_sha256(&final_path, &manifest.sha256, manifest.size).is_ok() {
+                if let Err(reason) = self.verify_publisher(&final_path) {
+                    eprintln!("drydock-update: {reason}");
+                    let _ = fs::remove_file(&final_path);
+                    self.finish_failed_download(manual, self.not_signed_message());
+                    return;
+                }
                 *lock(&self.state) = State::Ready {
                     path: final_path,
                     manifest,
@@ -216,22 +267,31 @@ impl Updater {
         }
         match result {
             Ok(()) => match verify_file_sha256(&part_path, &manifest.sha256, manifest.size) {
-                Ok(()) => match fs::rename(&part_path, &final_path) {
-                    Ok(()) => {
-                        *lock(&self.state) = State::Ready {
-                            path: final_path,
-                            manifest,
-                        };
-                    }
-                    Err(error) => {
+                Ok(()) => {
+                    if let Err(reason) = self.verify_publisher(&part_path) {
+                        eprintln!("drydock-update: {reason}");
                         let _ = fs::remove_file(&part_path);
                         let _ = fs::remove_file(&final_path);
-                        self.finish_failed_download(
-                            manual,
-                            format!("download failed: cannot move into place: {error:?}"),
-                        );
+                        self.finish_failed_download(manual, self.not_signed_message());
+                        return;
                     }
-                },
+                    match fs::rename(&part_path, &final_path) {
+                        Ok(()) => {
+                            *lock(&self.state) = State::Ready {
+                                path: final_path,
+                                manifest,
+                            };
+                        }
+                        Err(error) => {
+                            let _ = fs::remove_file(&part_path);
+                            let _ = fs::remove_file(&final_path);
+                            self.finish_failed_download(
+                                manual,
+                                format!("download failed: cannot move into place: {error:?}"),
+                            );
+                        }
+                    }
+                }
                 Err(error) => {
                     let _ = fs::remove_file(&part_path);
                     let _ = fs::remove_file(&final_path);
@@ -264,6 +324,7 @@ impl Updater {
         let updater = Arc::clone(self);
         let cancel = Arc::clone(&self.cancel);
         let handle = thread::spawn(move || {
+            updater.cleanup_downloads(None);
             let mut deadline = Instant::now() + updater.config.startup_delay;
             loop {
                 let now = Instant::now();
@@ -271,11 +332,6 @@ impl Updater {
                     let mode = updater.mode();
                     if mode != Mode::Off {
                         updater.check(false);
-                    }
-                    if updater.mode() == Mode::Auto
-                        && matches!(updater.state(), State::Available(_))
-                    {
-                        updater.download(false);
                     }
                     deadline = Instant::now() + updater.config.interval;
                     continue;

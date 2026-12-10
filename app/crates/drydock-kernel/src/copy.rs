@@ -13,6 +13,7 @@ use glam::{DMat4, DVec3};
 
 use crate::component::unique_definition_name;
 use crate::explode::{ExplodeError, explode_inner};
+use crate::meta::{AttrValue, SourceTarget};
 use crate::model::{
     Body, BodyId, DefinitionId, DefinitionInfo, FaceMaterials, Instance, InstanceId, MaterialId,
     Model, ModelEdit, ModelError, ModelRecord, ModelViolation, UndoStack,
@@ -167,6 +168,69 @@ fn topo<T>(result: Result<Result<T, TopoError>, ModelError>) -> Result<T, ModelE
     result?.map_err(ModelError::Topo)
 }
 
+fn same_definition_meta(a: &Model, a_id: DefinitionId, b: &Model, b_id: DefinitionId) -> bool {
+    a.source(SourceTarget::Definition(a_id)) == b.source(SourceTarget::Definition(b_id))
+        && a.attrs(a_id).eq(b.attrs(b_id))
+}
+
+fn carry_definition_meta(
+    model: &mut Model,
+    to: DefinitionId,
+    source_model: &Model,
+    from: DefinitionId,
+    log: &mut ModelEdit,
+) -> Result<(), ModelError> {
+    let source = source_model.source(SourceTarget::Definition(from)).cloned();
+    model.set_source(SourceTarget::Definition(to), source, log)?;
+    let attrs: Vec<(String, AttrValue)> = source_model
+        .attrs(from)
+        .map(|(key, value)| (key.to_string(), value.clone()))
+        .collect();
+    for (key, value) in attrs {
+        model.set_attr(to, &key, value, log)?;
+    }
+    Ok(())
+}
+
+fn carry_material_source(
+    model: &mut Model,
+    to: MaterialId,
+    source_model: &Model,
+    from: MaterialId,
+    log: &mut ModelEdit,
+) -> Result<(), ModelError> {
+    let source = source_model.source(SourceTarget::Material(from)).cloned();
+    model.set_source(SourceTarget::Material(to), source, log)
+}
+
+fn map_materials(
+    model: &mut Model,
+    clip: &Model,
+    edit: &mut ModelEdit,
+) -> Result<BTreeMap<MaterialId, MaterialId>, ModelError> {
+    let mut material_map = BTreeMap::new();
+    for (id, material) in clip.materials() {
+        let source = clip.source(SourceTarget::Material(id));
+        let target = if model.material(id) == Some(material)
+            && model.source(SourceTarget::Material(id)) == source
+        {
+            id
+        } else if let Some((target, _)) = model.materials().find(|(other_id, other)| {
+            *other == material && model.source(SourceTarget::Material(*other_id)) == source
+        }) {
+            target
+        } else {
+            let mut material = material.clone();
+            material.name = unique_material_name(model, &material.name);
+            let new = model.add_material(material, edit);
+            carry_material_source(model, new, clip, id, edit)?;
+            new
+        };
+        material_map.insert(id, target);
+    }
+    Ok(material_map)
+}
+
 /// Snapshot `selection` of `body`. The model is not changed.
 pub fn extract(model: &Model, body: BodyId, selection: &[Entity]) -> Result<Clipboard, CopyError> {
     if selection.is_empty() {
@@ -243,6 +307,8 @@ pub fn extract(model: &Model, body: BodyId, selection: &[Entity]) -> Result<Clip
             let record = ModelRecord::AddMaterial(id, material.clone());
             clipboard.apply(&record).map_err(CopyError::Model)?;
             log.records.push(record);
+            carry_material_source(&mut clipboard, id, model, id, &mut log)
+                .map_err(CopyError::Model)?;
         }
     }
     for definition in definition_order(model, &definitions) {
@@ -254,6 +320,8 @@ pub fn extract(model: &Model, body: BodyId, selection: &[Entity]) -> Result<Clip
         };
         clipboard
             .add_definition_with_body(definition, info.clone(), source_body, &mut log)
+            .map_err(CopyError::Model)?;
+        carry_definition_meta(&mut clipboard, definition, model, definition, &mut log)
             .map_err(CopyError::Model)?;
     }
 
@@ -514,19 +582,7 @@ fn insert_inner(
     edit: &mut ModelEdit,
 ) -> Result<Vec<Entity>, CopyError> {
     let clip = clipboard.model();
-    let mut material_map = BTreeMap::new();
-    for (id, material) in clip.materials() {
-        let target = if model.material(id) == Some(material) {
-            id
-        } else if let Some((target, _)) = model.materials().find(|(_, other)| *other == material) {
-            target
-        } else {
-            let mut material = material.clone();
-            material.name = unique_material_name(model, &material.name);
-            model.add_material(material, edit)
-        };
-        material_map.insert(id, target);
-    }
+    let material_map = map_materials(model, clip, edit).map_err(CopyError::Model)?;
 
     let definitions: BTreeSet<DefinitionId> = clip.definitions().map(|(id, _)| id).collect();
     let mut definition_map = BTreeMap::new();
@@ -547,7 +603,8 @@ fn insert_inner(
             && model.definition(definition) == Some(info)
             && model.body(BodyId::Definition(definition)) == Some(clip_body)
             && materials_self
-            && definitions_self;
+            && definitions_self
+            && same_definition_meta(model, definition, clip, definition);
         if reuse {
             definition_map.insert(definition, definition);
         } else {
@@ -556,6 +613,7 @@ fn insert_inner(
                 group: info.group,
             };
             let new = model.add_definition(info, edit);
+            carry_definition_meta(model, new, clip, definition, edit).map_err(CopyError::Model)?;
             definition_map.insert(definition, new);
             copy_body_into(
                 model,
@@ -733,19 +791,13 @@ pub fn import_component(
     let mut edit = ModelEdit::new();
     let mut body_map: BTreeMap<BodyId, (BodyId, BodyIds)> = BTreeMap::new();
 
-    let mut material_map = BTreeMap::new();
-    for (id, material) in clip.materials() {
-        let target = if model.material(id) == Some(material) {
-            id
-        } else if let Some((target, _)) = model.materials().find(|(_, other)| *other == material) {
-            target
-        } else {
-            let mut material = material.clone();
-            material.name = unique_material_name(model, &material.name);
-            model.add_material(material, &mut edit)
-        };
-        material_map.insert(id, target);
-    }
+    let material_map = match map_materials(model, clip, &mut edit) {
+        Ok(map) => map,
+        Err(error) => {
+            rollback(model, &edit);
+            return Err(CopyError::Model(error));
+        }
+    };
 
     let definitions: BTreeSet<DefinitionId> = clip.definitions().map(|(id, _)| id).collect();
     let mut definition_map = BTreeMap::new();
@@ -763,6 +815,10 @@ pub fn import_component(
             },
             &mut edit,
         );
+        if let Err(error) = carry_definition_meta(model, new, clip, definition, &mut edit) {
+            rollback(model, &edit);
+            return Err(CopyError::Model(error));
+        }
         definition_map.insert(definition, new);
         let ids = match copy_body_into(
             model,
