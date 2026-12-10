@@ -746,6 +746,7 @@ dependencies = [
  "drydock-kernel",
  "drydock-library",
  "drydock-mesh",
+ "drydock-net",
  "drydock-render",
  "drydock-update",
  "drydock-view",
