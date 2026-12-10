@@ -14,7 +14,9 @@ categories; click one to see only the items in it, or click All to see everythin
 count beside each category tells you how many items it holds, including the ones in the smaller
 categories below it. Switching between the Components, Materials and Stock tabs starts a new
 search of that kind and keeps the text you typed. While a search or a fetch is running the window
-shows a small spinner so you know it is still working.
+shows a small spinner so you know it is still working. Each item shows a small thumbnail when it
+has one; a grey square stands in while the thumbnail loads or when there is none, and thumbnails
+you have seen before also show without a network.
 
 ## Putting items in your model
 

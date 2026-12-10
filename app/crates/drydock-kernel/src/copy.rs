@@ -930,13 +930,6 @@ pub fn import_component(
     );
     let definitions: BTreeSet<DefinitionId> = clip.definitions().map(|(id, _)| id).collect();
     let mut definition_map = BTreeMap::new();
-    let component = model.add_definition(
-        DefinitionInfo {
-            name: unique_definition_name(model, name, false),
-            group: false,
-        },
-        &mut edit,
-    );
     for definition in definition_order(clip, &definitions) {
         let Some(info) = clip.definition(definition) else {
             continue;
