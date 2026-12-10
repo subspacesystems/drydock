@@ -1970,16 +1970,20 @@ fn menu_bar_inner(
                 chosen = Some(Action::Text3d);
                 ui.close();
             }
-            if menu_item(ui, None, "Print Setup...", "", false).clicked() {
-                chosen = Some(Action::PrintSetup);
-                ui.close();
-            }
             if menu_item(ui, None, "Cut List...", "", false).clicked() {
                 chosen = Some(Action::CutList);
                 ui.close();
             }
             if menu_item(ui, None, "Stock...", "", false).clicked() {
                 chosen = Some(Action::Stock);
+                ui.close();
+            }
+            if menu_item(ui, None, "Library...", "", false).clicked() {
+                chosen = Some(Action::Library);
+                ui.close();
+            }
+            if menu_item(ui, None, "Print Setup...", "", false).clicked() {
+                chosen = Some(Action::PrintSetup);
                 ui.close();
             }
         });

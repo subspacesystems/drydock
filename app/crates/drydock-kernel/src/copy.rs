@@ -799,6 +799,13 @@ pub fn import_component(
         }
     };
 
+    let component = model.add_definition(
+        DefinitionInfo {
+            name: unique_definition_name(model, name, false),
+            group: false,
+        },
+        &mut edit,
+    );
     let definitions: BTreeSet<DefinitionId> = clip.definitions().map(|(id, _)| id).collect();
     let mut definition_map = BTreeMap::new();
     for definition in definition_order(clip, &definitions) {
@@ -840,13 +847,6 @@ pub fn import_component(
         );
     }
 
-    let component = model.add_definition(
-        DefinitionInfo {
-            name: unique_definition_name(model, name, false),
-            group: false,
-        },
-        &mut edit,
-    );
     let ids = match copy_body_into(
         model,
         BodyId::Definition(component),

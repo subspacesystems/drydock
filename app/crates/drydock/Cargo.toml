@@ -16,6 +16,7 @@ drydock-dae.workspace = true
 drydock-kernel.workspace = true
 drydock-library = { path = "../drydock-library" }
 drydock-mesh.workspace = true
+drydock-net.workspace = true
 drydock-view.workspace = true
 drydock-render.workspace = true
 drydock-update.workspace = true
