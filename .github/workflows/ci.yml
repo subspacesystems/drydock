@@ -79,10 +79,17 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          awk '/panicked at/ {msg=$0; n=0; grab=1; next}
-               grab && (/^$/ || /^note:/ || n==8) {print "::error title=test failure::" msg; grab=0; next}
+          # At most 10, each message once (a proptest repeats its panic while shrinking). awk
+          # stops at 10 itself: cutting it off with head would fail the step under pipefail.
+          awk 'function emit() {
+                 key = msg; gsub(/\([0-9]+\)/, "", key)
+                 if (!(key in seen) && shown < 10) {print "::error title=test failure::" msg; shown++}
+                 seen[key] = 1; grab = 0
+               }
+               /panicked at/ {if (grab) emit(); msg=$0; n=0; grab=1; next}
+               grab && (/^$/ || /^note:/ || n==8) {emit(); next}
                grab {msg=msg "%0A" $0; n++}
-               END {if (grab) print "::error title=test failure::" msg}' "$RUNNER_TEMP/test.log" | head -10
+               END {if (grab) emit()}' "$RUNNER_TEMP/test.log"
           grep -E '^test .* FAILED$|^error' "$RUNNER_TEMP/test.log" | head -40 || true
       - name: winclippy
         run: cargo clippy --target x86_64-pc-windows-gnu -p drydock --offline -- -D warnings
@@ -150,8 +157,15 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          awk '/panicked at/ {msg=$0; n=0; grab=1; next}
-               grab && (/^$/ || /^note:/ || n==8) {print "::error title=test failure::" msg; grab=0; next}
+          # At most 10, each message once (a proptest repeats its panic while shrinking). awk
+          # stops at 10 itself: cutting it off with head would fail the step under pipefail.
+          awk 'function emit() {
+                 key = msg; gsub(/\([0-9]+\)/, "", key)
+                 if (!(key in seen) && shown < 10) {print "::error title=test failure::" msg; shown++}
+                 seen[key] = 1; grab = 0
+               }
+               /panicked at/ {if (grab) emit(); msg=$0; n=0; grab=1; next}
+               grab && (/^$/ || /^note:/ || n==8) {emit(); next}
                grab {msg=msg "%0A" $0; n++}
-               END {if (grab) print "::error title=test failure::" msg}' "$RUNNER_TEMP/test.log" | head -10
+               END {if (grab) emit()}' "$RUNNER_TEMP/test.log"
           grep -E '^test .* FAILED$|^error' "$RUNNER_TEMP/test.log" | head -40 || true
