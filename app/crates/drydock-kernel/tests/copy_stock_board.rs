@@ -1126,6 +1126,20 @@ fn assert_parts_carried(original: &Model, copy: &Model) {
     }
 }
 
+/// Some definition of `original` is made from an item equal to `cd`'s and, restocked onto
+/// `cd`'s item, has `cd`'s values: `assert_parts_carried` for one definition, without names.
+fn original_with_same_part(original: &Model, copy: &Model, cd: DefinitionId) -> bool {
+    let ours = made_from_view(copy, cd);
+    original.definitions().any(|(od, _)| {
+        made_from_view(original, od) == ours
+            && copy.board_params(cd)
+                == original
+                    .board_params(od)
+                    .map(|p| restocked(p, copy.made_from(cd).unwrap()))
+                    .as_ref()
+    })
+}
+
 /// `assert_parts_carried`, and every stock item of `copy` equals one of `original`'s.
 fn assert_stock_carried(original: &Model, copy: &Model) {
     assert_parts_carried(original, copy);
@@ -1183,10 +1197,20 @@ proptest! {
         let mut target = Model::new();
         add_item(&mut target, StockItem::board("Filler", T, 0.2));
         paste(&mut target, &clip);
+        assert_parts_carried(&model, &target);
         let once = target.stock_items().count();
+        let before: Vec<DefinitionId> = target.definitions().map(|(d, _)| d).collect();
         paste(&mut target, &clip);
         prop_assert_eq!(target.stock_items().count(), once);
-        assert_parts_carried(&model, &target);
+        // The second paste renames its definitions ("item0" becomes "item0 2"), and the new name
+        // can belong to a different original, so match its definitions by content, not name.
+        for (cd, info) in target.definitions() {
+            if before.contains(&cd) {
+                continue;
+            }
+            let carried = original_with_same_part(&model, &target, cd);
+            prop_assert!(carried, "{} matches no original part", info.name);
+        }
     }
 
     #[test]
