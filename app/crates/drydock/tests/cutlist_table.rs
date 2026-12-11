@@ -92,10 +92,12 @@ fn parts_header_names_the_unit() {
         [
             "Qty",
             "Name",
+            "Stock",
             "Length (in)",
             "Width (in)",
             "Thickness (in)",
-            "Material"
+            "Material",
+            "Ends"
         ]
     );
     assert_eq!(
@@ -113,7 +115,7 @@ fn header_follows_the_model_unit() {
         decimals: 1,
     };
     let table = cut_list_table(&Model::new(), &Scope::Model, mm);
-    assert_eq!(table.parts_header[2], "Length (mm)");
+    assert_eq!(table.parts_header[3], "Length (mm)");
     assert_eq!(table.materials_header[1], "Thickness (mm)");
 }
 
@@ -127,9 +129,9 @@ fn architectural_format_keeps_its_own_text_and_a_plain_header() {
         &Scope::Model,
         LengthFormat::Architectural { denominator: 8 },
     );
-    assert_eq!(table.parts_header[2], "Length");
-    assert_eq!(table.parts[0][2], "2' 6 1/2\"");
-    assert_eq!(table.parts[0][3], "3\"");
+    assert_eq!(table.parts_header[3], "Length");
+    assert_eq!(table.parts[0][3], "2' 6 1/2\"");
+    assert_eq!(table.parts[0][4], "3\"");
 }
 
 #[test]
@@ -139,14 +141,17 @@ fn parts_rows_have_quantity_sizes_and_material() {
     assert_eq!(table.parts.len(), 4, "{:?}", table.parts);
     assert_eq!(
         part_row(&table, "Side"),
-        &["2", "Side", "30", "5.5", "0.75", "Oak"]
+        &["2", "Side", "", "30", "5.5", "0.75", "Oak", ""]
     );
     assert_eq!(
         part_row(&table, "Top"),
-        &["1", "Top", "48", "24", "0.75", "Birch ply"]
+        &["1", "Top", "", "48", "24", "0.75", "Birch ply", ""]
     );
     // No material: the cell is empty.
-    assert_eq!(part_row(&table, "Rail"), &["1", "Rail", "24", "2", "1", ""]);
+    assert_eq!(
+        part_row(&table, "Rail"),
+        &["1", "Rail", "", "24", "2", "1", "", ""]
+    );
 }
 
 #[test]
@@ -223,18 +228,31 @@ fn small_table() -> CutListTable {
         parts_header: [
             "Qty",
             "Name",
+            "Stock",
             "Length (in)",
             "Width (in)",
             "Thickness (in)",
             "Material",
+            "Ends",
         ]
         .map(String::from)
         .to_vec(),
         parts: vec![
-            ["2", "Side", "30", "5.5", "0.75", "Oak"]
-                .map(String::from)
-                .to_vec(),
+            [
+                "2",
+                "Side",
+                "2x4 SPF",
+                "30",
+                "5.5",
+                "0.75",
+                "Oak",
+                "45° miter one end",
+            ]
+            .map(String::from)
+            .to_vec(),
         ],
+        parts_oversize: vec![false],
+        parts_warning: None,
         materials_header: ["Material", "Thickness (in)", "Amount", "Unit"]
             .map(String::from)
             .to_vec(),
@@ -250,8 +268,8 @@ fn csv_has_header_parts_blank_line_then_materials() {
     let csv = to_csv(&small_table());
     assert_eq!(
         csv,
-        "Qty,Name,Length (in),Width (in),Thickness (in),Material\r\n\
-         2,Side,30,5.5,0.75,Oak\r\n\
+        "Qty,Name,Stock,Length (in),Width (in),Thickness (in),Material,Ends,Warning\r\n\
+         2,Side,2x4 SPF,30,5.5,0.75,Oak,45° miter one end,\r\n\
          \r\n\
          Material,Thickness (in),Amount,Unit\r\n\
          Oak,,1.72,board feet\r\n"
@@ -262,11 +280,13 @@ fn csv_has_header_parts_blank_line_then_materials() {
 fn csv_quotes_commas_quotes_and_line_breaks() {
     let mut table = small_table();
     table.parts[0][1] = "Side, left".to_string();
-    table.parts[0][5] = "Oak \"select\"".to_string();
+    table.parts[0][6] = "Oak \"select\"".to_string();
     table.materials[0].cells[0] = "two\nlines".to_string();
     let csv = to_csv(&table);
     assert!(
-        csv.contains("2,\"Side, left\",30,5.5,0.75,\"Oak \"\"select\"\"\"\r\n"),
+        csv.contains(
+            "2,\"Side, left\",2x4 SPF,30,5.5,0.75,\"Oak \"\"select\"\"\",45° miter one end,\r\n"
+        ),
         "{csv}"
     );
     assert!(csv.contains("\"two\nlines\",,1.72,board feet\r\n"), "{csv}");
@@ -277,7 +297,7 @@ fn csv_of_an_empty_model_is_the_two_headers() {
     let table = cut_list_table(&Model::new(), &Scope::Model, inches());
     assert_eq!(
         to_csv(&table),
-        "Qty,Name,Length (in),Width (in),Thickness (in),Material\r\n\
+        "Qty,Name,Stock,Length (in),Width (in),Thickness (in),Material,Ends,Warning\r\n\
          \r\n\
          Material,Thickness (in),Amount,Unit\r\n"
     );
@@ -287,8 +307,182 @@ fn csv_of_an_empty_model_is_the_two_headers() {
 fn csv_of_the_cabinet_has_a_row_per_line() {
     let (model, _) = cabinet();
     let csv = to_csv(&cut_list_table(&model, &Scope::Model, inches()));
-    assert!(csv.contains("2,Side,30,5.5,0.75,Oak\r\n"), "{csv}");
+    assert!(csv.contains("2,Side,,30,5.5,0.75,Oak,,\r\n"), "{csv}");
     assert!(csv.contains("Oak,,1.72,board feet\r\n"), "{csv}");
     assert!(csv.contains("Birch ply,0.75,1,sheets\r\n"), "{csv}");
     assert!(csv.ends_with("\r\n"));
+}
+
+// -- Stock, end cuts and oversize rows -------------------------------------------------------
+
+use drydock_kernel::board::{BoardParams, EndCut, PartParams};
+use drydock_kernel::model::InstanceId;
+use drydock_kernel::stock_items::{StockId, StockItem};
+
+const STOCK_COL: usize = 2;
+const ENDS_COL: usize = 7;
+
+fn two_by_four() -> StockItem {
+    // A 1.5 x 3.5 in board item.
+    StockItem::board("2x4 SPF", 1.5 * IN, 3.5 * IN)
+}
+
+fn add_stock(model: &mut Model, item: StockItem) -> StockId {
+    model.add_stock_item(item, &mut ModelEdit::new()).unwrap()
+}
+
+fn board_at(model: &mut Model, stock: StockId, length_in: f64, ends: [EndCut; 2]) -> InstanceId {
+    let mut params = BoardParams::new(stock, length_in * IN);
+    params.ends = ends;
+    model
+        .add_board(
+            BodyId::Root,
+            &PartParams::from(params),
+            DMat4::IDENTITY,
+            &mut ModelEdit::new(),
+        )
+        .unwrap()
+}
+
+/// A 2x4 item, one square 48 in board, one 30 in board mitered 45 degrees at one end, and a
+/// freeform "Block" (30 x 3 x 2 in) made from the 2x4 item, thicker than the 1.5 in item.
+fn stocked() -> Model {
+    let mut model = Model::new();
+    let item = add_stock(&mut model, two_by_four());
+    board_at(&mut model, item, 48.0, [EndCut::SQUARE; 2]);
+    board_at(
+        &mut model,
+        item,
+        30.0,
+        [EndCut::new(45.0, 0.0), EndCut::SQUARE],
+    );
+    let (block, _) = board(&mut model, "Block", v(30.0 * IN, 3.0 * IN, 2.0 * IN));
+    model
+        .set_made_from(block, Some(item), &mut ModelEdit::new())
+        .unwrap();
+    place_root(&mut model, block, DMat4::IDENTITY);
+    // A part with no stock at all.
+    let (rail, _) = board(&mut model, "Rail", v(24.0 * IN, 2.0 * IN, 1.0 * IN));
+    place_root(&mut model, rail, DMat4::IDENTITY);
+    model
+}
+
+#[test]
+fn rows_name_their_stock_item_and_leave_it_blank_without_one() {
+    let table = cut_list_table(&stocked(), &Scope::Model, inches());
+    assert_eq!(table.parts.len(), 4, "{:?}", table.parts);
+    assert_eq!(table.parts_oversize.len(), table.parts.len());
+    assert_eq!(part_row(&table, "Rail")[STOCK_COL], "");
+    assert_eq!(part_row(&table, "Block")[STOCK_COL], "2x4 SPF");
+    let boards = table
+        .parts
+        .iter()
+        .filter(|row| row[STOCK_COL] == "2x4 SPF" && row[1] != "Block")
+        .count();
+    assert_eq!(
+        boards, 2,
+        "both boards show under their stock: {:?}",
+        table.parts
+    );
+}
+
+#[test]
+fn a_mitered_board_shows_its_end_cut_and_square_ones_are_blank() {
+    let table = cut_list_table(&stocked(), &Scope::Model, inches());
+    let ends: Vec<&str> = table.parts.iter().map(|r| r[ENDS_COL].as_str()).collect();
+    assert_eq!(
+        ends.iter().filter(|e| **e == "45° miter one end").count(),
+        1,
+        "{ends:?}"
+    );
+    assert_eq!(part_row(&table, "Rail")[ENDS_COL], "");
+    assert_eq!(part_row(&table, "Block")[ENDS_COL], "");
+    // The text is the kernel's, not a copy of it.
+    let row = table
+        .parts
+        .iter()
+        .find(|r| r[ENDS_COL] == "45° miter one end")
+        .unwrap();
+    assert_eq!(row[3], "30", "the long-point length");
+}
+
+#[test]
+fn a_part_bigger_than_its_stock_is_flagged_and_named_under_the_table() {
+    let table = cut_list_table(&stocked(), &Scope::Model, inches());
+    for (row, flag) in table.parts.iter().zip(&table.parts_oversize) {
+        assert_eq!(*flag, row[1] == "Block", "row {row:?}");
+    }
+    assert_eq!(
+        table.parts_warning.as_deref(),
+        Some("Bigger than its stock: Block")
+    );
+}
+
+#[test]
+fn no_oversize_row_means_no_warning() {
+    let (model, _) = cabinet();
+    let table = cut_list_table(&model, &Scope::Model, inches());
+    assert!(table.parts_oversize.iter().all(|f| !f));
+    assert_eq!(table.parts_oversize.len(), table.parts.len());
+    assert_eq!(table.parts_warning, None);
+}
+
+#[test]
+fn several_oversize_rows_are_listed_by_name_in_row_order() {
+    let mut model = stocked();
+    let item = model.stock_items().next().map(|(id, _)| id).unwrap();
+    let (slab, _) = board(&mut model, "Slab", v(30.0 * IN, 5.0 * IN, 1.0 * IN));
+    model
+        .set_made_from(slab, Some(item), &mut ModelEdit::new())
+        .unwrap();
+    place_root(&mut model, slab, DMat4::IDENTITY);
+    let table = cut_list_table(&model, &Scope::Model, inches());
+    let names: Vec<&str> = table
+        .parts
+        .iter()
+        .zip(&table.parts_oversize)
+        .filter(|(_, f)| **f)
+        .map(|(r, _)| r[1].as_str())
+        .collect();
+    assert_eq!(names.len(), 2, "{:?}", table.parts);
+    assert_eq!(
+        table.parts_warning,
+        Some(format!("Bigger than its stock: {}", names.join(", ")))
+    );
+}
+
+#[test]
+fn the_csv_has_stock_ends_and_a_warning_column() {
+    let csv = to_csv(&cut_list_table(&stocked(), &Scope::Model, inches()));
+    let first = csv.split("\r\n").next().unwrap();
+    assert_eq!(
+        first,
+        "Qty,Name,Stock,Length (in),Width (in),Thickness (in),Material,Ends,Warning"
+    );
+    assert!(
+        csv.contains(",2x4 SPF,30,3.5,1.5,,45° miter one end,\r\n"),
+        "{csv}"
+    );
+    assert!(
+        csv.contains("1,Block,2x4 SPF,30,3,2,,,Bigger than its stock\r\n"),
+        "{csv}"
+    );
+    assert!(csv.contains("1,Rail,,24,2,1,,,\r\n"), "{csv}");
+}
+
+#[test]
+fn csv_marks_only_the_flagged_rows() {
+    let mut table = small_table();
+    table.parts.push(
+        ["1", "Slab", "2x4 SPF", "30", "5", "1", "", ""]
+            .map(String::from)
+            .to_vec(),
+    );
+    table.parts_oversize = vec![false, true];
+    let csv = to_csv(&table);
+    assert!(csv.contains("45° miter one end,\r\n"), "{csv}");
+    assert!(
+        csv.contains("1,Slab,2x4 SPF,30,5,1,,,Bigger than its stock\r\n"),
+        "{csv}"
+    );
 }

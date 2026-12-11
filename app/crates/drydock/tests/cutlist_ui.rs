@@ -45,21 +45,25 @@ fn table() -> CutListTable {
         parts_header: [
             "Qty",
             "Name",
+            "Stock",
             "Length (in)",
             "Width (in)",
             "Thickness (in)",
             "Material",
+            "Ends",
         ]
         .map(String::from)
         .to_vec(),
         parts: vec![
-            ["2", "Side", "30", "5.5", "0.75", "Oak"]
+            ["2", "Side", "", "30", "5.5", "0.75", "Oak", ""]
                 .map(String::from)
                 .to_vec(),
-            ["1", "Top", "48", "24", "0.75", "Birch ply"]
+            ["1", "Top", "", "48", "24", "0.75", "Birch ply", ""]
                 .map(String::from)
                 .to_vec(),
         ],
+        parts_oversize: vec![false, false],
+        parts_warning: None,
         materials_header: ["Material", "Thickness (in)", "Amount", "Unit"]
             .map(String::from)
             .to_vec(),
@@ -109,10 +113,12 @@ fn the_window_shows_both_tables() {
     for header in [
         "Qty",
         "Name",
+        "Stock",
         "Length (in)",
         "Width (in)",
         "Thickness (in)",
         "Material",
+        "Ends",
     ] {
         h.get_by_label(header);
     }
@@ -165,4 +171,48 @@ fn an_empty_cut_list_says_so() {
     h.state_mut().table.materials.clear();
     h.run();
     h.get_by_label("No parts");
+}
+
+fn stocked_table() -> CutListTable {
+    let mut t = table();
+    t.parts.push(
+        [
+            "1",
+            "Block",
+            "2x4 SPF",
+            "30",
+            "3",
+            "2",
+            "",
+            "45\u{b0} miter one end",
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    t.parts_oversize = vec![false, false, true];
+    t.parts_warning = Some("Bigger than its stock: Block".to_string());
+    t
+}
+
+#[test]
+fn stock_and_end_cuts_are_cells_of_the_parts_table() {
+    let mut h = harness(true, false);
+    h.state_mut().table = stocked_table();
+    h.run();
+    h.get_by_label("2x4 SPF");
+    h.get_by_label("45\u{b0} miter one end");
+}
+
+#[test]
+fn an_oversize_row_gets_a_warning_line_under_the_parts_table() {
+    let mut h = harness(true, false);
+    h.state_mut().table = stocked_table();
+    h.run();
+    h.get_by_label("Bigger than its stock: Block");
+}
+
+#[test]
+fn no_warning_line_without_oversize_rows() {
+    let h = harness(true, false);
+    assert!(h.query_by_label_contains("Bigger than its stock").is_none());
 }

@@ -4,6 +4,7 @@
 //! The Cut List window: the parts table and the materials list in the model's units, the
 //! "Selection only" box and "Save as CSV..." (`docs/specs/m14-cutlist-ui.md`).
 
+use drydock_kernel::board::end_cut_text;
 use drydock_kernel::cutlist::{MaterialLine, Scope, cut_list, materials_list};
 use drydock_kernel::model::{MaterialId, Model};
 use std::collections::HashMap;
@@ -35,11 +36,15 @@ pub struct MaterialsRow {
 /// The window's two tables as text, ready to show or write.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CutListTable {
-    /// Qty, Name, Length, Width, Thickness, Material; the three sizes carry the unit, such
-    /// as `Length (in)`.
+    /// Qty, Name, Stock, Length, Width, Thickness, Material, Ends; the three sizes carry the
+    /// unit, such as `Length (in)`.
     pub parts_header: Vec<String>,
-    /// One `Vec` of six cells per cut list row.
+    /// One `Vec` of eight cells per cut list row.
     pub parts: Vec<Vec<String>>,
+    /// One flag per row of `parts`: the row is bigger than its stock (`CutRow::oversize`).
+    pub parts_oversize: Vec<bool>,
+    /// `Bigger than its stock: <row names>` when any row is oversize, else `None`.
+    pub parts_warning: Option<String>,
     /// Material, Thickness, Amount, Unit; Thickness carries the unit like the parts header.
     pub materials_header: Vec<String>,
     pub materials: Vec<MaterialsRow>,
@@ -91,10 +96,12 @@ pub fn cut_list_table(model: &Model, scope: &Scope, format: LengthFormat) -> Cut
     let parts_header = vec![
         "Qty".to_string(),
         "Name".to_string(),
+        "Stock".to_string(),
         format!("Length{suffix}"),
         format!("Width{suffix}"),
         format!("Thickness{suffix}"),
         "Material".to_string(),
+        "Ends".to_string(),
     ];
     let parts = rows
         .iter()
@@ -102,13 +109,27 @@ pub fn cut_list_table(model: &Model, scope: &Scope, format: LengthFormat) -> Cut
             vec![
                 row.quantity.to_string(),
                 row.name.clone(),
+                row.stock
+                    .and_then(|id| model.stock_item(id))
+                    .map(|item| item.name.clone())
+                    .unwrap_or_default(),
                 size_cell(row.size.x, format),
                 size_cell(row.size.y, format),
                 size_cell(row.size.z, format),
                 material_name(model, row.material).unwrap_or("").to_string(),
+                end_cut_text(&row.ends),
             ]
         })
         .collect();
+    let parts_oversize: Vec<bool> = rows.iter().map(|row| row.oversize).collect();
+    let flagged: Vec<&str> = rows
+        .iter()
+        .zip(&parts_oversize)
+        .filter(|(_, flag)| **flag)
+        .map(|(row, _)| row.name.as_str())
+        .collect();
+    let parts_warning =
+        (!flagged.is_empty()).then(|| format!("Bigger than its stock: {}", flagged.join(", ")));
 
     let materials_header = vec![
         "Material".to_string(),
@@ -174,6 +195,8 @@ pub fn cut_list_table(model: &Model, scope: &Scope, format: LengthFormat) -> Cut
     CutListTable {
         parts_header,
         parts,
+        parts_oversize,
+        parts_warning,
         materials_header,
         materials,
     }
@@ -202,9 +225,17 @@ fn csv_record(fields: &[String]) -> String {
 /// The tables as CSV text (RFC 4180; see the spec).
 pub fn to_csv(table: &CutListTable) -> String {
     let mut out = String::new();
-    out.push_str(&csv_record(&table.parts_header));
-    for row in &table.parts {
-        out.push_str(&csv_record(row));
+    let mut header = table.parts_header.clone();
+    header.push("Warning".to_string());
+    out.push_str(&csv_record(&header));
+    for (row, flag) in table.parts.iter().zip(table.parts_oversize.iter()) {
+        let mut record = row.clone();
+        record.push(if *flag {
+            "Bigger than its stock".to_string()
+        } else {
+            String::new()
+        });
+        out.push_str(&csv_record(&record));
     }
     out.push_str("\r\n");
     out.push_str(&csv_record(&table.materials_header));
@@ -266,33 +297,31 @@ pub fn cut_list_ui(
     });
 
     let mut used: HashMap<String, usize> = HashMap::new();
-    for cell in table
-        .parts_header
-        .iter()
-        .chain(table.parts.iter().flatten())
-    {
-        *used.entry(cell.clone()).or_insert(0) += 1;
-    }
 
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.heading("Parts");
         if table.parts.is_empty() {
             ui.label("No parts");
         } else {
+            let warning_color = ui.visuals().warn_fg_color;
             egui::Grid::new("cut_list_parts")
                 .striped(true)
                 .show(ui, |ui| {
                     for cell in &table.parts_header {
-                        ui.label(egui::RichText::new(cell).strong());
+                        material_cell(ui, cell, true, false, warning_color, &mut used);
                     }
                     ui.end_row();
-                    for row in &table.parts {
+                    for (index, row) in table.parts.iter().enumerate() {
+                        let flag = table.parts_oversize.get(index).copied().unwrap_or(false);
                         for cell in row {
-                            ui.label(cell);
+                            material_cell(ui, cell, false, flag, warning_color, &mut used);
                         }
                         ui.end_row();
                     }
                 });
+            if let Some(warning) = &table.parts_warning {
+                ui.label(egui::RichText::new(warning).color(warning_color));
+            }
         }
 
         if !table.materials.is_empty() {
