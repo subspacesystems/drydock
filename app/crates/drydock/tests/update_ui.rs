@@ -644,7 +644,15 @@ fn a_manual_check_downloads_nothing_either() {
     let mut h = harness(r.ui);
     h.state_mut().ui.open_dialog();
     wait(&mut h, "available", is_available);
+    let before = fake.calls();
     h.get_by_label("Check now").click();
+    // The click is handled on the next frame and the check runs on the updater's thread, so
+    // wait for it to end rather than sleeping: the updater sets Checking before its first
+    // request, so once a request was made, Available means the second check is done.
+    wait(&mut h, "the second check", |ui| {
+        fake.calls() > before && is_available(ui)
+    });
+    // Time for a download that shouldn't start to show up.
     std::thread::sleep(Duration::from_millis(300));
     h.run();
     assert!(is_available(&h.state().ui));
