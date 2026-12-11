@@ -6,6 +6,10 @@ The Cut List counts what the model needs: its parts and the materials to buy. Op
 
 A part is a group or component that has faces of its own. One that only holds other parts is an assembly, not a part; the cut list looks inside it and counts its parts. Each part's size is its bounding box: length, width and thickness, largest to smallest. Parts with the same name, material and size share one row, with a quantity.
 
+The table has eight columns: Qty, Name, Stock, Length, Width, Thickness, Material and Ends. The Stock column names the stock item the part is cut from; boards and panels made with the Board and Panel tools show it right under their stock item, and a part with no stock item leaves the cell blank. The Ends column shows the part's end cuts, such as `45° miter one end`, and is blank when both ends are square.
+
+A part that is bigger than the stock item it is made from is drawn in the warning colour, and a line under the table names the parts: `Bigger than its stock: <names>`. The CSV file gets a ninth Warning column that says `Bigger than its stock` for each such part.
+
 Tick Selection only to count just what is selected. The box needs something selected; with nothing selected it is disabled. Save as CSV... writes the two tables to a file: the parts first, then a blank line, then the materials.
 
 ## Materials
