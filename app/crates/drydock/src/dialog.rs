@@ -245,6 +245,10 @@ pub struct DialogWindow<'a> {
 /// Space kept free of a dialog window's height on the monitor (title bar, panels), in points.
 pub const SCREEN_MARGIN: f32 = 80.0;
 
+/// The finite height a real-window dialog's content is measured with, in points, so that inner
+/// scroll areas report their natural height instead of the window's current height.
+const FIT_CONTENT_HEIGHT: f32 = 10_000.0;
+
 /// A dialog window's height and whether its content scrolls (`docs/specs/m11-dialog-fit-content.md`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DialogFit {
@@ -416,6 +420,9 @@ fn dialog_window_impl(
             }
         }
     } else {
+        if !ctx.fonts(|fonts| fonts.families().contains(&crate::look::medium())) {
+            ctx.set_fonts(crate::look::font_definitions());
+        }
         let shown_id = viewport_id.0.with("dialog-shown");
         if !ctx.data_mut(|data| *data.get_temp_mut_or(shown_id, false)) {
             ctx.data_mut(|data| data.insert_temp(shown_id, true));
@@ -465,7 +472,11 @@ fn dialog_window_impl(
                         .content_size
                         .y
                 } else {
-                    ui.scope(|ui| {
+                    let max_rect = egui::Rect::from_min_size(
+                        ui.cursor().min,
+                        egui::vec2(ui.available_width(), FIT_CONTENT_HEIGHT),
+                    );
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(max_rect), |ui| {
                         if let Some(content) = content.take() {
                             content(ui);
                         }
