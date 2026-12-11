@@ -37,22 +37,35 @@ const COLUMN_ROWS: usize = 16;
 
 fn table() -> CutListTable {
     let cells = |row: usize| -> Vec<String> {
-        ["1", &format!("Part {row}"), "24", "3.5", "0.75", "Oak"]
-            .map(String::from)
-            .to_vec()
+        [
+            "1",
+            &format!("Part {row}"),
+            "",
+            "24",
+            "3.5",
+            "0.75",
+            "Oak",
+            "",
+        ]
+        .map(String::from)
+        .to_vec()
     };
     CutListTable {
         parts_header: [
             "Qty",
             "Name",
+            "Stock",
             "Length (in)",
             "Width (in)",
             "Thickness (in)",
             "Material",
+            "Ends",
         ]
         .map(String::from)
         .to_vec(),
         parts: (0..PART_ROWS).map(cells).collect(),
+        parts_oversize: vec![false; PART_ROWS],
+        parts_warning: None,
         materials_header: ["Material", "Thickness (in)", "Amount", "Unit"]
             .map(String::from)
             .to_vec(),
