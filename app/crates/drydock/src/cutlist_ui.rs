@@ -35,11 +35,15 @@ pub struct MaterialsRow {
 /// The window's two tables as text, ready to show or write.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CutListTable {
-    /// Qty, Name, Length, Width, Thickness, Material; the three sizes carry the unit, such
-    /// as `Length (in)`.
+    /// Qty, Name, Stock, Length, Width, Thickness, Material, Ends; the three sizes carry the
+    /// unit, such as `Length (in)`.
     pub parts_header: Vec<String>,
-    /// One `Vec` of six cells per cut list row.
+    /// One `Vec` of eight cells per cut list row.
     pub parts: Vec<Vec<String>>,
+    /// One flag per row of `parts`: the row is bigger than its stock (`CutRow::oversize`).
+    pub parts_oversize: Vec<bool>,
+    /// `Bigger than its stock: <row names>` when any row is oversize, else `None`.
+    pub parts_warning: Option<String>,
     /// Material, Thickness, Amount, Unit; Thickness carries the unit like the parts header.
     pub materials_header: Vec<String>,
     pub materials: Vec<MaterialsRow>,
@@ -174,6 +178,8 @@ pub fn cut_list_table(model: &Model, scope: &Scope, format: LengthFormat) -> Cut
     CutListTable {
         parts_header,
         parts,
+        parts_oversize: Vec::new(),
+        parts_warning: None,
         materials_header,
         materials,
     }
