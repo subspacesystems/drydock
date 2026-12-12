@@ -298,7 +298,11 @@ pub fn cut_list_ui(
 
     let mut used: HashMap<String, usize> = HashMap::new();
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    let window = ui.ctx().content_rect();
+    let measuring =
+        ui.max_rect().height() > window.height() || ui.max_rect().width() > window.width();
+    let scroll = egui::ScrollArea::both().auto_shrink([true, measuring]);
+    scroll.show(ui, |ui| {
         ui.heading("Parts");
         if table.parts.is_empty() {
             ui.label("No parts");
@@ -356,7 +360,7 @@ pub fn cut_list_window(
 ) -> CutListEvent {
     let mut event = CutListEvent::None;
     let mut selection_only = dialog.selection_only;
-    dialog::dialog_window(
+    dialog::dialog_window_fit_width(
         ctx,
         &DialogWindow {
             title: "Cut List",
