@@ -2036,7 +2036,42 @@ impl Editor {
             self.message = Some(message.clone());
             return Err(message);
         }
-        let id = self.import_component(model, source, name)?;
+        let existing = model.sources().find_map(|(target, source)| {
+            if source == &from
+                && let SourceTarget::Definition(id) = target
+            {
+                return Some(id);
+            }
+            None
+        });
+        if let Some(id) = existing
+            && let Some(info) = model.definition(id)
+            && !info.group
+        {
+            self.place_definition(model, id);
+            self.message = None;
+            return Ok(id);
+        }
+        let id = match copy::import_library_item(
+            model,
+            source,
+            name,
+            &mut self.undo,
+            "Import Component",
+        ) {
+            Ok(id) => id,
+            Err(copy::CopyError::Empty) => {
+                let message = "Nothing to import".to_string();
+                self.message = Some(message.clone());
+                return Err(message);
+            }
+            Err(error) => {
+                let message = crate::model_source::import_failure_message(name, &error);
+                self.message = Some(message.clone());
+                return Err(message);
+            }
+        };
+        self.place_definition(model, id);
         let mut log = ModelEdit::new();
         let _ = model.set_source(SourceTarget::Definition(id), Some(from), &mut log);
         let _ = self.undo.extend_last(log);

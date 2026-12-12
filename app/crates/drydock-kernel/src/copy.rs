@@ -878,6 +878,17 @@ pub fn import_component(
     undo: &mut UndoStack,
     label: &str,
 ) -> Result<DefinitionId, CopyError> {
+    import_inner(model, source, name, undo, label, None)
+}
+
+fn import_inner(
+    model: &mut Model,
+    source: &Model,
+    name: &str,
+    undo: &mut UndoStack,
+    label: &str,
+    unwrap: Option<DefinitionId>,
+) -> Result<DefinitionId, CopyError> {
     let source_root = source.root();
     if source_root.geometry().edge_count() == 0
         && source_root.geometry().face_count() == 0
@@ -921,14 +932,52 @@ pub fn import_component(
         }
     };
 
-    let component = model.add_definition(
-        DefinitionInfo {
-            name: unique_definition_name(model, name, false),
-            group: false,
-        },
-        &mut edit,
-    );
-    let definitions: BTreeSet<DefinitionId> = clip.definitions().map(|(id, _)| id).collect();
+    let (component, definitions) = match unwrap {
+        Some(definition) => {
+            let Some(clip_body) = clip.body(BodyId::Definition(definition)) else {
+                return Err(CopyError::Empty);
+            };
+            if clip_body.geometry().edge_count() == 0
+                && clip_body.geometry().face_count() == 0
+                && clip_body.instances().next().is_none()
+            {
+                return Err(CopyError::Empty);
+            }
+            let component = model.add_definition(
+                DefinitionInfo {
+                    name: unique_definition_name(model, name, false),
+                    group: false,
+                },
+                &mut edit,
+            );
+            if let Err(error) = carry_definition_meta(model, component, clip, definition, &mut edit)
+            {
+                rollback(model, &edit);
+                return Err(CopyError::Model(error));
+            }
+            if let Err(error) =
+                carry_definition_stock(model, component, clip, definition, &stock_map, &mut edit)
+            {
+                rollback(model, &edit);
+                return Err(CopyError::Model(error));
+            }
+            let mut definitions = reachable_definitions(clip, [definition]);
+            definitions.remove(&definition);
+            (component, definitions)
+        }
+        None => {
+            let component = model.add_definition(
+                DefinitionInfo {
+                    name: unique_definition_name(model, name, false),
+                    group: false,
+                },
+                &mut edit,
+            );
+            let definitions: BTreeSet<DefinitionId> =
+                clip.definitions().map(|(id, _)| id).collect();
+            (component, definitions)
+        }
+    };
     let mut definition_map = BTreeMap::new();
     for definition in definition_order(clip, &definitions) {
         let Some(info) = clip.definition(definition) else {
@@ -975,21 +1024,47 @@ pub fn import_component(
         );
     }
 
-    let ids = match copy_body_into(
-        model,
-        BodyId::Definition(component),
-        clip.root(),
-        &definition_map,
-        &material_map,
-        &mut edit,
-    ) {
-        Ok(ids) => ids,
-        Err(error) => {
+    if let Some(definition) = unwrap {
+        let Some(clip_body) = clip.body(BodyId::Definition(definition)) else {
             rollback(model, &edit);
-            return Err(CopyError::Model(error));
-        }
-    };
-    body_map.insert(BodyId::Root, (BodyId::Definition(component), ids));
+            return Err(CopyError::Model(ModelError::MissingDefinition(definition)));
+        };
+        let ids = match copy_body_into(
+            model,
+            BodyId::Definition(component),
+            clip_body,
+            &definition_map,
+            &material_map,
+            &mut edit,
+        ) {
+            Ok(ids) => ids,
+            Err(error) => {
+                rollback(model, &edit);
+                return Err(CopyError::Model(error));
+            }
+        };
+        definition_map.insert(definition, component);
+        body_map.insert(
+            BodyId::Definition(definition),
+            (BodyId::Definition(component), ids),
+        );
+    } else {
+        let ids = match copy_body_into(
+            model,
+            BodyId::Definition(component),
+            clip.root(),
+            &definition_map,
+            &material_map,
+            &mut edit,
+        ) {
+            Ok(ids) => ids,
+            Err(error) => {
+                rollback(model, &edit);
+                return Err(CopyError::Model(error));
+            }
+        };
+        body_map.insert(BodyId::Root, (BodyId::Definition(component), ids));
+    }
 
     let carried: Vec<ModelViolation> = carried
         .iter()
@@ -1013,8 +1088,18 @@ pub fn import_component(
 /// no edges and no faces and exactly one instance, and that instance's definition `d` is a
 /// component (not a group). Otherwise `None`. Behaviour: `docs/specs/m14-library-insert-unwrap.md`.
 pub fn sole_definition(source: &Model) -> Option<DefinitionId> {
-    let _ = source;
-    unimplemented!("m14-library-insert-unwrap")
+    let root = source.root();
+    if root.geometry().edge_count() != 0 || root.geometry().face_count() != 0 {
+        return None;
+    }
+    let mut instances = root.instances();
+    let (_, instance) = instances.next()?;
+    if instances.next().is_some() {
+        return None;
+    }
+    let definition = instance.definition;
+    let info = source.definition(definition)?;
+    if info.group { None } else { Some(definition) }
 }
 
 /// Import a library component's model. When `sole_definition(source)` is `Some(d)`, `d`
@@ -1033,6 +1118,8 @@ pub fn import_library_item(
     undo: &mut UndoStack,
     label: &str,
 ) -> Result<DefinitionId, CopyError> {
-    let _ = (model, source, name, undo, label);
-    unimplemented!("m14-library-insert-unwrap")
+    match sole_definition(source) {
+        Some(definition) => import_inner(model, source, name, undo, label, Some(definition)),
+        None => import_component(model, source, name, undo, label),
+    }
 }
