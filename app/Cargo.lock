@@ -799,7 +799,9 @@ dependencies = [
 name = "drydock-library"
 version = "0.13.4"
 dependencies = [
+ "drydock-kernel",
  "drydock-net",
+ "image",
  "serde",
  "serde_json",
  "sha2 0.10.9",
