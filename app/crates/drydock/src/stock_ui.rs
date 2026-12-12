@@ -11,7 +11,7 @@ use drydock_kernel::model::{MaterialId, Model};
 use drydock_kernel::stock_items::{
     Grain, MAX_STOCK_LENGTHS, StockId, StockItem, StockKind, stock_item_is_good,
 };
-use drydock_kernel::units::meters_per;
+use drydock_kernel::units::{Unit, meters_per};
 use eframe::egui;
 
 use crate::cutlist_ui::{header_suffix, size_cell};
@@ -52,17 +52,29 @@ pub struct StockForm {
     pub source: Option<Source>,
 }
 
+/// The default board size of a metric model: 19 x 89 mm.
+const METRIC_BOARD_SIZE: (f64, f64) = (0.019, 0.089);
+/// The default stock thickness for an inch model: 3/4 in.
+const IMPERIAL_STOCK_THICKNESS: f64 = 0.01905;
+/// The default board width for an inch model: 3-1/2 in.
+const IMPERIAL_BOARD_WIDTH: f64 = 0.0889;
+
 impl StockForm {
-    /// A new board item: no name, thickness 0.019 m, width 0.089 m, no lengths, grain along
-    /// the length, no material.
-    pub fn new_board() -> StockForm {
+    /// A new board item: no name, no lengths, grain along the length, no material. Sizes
+    /// depend on `unit` (the model's input unit): `Inch` and `Foot` start at 3/4 x 3-1/2 in
+    /// (0.01905 x 0.0889 m); the metric units at 0.019 x 0.089 m.
+    pub fn new_board(unit: Unit) -> StockForm {
+        let (thickness, width) = match unit {
+            Unit::Inch | Unit::Foot => (IMPERIAL_STOCK_THICKNESS, IMPERIAL_BOARD_WIDTH),
+            _ => METRIC_BOARD_SIZE,
+        };
         StockForm {
             editing: None,
             name: String::new(),
             nominal: String::new(),
             sheet: false,
-            thickness: 0.019,
-            width: 0.089,
+            thickness,
+            width,
             length: drydock_kernel::model::DEFAULT_SHEET_SIZE.y,
             lengths: Vec::new(),
             grain: Grain::Length,
@@ -71,13 +83,14 @@ impl StockForm {
         }
     }
 
-    /// A new sheet item: no name, thickness 0.019 m, the default sheet size
-    /// (`DEFAULT_SHEET_SIZE`, width x and length y), grain along the length, no material.
-    pub fn new_sheet() -> StockForm {
+    /// A new sheet item: no name, the default sheet size (`DEFAULT_SHEET_SIZE`, width x and
+    /// length y), grain along the length, no material. Thickness: 3/4 in (0.01905 m) for
+    /// `Inch` and `Foot`, 0.019 m for the metric units.
+    pub fn new_sheet(unit: Unit) -> StockForm {
         StockForm {
             sheet: true,
             width: drydock_kernel::model::DEFAULT_SHEET_SIZE.x,
-            ..StockForm::new_board()
+            ..StockForm::new_board(unit)
         }
     }
 
@@ -85,8 +98,8 @@ impl StockForm {
     /// board's `width` and `lengths`; the unused ones stay at the `new_board` defaults).
     pub fn edit(id: StockId, item: &StockItem) -> StockForm {
         let mut form = match item.kind {
-            StockKind::Sheet { .. } => StockForm::new_sheet(),
-            StockKind::Board { .. } => StockForm::new_board(),
+            StockKind::Sheet { .. } => StockForm::new_sheet(Unit::Meter),
+            StockKind::Board { .. } => StockForm::new_board(Unit::Meter),
         };
         form.editing = Some(id);
         form.name = item.name.clone();
@@ -287,10 +300,10 @@ pub fn stock_ui(ui: &mut egui::Ui, dialog: &mut StockDialog, model: &Model) -> S
 
     ui.horizontal(|ui| {
         if ui.button("Add Board...").clicked() {
-            dialog.form = Some(StockForm::new_board());
+            dialog.form = Some(StockForm::new_board(model.length_format().input_unit()));
         }
         if ui.button("Add Sheet...").clicked() {
-            dialog.form = Some(StockForm::new_sheet());
+            dialog.form = Some(StockForm::new_sheet(model.length_format().input_unit()));
         }
         let selected = dialog.selected;
         if ui
