@@ -288,7 +288,7 @@ impl ThumbCache {
                 .map_err(|error| error.to_string())
                 .and_then(|answer| decode_thumbnail(&answer.value));
             let _ = tx.send(Done { hash, result });
-            ctx.request_repaint();
+            crate::library_panel::request_library_repaint(&ctx);
         });
     }
 

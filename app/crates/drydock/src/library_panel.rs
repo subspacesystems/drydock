@@ -21,7 +21,9 @@ use drydock_kernel::stock_items::StockItem;
 use drydock_library::{CategoryTree, Kind};
 use eframe::egui;
 
-use crate::dialog::{DialogWindow, dialog_window, field_label, focus_when_window_active};
+use crate::dialog::{
+    DialogWindow, dialog_viewport_id, dialog_window, field_label, focus_when_window_active,
+};
 use crate::editor::Editor;
 use crate::library_source::{LibraryEntry, LibraryMaterial, LibrarySource, entry_id};
 use crate::library_thumbs::ThumbCache;
@@ -233,7 +235,7 @@ impl LibraryPanel {
     /// and return at once; it also reads the tab's category tree. A search still running is
     /// superseded: its result is dropped. Clears `selected`, `status` and `error`. Does nothing
     /// but set `error` ("The library is not available") when there is no source. The thread
-    /// calls `ctx.request_repaint()` when it is done.
+    /// calls [`request_library_repaint`] when it is done.
     pub fn search(&mut self, ctx: &egui::Context) {
         self.thumbs.retry_failed();
         let Some(source) = self.source.clone() else {
@@ -266,7 +268,7 @@ impl LibraryPanel {
                 })
             })();
             let _ = tx.send(Reply::Search { serial, result });
-            ctx.request_repaint();
+            request_library_repaint(&ctx);
         });
     }
 
@@ -343,7 +345,7 @@ impl LibraryPanel {
                 )),
             };
             let _ = tx.send(Reply::Fetch { result });
-            ctx.request_repaint();
+            request_library_repaint(&ctx);
         });
     }
 
@@ -621,13 +623,45 @@ pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
     }
 }
 
-/// [`library_ui`] in a dialog window titled "Library" while `panel.open`.
+/// The title of the Library dialog window (its viewport id is `dialog_viewport_id` of it).
+pub const LIBRARY_TITLE: &str = "Library";
+
+/// The viewports a finished library job must repaint: the main window first (it polls the
+/// panel for fetched items) and then the Library dialog's own viewport, in this order.
+pub fn library_repaint_ids() -> [egui::ViewportId; 2] {
+    [egui::ViewportId::ROOT, dialog_viewport_id(LIBRARY_TITLE)]
+}
+
+/// Ask for a repaint of every viewport in [`library_repaint_ids`] with `request_repaint_of`.
+/// Safe to call from a worker thread. Worker jobs call this instead of `ctx.request_repaint()`,
+/// which repaints only the viewport that was active when it was called.
+pub fn request_library_repaint(ctx: &egui::Context) {
+    // egui coalesces repaint requests: while a request is still pending (and no frame has
+    // consumed it, as in a headless context that never runs a pass) another request does not
+    // reach the integration callback. Drain the pending request so every worker completion is
+    // reported, then ask for the repaint itself.
+    let headless = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT) == 0;
+    for id in library_repaint_ids() {
+        if headless && ctx.has_requested_repaint_for(&id) {
+            let _ = ctx.run_logic(
+                &egui::RawInput {
+                    viewport_id: id,
+                    ..Default::default()
+                },
+                |_| {},
+            );
+        }
+        ctx.request_repaint_of(id);
+    }
+}
+
+/// [`library_ui`] in a dialog window titled [`LIBRARY_TITLE`] while `panel.open`.
 pub fn library_window(ctx: &egui::Context, panel: &mut LibraryPanel) {
     let mut open = panel.open;
     dialog_window(
         ctx,
         &DialogWindow {
-            title: "Library",
+            title: LIBRARY_TITLE,
             size: egui::vec2(640.0, 460.0),
         },
         &mut open,
