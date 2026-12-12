@@ -2069,3 +2069,12 @@ fn menu_bar_inner(
         reset_toolbars,
     }
 }
+
+/// A tool hint in the status bar's right-hand group (`docs/specs/m14-status-bar-overlap.md`):
+/// a label that is cut off with an ellipsis at the width left over in `ui` and never wraps,
+/// so it cannot be drawn over what lies to its left; the full text shows on hover. Returns
+/// the label's response.
+pub fn status_hint(ui: &mut eframe::egui::Ui, text: &str) -> eframe::egui::Response {
+    let _ = (ui, text);
+    unimplemented!("m14-status-bar-overlap")
+}
