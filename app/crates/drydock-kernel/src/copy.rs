@@ -1008,3 +1008,31 @@ pub fn import_component(
     undo.push(label, edit);
     Ok(component)
 }
+
+/// The definition a library component's model stands for: `Some(d)` when `source`'s root has
+/// no edges and no faces and exactly one instance, and that instance's definition `d` is a
+/// component (not a group). Otherwise `None`. Behaviour: `docs/specs/m14-library-insert-unwrap.md`.
+pub fn sole_definition(source: &Model) -> Option<DefinitionId> {
+    let _ = source;
+    unimplemented!("m14-library-insert-unwrap")
+}
+
+/// Import a library component's model. When `sole_definition(source)` is `Some(d)`, `d`
+/// itself becomes the new component definition: named `name` made unique by
+/// `unique_definition_name` (blank = "Component"), holding a copy of `d`'s body, keeping `d`'s
+/// own source, attributes, "made from" and board parameters, with every definition, material
+/// and stock item it reaches brought along as `import_component` brings them; the root
+/// instance and its transform are not copied. `Err(Empty)` when `d`'s body has no edge, face
+/// or instance. Every other `source` goes to `import_component` unchanged. One undo step
+/// labelled `label`; on any error the model and the undo stack are unchanged. Behaviour:
+/// `docs/specs/m14-library-insert-unwrap.md`.
+pub fn import_library_item(
+    model: &mut Model,
+    source: &Model,
+    name: &str,
+    undo: &mut UndoStack,
+    label: &str,
+) -> Result<DefinitionId, CopyError> {
+    let _ = (model, source, name, undo, label);
+    unimplemented!("m14-library-insert-unwrap")
+}
