@@ -249,6 +249,10 @@ pub const SCREEN_MARGIN: f32 = 80.0;
 /// scroll areas report their natural height instead of the window's current height.
 const FIT_CONTENT_HEIGHT: f32 = 10_000.0;
 
+/// The finite width a width-fitting real-window dialog's content is measured with, in points,
+/// so that grids report their natural width instead of the window's current width.
+const FIT_CONTENT_WIDTH: f32 = 10_000.0;
+
 /// A dialog window's height and whether its content scrolls (`docs/specs/m11-dialog-fit-content.md`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DialogFit {
@@ -275,6 +279,20 @@ pub fn fit_height(content_height: f32, monitor_height: Option<f32>) -> DialogFit
         height,
         scroll: false,
     }
+}
+
+/// The window width for content that needs `content_width` points (panel margins included)
+/// in a dialog whose default width is `window_width`: the larger of the two, at most
+/// `monitor_width - SCREEN_MARGIN` when `monitor_width` is known and above [`SCREEN_MARGIN`].
+/// Unknown or unusable monitor widths do not cap.
+pub fn fit_width(content_width: f32, window_width: f32, monitor_width: Option<f32>) -> f32 {
+    let width = content_width.max(0.0).max(window_width);
+    if let Some(monitor_width) = monitor_width
+        && monitor_width > SCREEN_MARGIN
+    {
+        return width.min(monitor_width - SCREEN_MARGIN);
+    }
+    width
 }
 
 /// Whether a window whose inner height is `current` should be sent `target`: only when they
@@ -335,7 +353,37 @@ pub fn dialog_window(
     open: &mut bool,
     content: impl FnOnce(&mut egui::Ui),
 ) {
-    dialog_window_impl(ctx, egui::Id::NULL, window, open, false, false, content);
+    dialog_window_impl(
+        ctx,
+        egui::Id::NULL,
+        window,
+        open,
+        false,
+        false,
+        false,
+        content,
+    );
+}
+
+/// Like [`dialog_window`], but a real-window dialog widens to fit its content
+/// (`docs/specs/m14-cutlist-width.md`), capped at the monitor less [`SCREEN_MARGIN`]. Embedded
+/// (`ctx.embed_viewports()`), it behaves like [`dialog_window`].
+pub fn dialog_window_fit_width(
+    ctx: &egui::Context,
+    window: &DialogWindow<'_>,
+    open: &mut bool,
+    content: impl FnOnce(&mut egui::Ui),
+) {
+    dialog_window_impl(
+        ctx,
+        egui::Id::NULL,
+        window,
+        open,
+        false,
+        false,
+        true,
+        content,
+    );
 }
 
 /// Like [`dialog_window`], but modal (`docs/specs/m11-modal-window.md`): while `*open`, the
@@ -351,7 +399,7 @@ pub fn modal_dialog_window(
     open: &mut bool,
     content: impl FnOnce(&mut egui::Ui),
 ) {
-    dialog_window_impl(ctx, id, window, open, true, false, content);
+    dialog_window_impl(ctx, id, window, open, true, false, false, content);
 }
 
 /// A modal for the shared prompts: embedded, a click outside answers it too.
@@ -362,10 +410,12 @@ pub(crate) fn modal_prompt_window(
     open: &mut bool,
     content: impl FnOnce(&mut egui::Ui),
 ) {
-    dialog_window_impl(ctx, id, window, open, true, true, content);
+    dialog_window_impl(ctx, id, window, open, true, true, false, content);
 }
 
-/// The shared body of [`dialog_window`] and [`modal_dialog_window`].
+/// The shared body of [`dialog_window`], [`dialog_window_fit_width`] and
+/// [`modal_dialog_window`].
+#[allow(clippy::too_many_arguments)]
 fn dialog_window_impl(
     ctx: &egui::Context,
     id: egui::Id,
@@ -373,6 +423,7 @@ fn dialog_window_impl(
     open: &mut bool,
     modal: bool,
     close_on_outside: bool,
+    width_fit: bool,
     content: impl FnOnce(&mut egui::Ui),
 ) {
     let viewport_id = dialog_viewport_id(window.title);
@@ -457,24 +508,32 @@ fn dialog_window_impl(
         let scroll_id = viewport_id.0.with("dialog-fit-scroll");
         let mut scroll = ctx.data_mut(|data| *data.get_temp_mut_or(scroll_id, false));
         ctx.show_viewport_immediate(viewport_id, builder, |ui, _class| {
-            let monitor_height = ui.input(|input| input.viewport().monitor_size.map(|size| size.y));
+            let monitor = ui.input(|input| input.viewport().monitor_size);
+            let monitor_height = monitor.map(|size| size.y);
+            let monitor_width = monitor.map(|size| size.x);
             let frame = egui::Frame::central_panel(ui.style());
-            let margin_height = frame.total_margin().sum().y;
+            let margin = frame.total_margin();
+            let margin_height = margin.sum().y;
+            let margin_width = margin.sum().x;
             let panel = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
                 if scroll {
                     egui::ScrollArea::vertical()
-                        .auto_shrink([false, true])
+                        .auto_shrink([width_fit, true])
                         .show(ui, |ui| {
                             if let Some(content) = content.take() {
                                 content(ui);
                             }
                         })
                         .content_size
-                        .y
                 } else {
+                    let width = if width_fit {
+                        FIT_CONTENT_WIDTH
+                    } else {
+                        ui.available_width()
+                    };
                     let max_rect = egui::Rect::from_min_size(
                         ui.cursor().min,
-                        egui::vec2(ui.available_width(), FIT_CONTENT_HEIGHT),
+                        egui::vec2(width, FIT_CONTENT_HEIGHT),
                     );
                     ui.scope_builder(egui::UiBuilder::new().max_rect(max_rect), |ui| {
                         if let Some(content) = content.take() {
@@ -483,23 +542,28 @@ fn dialog_window_impl(
                     })
                     .response
                     .rect
-                    .height()
+                    .size()
                 }
             });
-            let content_height = panel.inner + margin_height;
+            let content_height = panel.inner.y + margin_height;
             let fit = fit_height(content_height, monitor_height);
             if fit.scroll && !scroll {
                 scroll = true;
                 ctx.data_mut(|data| data.insert_temp(scroll_id, true));
                 ctx.request_repaint();
             }
+            let target_width = if width_fit {
+                fit_width(panel.inner.x + margin_width, window.size.x, monitor_width)
+            } else {
+                window.size.x
+            };
             let current = ui
                 .input(|input| input.viewport().inner_rect)
-                .map_or(window.size.y, |rect| rect.height());
-            if needs_resize(current, fit.height) {
+                .map_or(window.size, |rect| rect.size());
+            if needs_resize(current.y, fit.height) || needs_resize(current.x, target_width) {
                 ctx.send_viewport_cmd_to(
                     viewport_id,
-                    egui::ViewportCommand::InnerSize(egui::vec2(window.size.x, fit.height)),
+                    egui::ViewportCommand::InnerSize(egui::vec2(target_width, fit.height)),
                 );
                 ctx.request_repaint();
             }

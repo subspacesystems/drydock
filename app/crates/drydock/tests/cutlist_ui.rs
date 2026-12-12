@@ -12,6 +12,7 @@ use drydock::cutlist_ui::{CutListEvent, CutListTable, MaterialsRow, cut_list_ui}
 use drydock::input::Action;
 use drydock::look;
 use drydock::viewstate::{Effect, ViewState};
+use eframe::egui;
 use eframe::egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -215,4 +216,100 @@ fn an_oversize_row_gets_a_warning_line_under_the_parts_table() {
 fn no_warning_line_without_oversize_rows() {
     let h = harness(true, false);
     assert!(h.query_by_label_contains("Bigger than its stock").is_none());
+}
+
+// m14-cutlist-width: every column is reachable, by width or by scrolling sideways.
+
+const LONG_ENDS: &str = "30\u{b0} miter one end; 45\u{b0} miter other end";
+
+fn sized_harness(width: f32) -> Harness<'static, State> {
+    let mut t = table();
+    t.parts.push(
+        [
+            "1",
+            "Mitered rail",
+            "1x4 Oak",
+            "30",
+            "3.5",
+            "0.75",
+            "Oak",
+            LONG_ENDS,
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    t.parts_oversize = vec![false, false, false];
+    let mut h = Harness::builder().with_size([width, 400.0]).build_ui_state(
+        |ui, s: &mut State| {
+            let event = cut_list_ui(ui, &mut s.selection_only, s.can_select, &s.table);
+            if event != CutListEvent::None {
+                s.events.push(event);
+            }
+        },
+        State {
+            selection_only: false,
+            can_select: true,
+            table: t,
+            events: vec![],
+        },
+    );
+    h.ctx.set_fonts(look::font_definitions());
+    h.run();
+    h
+}
+
+#[test]
+fn the_ends_column_is_in_view_when_the_window_is_wide() {
+    let h = sized_harness(1600.0);
+    let rect = h.get_by_label(LONG_ENDS).rect();
+    assert!(
+        rect.min.x >= 0.0 && rect.max.x <= 1600.0,
+        "Ends text at {rect:?} is outside a 1600-wide window"
+    );
+}
+
+#[test]
+fn the_ends_column_is_reachable_by_scrolling_sideways_when_the_window_is_narrow() {
+    let mut h = sized_harness(400.0);
+    // The table is wider than the window, so the Ends text starts out beyond its right edge.
+    assert!(
+        h.get_by_label(LONG_ENDS).rect().max.x > 400.0,
+        "the test table must be wider than a 400-point window"
+    );
+    h.hover_at(egui::pos2(100.0, 250.0));
+    h.run();
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(-3000.0, 0.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+    });
+    h.run_steps(30);
+    let rect = h.get_by_label(LONG_ENDS).rect();
+    assert!(
+        rect.max.x <= 400.5,
+        "after scrolling right the Ends text still ends at {} (window 400)",
+        rect.max.x
+    );
+}
+
+#[test]
+fn the_first_column_stays_reachable_after_scrolling_back() {
+    let mut h = sized_harness(400.0);
+    h.hover_at(egui::pos2(100.0, 250.0));
+    h.run();
+    for dx in [-3000.0, 3000.0] {
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(dx, 0.0),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+        });
+        h.run_steps(30);
+    }
+    let rect = h.get_by_label("Mitered rail").rect();
+    assert!(
+        rect.min.x >= 0.0,
+        "Name column at {rect:?} stayed off-screen"
+    );
 }
