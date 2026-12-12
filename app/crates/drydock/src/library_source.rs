@@ -79,8 +79,21 @@ pub struct LibraryChoice {
 /// or only spaces: the official library. Otherwise the value with surrounding spaces and trailing
 /// `/` removed, as `TEST_LIBRARY_ID`, with `loopback_http` true; a value that is nothing but
 /// slashes counts as empty. The address is not checked here (the client refuses a bad one).
-pub fn choose_library(_env_url: Option<&str>) -> LibraryChoice {
-    unimplemented!("m14-library-test-server")
+pub fn choose_library(env_url: Option<&str>) -> LibraryChoice {
+    let url = env_url.map(str::trim).unwrap_or("").trim_end_matches('/');
+    if url.is_empty() {
+        LibraryChoice {
+            id: OFFICIAL_LIBRARY_ID.to_owned(),
+            url: OFFICIAL_LIBRARY_URL.to_owned(),
+            loopback_http: false,
+        }
+    } else {
+        LibraryChoice {
+            id: TEST_LIBRARY_ID.to_owned(),
+            url: url.to_owned(),
+            loopback_http: true,
+        }
+    }
 }
 
 /// One item a search found: what to show, and which version a later fetch gets.

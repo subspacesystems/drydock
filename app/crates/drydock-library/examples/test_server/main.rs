@@ -7,8 +7,38 @@
 mod sample;
 mod server;
 
+use std::io::Write;
+
+use server::TestServer;
+
+fn usage() -> ! {
+    eprintln!("usage: test_server [--port N]");
+    std::process::exit(2);
+}
+
 fn main() {
-    unimplemented!(
-        "m14-library-test-server: parse --port, start the server, print the address, wait"
-    )
+    let mut port = 0u16;
+    let mut arguments = std::env::args().skip(1);
+    while let Some(argument) = arguments.next() {
+        if argument == "--port" {
+            let Some(value) = arguments.next() else {
+                usage();
+            };
+            port = value.parse().unwrap_or_else(|_| usage());
+        } else {
+            usage();
+        }
+    }
+    let server = match TestServer::start(port) {
+        Ok(server) => server,
+        Err(error) => {
+            eprintln!("test_server: {error}");
+            std::process::exit(1);
+        }
+    };
+    println!("Library test server listening on {}", server.url());
+    let _ = std::io::stdout().flush();
+    loop {
+        std::thread::park();
+    }
 }
