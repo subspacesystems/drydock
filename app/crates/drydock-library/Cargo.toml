@@ -14,5 +14,11 @@ serde = { version = "1", default-features = false, features = ["std", "derive"] 
 serde_json = "1"
 sha2 = { workspace = true }
 
+[dev-dependencies]
+# The example server builds its sample components with the kernel and its PNGs with image; the
+# tests read both back. Both are already in the workspace.
+drydock-kernel.workspace = true
+image.workspace = true
+
 [lints]
 workspace = true

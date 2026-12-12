@@ -61,6 +61,41 @@ pub fn library_url(id: &str) -> Option<&'static str> {
         .map(|info| info.url)
 }
 
+/// The id of the library `DRYDOCK_LIBRARY_URL` points at: a `source` record's library field and
+/// the folder of its cache, kept apart from the official library's. A server used this way answers
+/// its handshake with this same `library` id.
+pub const TEST_LIBRARY_ID: &str = "local-test";
+
+/// Which library the app talks to and how.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibraryChoice {
+    pub id: String,
+    pub url: String,
+    /// True when the transport may use plain `http://` for a loopback address.
+    pub loopback_http: bool,
+}
+
+/// The library to use, from the value of `DRYDOCK_LIBRARY_URL` (`None` when unset). Unset, empty
+/// or only spaces: the official library. Otherwise the value with surrounding spaces and trailing
+/// `/` removed, as `TEST_LIBRARY_ID`, with `loopback_http` true; a value that is nothing but
+/// slashes counts as empty. The address is not checked here (the client refuses a bad one).
+pub fn choose_library(env_url: Option<&str>) -> LibraryChoice {
+    let url = env_url.map(str::trim).unwrap_or("").trim_end_matches('/');
+    if url.is_empty() {
+        LibraryChoice {
+            id: OFFICIAL_LIBRARY_ID.to_owned(),
+            url: OFFICIAL_LIBRARY_URL.to_owned(),
+            loopback_http: false,
+        }
+    } else {
+        LibraryChoice {
+            id: TEST_LIBRARY_ID.to_owned(),
+            url: url.to_owned(),
+            loopback_http: true,
+        }
+    }
+}
+
 /// One item a search found: what to show, and which version a later fetch gets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LibraryEntry {

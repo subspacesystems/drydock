@@ -32,7 +32,7 @@ use drydock::hints::hint_label;
 use drydock::icons::{self, Icon};
 use drydock::input::{self, Button, Modifiers, Tool};
 use drydock::library_panel::{self, LibraryPanel, apply_fetched};
-use drydock::library_source::{LibrarySource, OFFICIAL_LIBRARY_ID, OFFICIAL_LIBRARY_URL};
+use drydock::library_source::{LibrarySource, choose_library};
 use drydock::look;
 use drydock::materials_panel::{MaterialAction, MaterialsPanel, materials_panel};
 use drydock::mesh_export::{
@@ -3924,7 +3924,25 @@ fn update_ui_for_new() -> Option<UpdateUi> {
     }))
 }
 
-/// The official library over its on-disk cache, or `None` when there is no place to keep it.
+/// The transport for the library: the native one for the official library, or one that may use
+/// plain `http://` for a loopback address when `DRYDOCK_LIBRARY_URL` names a test library.
+fn library_transport(loopback_http: bool) -> Arc<dyn drydock_net::Transport> {
+    #[cfg(not(windows))]
+    {
+        if loopback_http {
+            Arc::new(drydock_net::TlsTransport::new().allowing_loopback_http())
+        } else {
+            Arc::new(drydock_net::NativeTransport::new())
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = loopback_http;
+        Arc::new(drydock_net::NativeTransport::new())
+    }
+}
+
+/// The library over its on-disk cache, or `None` when there is no place to keep it.
 fn make_library_source() -> Option<LibrarySource> {
     let root = library_panel::library_root(
         cfg!(windows),
@@ -3934,22 +3952,30 @@ fn make_library_source() -> Option<LibrarySource> {
     )?;
     std::fs::create_dir_all(root.join("cache")).ok()?;
     std::fs::create_dir_all(root.join("files")).ok()?;
+    let env_url = std::env::var("DRYDOCK_LIBRARY_URL").ok();
+    let choice = choose_library(env_url.as_deref());
+    if let Some(env_url) = &env_url {
+        eprintln!(
+            "DRYDOCK_LIBRARY_URL={env_url:?}: using library {} at {}",
+            choice.id, choice.url
+        );
+    }
     let cache = Cache::open(
         &root.join("cache"),
-        OFFICIAL_LIBRARY_ID,
+        &choice.id,
         CacheConfig::default(),
         Arc::new(SystemClock),
     )
     .ok()?;
     let client = CachedClient::new(
-        Arc::new(drydock_net::NativeTransport::new()),
-        OFFICIAL_LIBRARY_URL,
+        library_transport(choice.loopback_http),
+        &choice.url,
         chrome::VERSION,
         cache,
     );
     Some(LibrarySource::new(
         Arc::new(client),
-        OFFICIAL_LIBRARY_ID,
+        &choice.id,
         chrome::VERSION,
         root.join("files"),
     ))
