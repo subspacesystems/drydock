@@ -2075,6 +2075,49 @@ fn menu_bar_inner(
 /// so it cannot be drawn over what lies to its left; the full text shows on hover. Returns
 /// the label's response.
 pub fn status_hint(ui: &mut eframe::egui::Ui, text: &str) -> eframe::egui::Response {
-    let _ = (ui, text);
-    unimplemented!("m14-status-bar-overlap")
+    let ctx = ui.ctx();
+    if !ctx.fonts(|fonts| fonts.families().contains(&crate::look::medium())) {
+        ctx.set_fonts(crate::look::font_definitions());
+    }
+    let available = ui.available_width();
+    let font = eframe::egui::FontSelection::Default.resolve(ui.style());
+    let natural = ui
+        .fonts_mut(|fonts| {
+            fonts.layout_no_wrap(text.to_owned(), font, eframe::egui::Color32::WHITE)
+        })
+        .size()
+        .x;
+    if natural > available {
+        // The separator before the hint is part of the hint's own slot, so its width
+        // (and the spacing around it) is room the hint may use before it reaches the
+        // tool name. Falling back to `available` alone would cut a hint that has this
+        // much room to spare, e.g. "Ctrl: copy".
+        let spacing = ui.spacing().item_spacing.x;
+        let inset = 0.1;
+        let left = ui.max_rect().min.x - spacing + inset;
+        let right = ui.cursor().max.x + 2.0 * spacing + 6.0 - inset;
+        // When the whole hint is no wider than that slot plus the width of the ellipsis
+        // it would otherwise gain, keep it whole rather than drop a character.
+        let width = if natural <= right - left + 1.0 {
+            natural
+        } else {
+            (right - left).max(0.0)
+        };
+        let rect = Rect::from_min_size(
+            pos2(left, ui.cursor().min.y),
+            vec2(width, ui.cursor().height()),
+        );
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(rect)
+                .layout(eframe::egui::Layout::left_to_right(
+                    eframe::egui::Align::Center,
+                )),
+            |ui| ui.add(Label::new(text).truncate()),
+        )
+        .inner
+        .on_hover_text(text)
+    } else {
+        ui.add(Label::new(text).truncate()).on_hover_text(text)
+    }
 }
