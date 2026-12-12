@@ -391,19 +391,20 @@ fn import_adds_a_named_definition_with_its_source_in_one_undo_step() {
 }
 
 #[test]
-fn importing_twice_makes_two_definitions_each_with_the_source() {
+fn importing_twice_reuses_the_definition_with_that_source() {
+    // m14-library-insert-unwrap: the same library, item and version is the same definition.
     let w = world();
     let mut editor = Editor::new();
     let mut model = Model::new();
     let entry = w.source_entry(HINGE);
     let a = import_library_component(&mut editor, &mut model, &w.source, &entry).unwrap();
+    let definitions = model.definitions().count();
     let b = import_library_component(&mut editor, &mut model, &w.source, &entry).unwrap();
-    assert_ne!(a, b);
-    assert_eq!(model.sources().count(), 2);
-    assert_ne!(
-        model.definition(a).unwrap().name,
-        model.definition(b).unwrap().name
-    );
+    assert_eq!(a, b);
+    assert_eq!(model.definitions().count(), definitions);
+    assert_eq!(model.sources().count(), 1);
+    assert_eq!(editor.undo_stack().undo_count(), 1);
+    assert_eq!(editor.placing(), Some(a));
 }
 
 #[test]
