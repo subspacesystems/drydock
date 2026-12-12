@@ -621,13 +621,30 @@ pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
     }
 }
 
-/// [`library_ui`] in a dialog window titled "Library" while `panel.open`.
+/// The title of the Library dialog window (its viewport id is `dialog_viewport_id` of it).
+pub const LIBRARY_TITLE: &str = "Library";
+
+/// The viewports a finished library job must repaint: the main window first (it polls the
+/// panel for fetched items) and then the Library dialog's own viewport, in this order.
+pub fn library_repaint_ids() -> [egui::ViewportId; 2] {
+    unimplemented!("m14-library-thumb-repaint")
+}
+
+/// Ask for a repaint of every viewport in [`library_repaint_ids`] with `request_repaint_of`.
+/// Safe to call from a worker thread. Worker jobs call this instead of `ctx.request_repaint()`,
+/// which repaints only the viewport that was active when it was called.
+pub fn request_library_repaint(ctx: &egui::Context) {
+    let _ = ctx;
+    unimplemented!("m14-library-thumb-repaint")
+}
+
+/// [`library_ui`] in a dialog window titled [`LIBRARY_TITLE`] while `panel.open`.
 pub fn library_window(ctx: &egui::Context, panel: &mut LibraryPanel) {
     let mut open = panel.open;
     dialog_window(
         ctx,
         &DialogWindow {
-            title: "Library",
+            title: LIBRARY_TITLE,
             size: egui::vec2(640.0, 460.0),
         },
         &mut open,
