@@ -277,6 +277,15 @@ pub fn fit_height(content_height: f32, monitor_height: Option<f32>) -> DialogFit
     }
 }
 
+/// The window width for content that needs `content_width` points (panel margins included)
+/// in a dialog whose default width is `window_width`: the larger of the two, at most
+/// `monitor_width - SCREEN_MARGIN` when `monitor_width` is known and above [`SCREEN_MARGIN`].
+/// Unknown or unusable monitor widths do not cap.
+pub fn fit_width(content_width: f32, window_width: f32, monitor_width: Option<f32>) -> f32 {
+    let _ = (content_width, window_width, monitor_width);
+    unimplemented!("m14-cutlist-width")
+}
+
 /// Whether a window whose inner height is `current` should be sent `target`: only when they
 /// differ by more than 1 point, so a settled window is not resized every frame.
 pub fn needs_resize(current: f32, target: f32) -> bool {

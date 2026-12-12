@@ -34,6 +34,9 @@ enum Kind {
 
 const PART_ROWS: usize = 16;
 const COLUMN_ROWS: usize = 16;
+/// An Ends cell long enough that the table is wider than the 640-point default window.
+const LONG_ENDS: &str =
+    "30\u{b0} miter one end; 45\u{b0} miter other end; 15\u{b0} bevel both ends";
 
 fn table() -> CutListTable {
     let cells = |row: usize| -> Vec<String> {
@@ -45,7 +48,7 @@ fn table() -> CutListTable {
             "3.5",
             "0.75",
             "Oak",
-            "",
+            LONG_ENDS,
         ]
         .map(String::from)
         .to_vec()
@@ -175,23 +178,26 @@ fn wait_for(title: &str) -> u32 {
     panic!("window {title:?} never became visible");
 }
 
-/// The window's size in pixels, from `xwininfo`.
-fn height(id: u32) -> i32 {
+/// The window's (width, height) in pixels, from `xwininfo`.
+fn size(id: u32) -> (i32, i32) {
     let out = Command::new("xwininfo")
         .args(["-id", &id.to_string()])
         .output()
         .expect("xwininfo runs");
     let text = String::from_utf8_lossy(&out.stdout);
-    text.lines()
-        .find_map(|line| line.trim().strip_prefix("Height:"))
-        .and_then(|rest| rest.trim().parse().ok())
-        .unwrap_or_else(|| panic!("no Height in xwininfo output: {text}"))
+    let field = |name: &str| -> i32 {
+        text.lines()
+            .find_map(|line| line.trim().strip_prefix(name))
+            .and_then(|rest| rest.trim().parse().ok())
+            .unwrap_or_else(|| panic!("no {name} in xwininfo output: {text}"))
+    };
+    (field("Width:"), field("Height:"))
 }
 
-/// Opens the probe's dialog and returns the settled height of its window. The display resets
+/// Opens the probe's dialog and returns the settled size of its window. The display resets
 /// when its last client leaves, so an app that connects at that moment can exit before opening
 /// a window; such a probe is started again.
-fn dialog_height(kind: Kind, root_title: &'static str, dialog_title: &'static str) -> i32 {
+fn dialog_size(kind: Kind, root_title: &'static str, dialog_title: &'static str) -> (i32, i32) {
     let open = Arc::new(AtomicBool::new(false));
     let quit = Arc::new(AtomicBool::new(false));
     let spawn = || {
@@ -225,7 +231,7 @@ fn dialog_height(kind: Kind, root_title: &'static str, dialog_title: &'static st
     open.store(true, Ordering::SeqCst);
     let dialog = wait_for(dialog_title);
     thread::sleep(Duration::from_secs(3));
-    let got = height(dialog);
+    let got = size(dialog);
 
     quit.store(true, Ordering::SeqCst);
     let end = Instant::now() + Duration::from_secs(20);
@@ -251,7 +257,7 @@ fn cut_list_window_is_tall_enough_for_every_row() {
     let _serial = serialize();
     // 16 part rows + 3 material rows + 2 headers + 2 headings + the top row: well over 20
     // lines of at least 16 px each. The bug left about 110.
-    let got = dialog_height(Kind::CutList, "fit-scroll-root-cut", "Cut List");
+    let (_, got) = dialog_size(Kind::CutList, "fit-scroll-root-cut", "Cut List");
     assert!(
         got >= 400,
         "the Cut List window collapsed to {got} px; it must fit its tables"
@@ -264,9 +270,25 @@ fn dialog_with_two_scroll_columns_is_tall_enough() {
         return;
     }
     let _serial = serialize();
-    let got = dialog_height(Kind::Columns, "fit-scroll-root-cols", "fit-scroll-columns");
+    let (_, got) = dialog_size(Kind::Columns, "fit-scroll-root-cols", "fit-scroll-columns");
     assert!(
         got >= COLUMN_ROWS as i32 * 16,
         "the two-column dialog collapsed to {got} px; it must fit {COLUMN_ROWS} rows"
     );
+}
+
+#[test]
+fn cut_list_window_is_wide_enough_for_every_column() {
+    if !enabled() {
+        return;
+    }
+    let _serial = serialize();
+    // Eight columns with the long Ends text above come to well over 800 points; the default
+    // window is 640 wide. The window must grow, but never past the screen (Xvfb: at least 1024).
+    let (width, _) = dialog_size(Kind::CutList, "fit-scroll-root-wide", "Cut List");
+    assert!(
+        width > 700,
+        "the Cut List window stayed {width} px wide; it must fit its columns"
+    );
+    assert!(width <= 1920, "the Cut List window is {width} px wide");
 }
