@@ -2686,13 +2686,13 @@ impl App {
                 });
                 if self.view.tool == Tool::Move {
                     ui.separator();
-                    ui.label("Ctrl: copy");
+                    chrome::status_hint(ui, "Ctrl: copy");
                 }
                 if self.view.tool == Tool::FollowMe
                     && let Some(hint) = self.editor.as_ref().and_then(Editor::follow_hint)
                 {
                     ui.separator();
-                    ui.label(hint);
+                    chrome::status_hint(ui, hint);
                 }
                 if self.view.tool == Tool::Board
                     && let Some(hint) = self
@@ -2706,7 +2706,7 @@ impl App {
                         .and_then(|(editor, model)| editor.board_hint(model))
                 {
                     ui.separator();
-                    ui.label(hint);
+                    chrome::status_hint(ui, hint);
                 }
                 if self.view.tool == Tool::Panel
                     && let Some(hint) = self
@@ -2720,7 +2720,7 @@ impl App {
                         .and_then(|(editor, model)| editor.panel_hint(model))
                 {
                     ui.separator();
-                    ui.label(hint);
+                    chrome::status_hint(ui, hint);
                 }
             });
         });
