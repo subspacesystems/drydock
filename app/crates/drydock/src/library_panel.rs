@@ -503,8 +503,7 @@ pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
                     ui.horizontal(|ui| {
                         let square = egui::vec2(40.0, 40.0);
                         let (rect, response) = ui.allocate_exact_size(square, egui::Sense::hover());
-                        if ui.ctx().cumulative_frame_nr() >= 8
-                            && ui.is_rect_visible(rect)
+                        if ui.is_rect_visible(rect)
                             && let (Some(hash), Some(source)) =
                                 (entry.thumb.as_ref(), panel.source.as_ref())
                         {
