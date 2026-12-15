@@ -461,6 +461,18 @@ impl LibrarySource {
         })
     }
 
+    /// The image with the given SHA-256 as a file in this source's textures folder
+    /// (`<files>/textures/<sha256>.<ext>`, `ext` from `file`: png, jpg or jpeg, as in
+    /// `fetch_material`). An existing file is returned without any request. Otherwise the blob
+    /// comes from the cache or the library (`CachedClient::blob`, which checks the hash), is
+    /// checked like a material's image (`check_image`: readable, within the pixel limit) and
+    /// written; nothing is written when a check fails. `Err` is one line starting `Library: `
+    /// (or the library's error text).
+    pub fn fetch_texture(&self, sha256: &str, file: &str) -> Result<PathBuf, String> {
+        let _ = (sha256, file);
+        unimplemented!("m14-library-texture-fetch")
+    }
+
     /// Read the stock item `entry` names. The result has `source` set and no default
     /// material. `Err` is one line naming the entry's title.
     pub fn fetch_stock(&self, entry: &LibraryEntry) -> Result<StockItem, String> {
