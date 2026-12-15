@@ -22,6 +22,16 @@ pub const HINT_END: &str = "Click the end point, or type a length and press Ente
 /// The undo step's label.
 pub const LABEL: &str = "Add Board";
 
+/// How a board lies: `Flat` has its thickness along the reference direction (the start face's
+/// normal, or blue), as `board_transform` does; `OnEdge` has its width along it instead.
+/// `docs/specs/m14-board-axis-inference.md`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BoardOrientation {
+    #[default]
+    Flat,
+    OnEdge,
+}
+
 /// What the tool remembers: the stock item picked and the start point once clicked.
 #[derive(Clone, Debug, Default)]
 pub struct BoardTool {
@@ -41,6 +51,8 @@ pub struct BoardTool {
     /// a start point, a length or a stock item.
     #[allow(dead_code)] // used by the implementation
     pub(crate) size: Option<DVec3>,
+    /// Flat or On edge; stays between boards (`reset` leaves it alone).
+    pub(crate) orientation: BoardOrientation,
 }
 
 impl BoardTool {
@@ -103,6 +115,27 @@ pub fn board_transform(start: DVec3, end: DVec3, face_normal: Option<DVec3>) -> 
         z.extend(0.0),
         start.extend(1.0),
     ))
+}
+
+/// `board_transform` for either orientation. `Flat` gives exactly `board_transform`'s frame.
+/// `OnEdge` keeps its x axis and its reference direction `z` (the thickness axis of the flat
+/// frame) but makes that direction the width: the frame is x, y = z_flat, z = x cross y (so the
+/// thickness extends to the right of the line, the width up from it). Right-handed, rotation
+/// only, origin at `start`. `None` as in `board_transform`.
+pub fn board_transform_oriented(
+    _start: DVec3,
+    _end: DVec3,
+    _face_normal: Option<DVec3>,
+    _orientation: BoardOrientation,
+) -> Option<DMat4> {
+    unimplemented!("m14-board-axis-inference")
+}
+
+/// The orientation choice, drawn under the stock combo box in the Board window: two radio
+/// buttons (`widget_info` type `RadioButton`) labelled `Flat` and `On edge`, the current one
+/// checked. Clicking the other sets `*orientation` and returns true.
+pub fn board_orientation_ui(_ui: &mut egui::Ui, _orientation: &mut BoardOrientation) -> bool {
+    unimplemented!("m14-board-axis-inference")
 }
 
 /// The tool's options, drawn by the app in a small window while the Board tool is current: a

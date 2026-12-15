@@ -1778,6 +1778,16 @@ impl Editor {
         self.board.stock = stock;
     }
 
+    /// Board: Flat or On edge, for the next boards.
+    pub fn board_orientation(&self) -> board_tool::BoardOrientation {
+        self.board.orientation
+    }
+
+    /// Board: pick Flat or On edge (the options window does this); it stays for the next boards.
+    pub fn set_board_orientation(&mut self, orientation: board_tool::BoardOrientation) {
+        self.board.orientation = orientation;
+    }
+
     /// Board: the start point once clicked, in world coordinates.
     pub fn board_start(&self) -> Option<DVec3> {
         self.board.start.map(|(start, _)| self.to_world(start))
