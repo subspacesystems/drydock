@@ -1414,16 +1414,22 @@ impl App {
             return;
         };
         let mut picked = editor.board_stock(model);
+        let mut orientation = editor.board_orientation();
         let mut changed = false;
+        let mut orientation_changed = false;
         egui::Window::new("Board")
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0))
             .show(ctx, |ui| {
                 changed = board_tool::board_options_ui(ui, &mut picked, model);
+                orientation_changed = board_tool::board_orientation_ui(ui, &mut orientation);
             });
         if changed {
             editor.set_board_stock(picked);
+        }
+        if orientation_changed {
+            editor.set_board_orientation(orientation);
         }
     }
 

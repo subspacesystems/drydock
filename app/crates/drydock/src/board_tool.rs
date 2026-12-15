@@ -123,19 +123,38 @@ pub fn board_transform(start: DVec3, end: DVec3, face_normal: Option<DVec3>) -> 
 /// thickness extends to the right of the line, the width up from it). Right-handed, rotation
 /// only, origin at `start`. `None` as in `board_transform`.
 pub fn board_transform_oriented(
-    _start: DVec3,
-    _end: DVec3,
-    _face_normal: Option<DVec3>,
-    _orientation: BoardOrientation,
+    start: DVec3,
+    end: DVec3,
+    face_normal: Option<DVec3>,
+    orientation: BoardOrientation,
 ) -> Option<DMat4> {
-    unimplemented!("m14-board-axis-inference")
+    let flat = board_transform(start, end, face_normal)?;
+    match orientation {
+        BoardOrientation::Flat => Some(flat),
+        BoardOrientation::OnEdge => {
+            let x = flat.x_axis.truncate();
+            let y = flat.z_axis.truncate();
+            let z = x.cross(y);
+            Some(DMat4::from_cols(
+                x.extend(0.0),
+                y.extend(0.0),
+                z.extend(0.0),
+                start.extend(1.0),
+            ))
+        }
+    }
 }
 
 /// The orientation choice, drawn under the stock combo box in the Board window: two radio
 /// buttons (`widget_info` type `RadioButton`) labelled `Flat` and `On edge`, the current one
 /// checked. Clicking the other sets `*orientation` and returns true.
-pub fn board_orientation_ui(_ui: &mut egui::Ui, _orientation: &mut BoardOrientation) -> bool {
-    unimplemented!("m14-board-axis-inference")
+pub fn board_orientation_ui(ui: &mut egui::Ui, orientation: &mut BoardOrientation) -> bool {
+    let before = *orientation;
+    ui.horizontal(|ui| {
+        ui.radio_value(orientation, BoardOrientation::Flat, "Flat");
+        ui.radio_value(orientation, BoardOrientation::OnEdge, "On edge");
+    });
+    *orientation != before
 }
 
 /// The tool's options, drawn by the app in a small window while the Board tool is current: a
