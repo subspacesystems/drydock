@@ -242,7 +242,7 @@ pub(crate) fn explode_inner(
         .cloned()
         .ok_or(ExplodeError::MissingInstance(instance))?;
     let definition = data.definition;
-    let material = data.material;
+    let material = model.effective_material(&data, None);
     let group = model
         .definition(definition)
         .map(|info| info.group)
@@ -338,7 +338,7 @@ pub(crate) fn explode_inner(
                 definition: instance.definition,
                 transform: data.transform * instance.transform,
                 name: instance.name.clone(),
-                material: instance.material.or(material),
+                material: model.effective_material(instance, material),
             })
             .collect();
 

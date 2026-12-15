@@ -138,7 +138,7 @@ fn visit(
     if !transform.is_finite() {
         return;
     }
-    let material = instance.material.or(inherited);
+    let material = model.effective_material(instance, inherited);
     let body_id = crate::model::BodyId::Definition(instance.definition);
     path.push(id);
     defined.push(instance.definition);
@@ -198,8 +198,7 @@ fn part(
     let stock = model.made_from(instance.definition);
     let item = stock.and_then(|id| model.stock_item(id));
     let oversize = item.is_some_and(|item| oversize(size, item));
-    let material =
-        most_material(body, transform, inherited).or_else(|| item.and_then(|item| item.material));
+    let material = most_material(body, transform, inherited);
     let ends = match model.board_params(instance.definition) {
         Some(PartParams::Board(board)) => board.ends,
         _ => [EndCut::SQUARE; 2],
