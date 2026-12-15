@@ -17,7 +17,7 @@ use ureq::{Agent, Body};
 
 use crate::net::{
     BodyBudget, CHUNK_BYTES, CONNECT_TIMEOUT_MS, GET_TOTAL_TIMEOUT, HttpsUrl, RECEIVE_TIMEOUT_MS,
-    USER_AGENT, check_status, header_block, parse_https_url,
+    USER_AGENT, check_status, header_block, parse_url, redirect_allowed,
 };
 use crate::{Transport, TransportError};
 
@@ -49,7 +49,7 @@ impl Default for Timeouts {
 #[derive(Clone, Debug)]
 pub struct TlsTransport {
     timeouts: Timeouts,
-    allow_loopback_http: bool,
+    allow_http: bool,
     roots: RootCerts,
 }
 
@@ -58,7 +58,7 @@ impl TlsTransport {
     pub fn new() -> TlsTransport {
         TlsTransport {
             timeouts: Timeouts::default(),
-            allow_loopback_http: false,
+            allow_http: false,
             roots: platform_roots(),
         }
     }
@@ -68,58 +68,25 @@ impl TlsTransport {
         TlsTransport { timeouts, ..self }
     }
 
-    /// The same transport that also accepts plain `http://` URLs whose host is the literal
-    /// `127.0.0.1` or `[::1]` (for tests against a local fake server). Nothing else changes:
-    /// every other `http://` URL, in a request or a redirect, is still refused.
-    pub fn allowing_loopback_http(self) -> TlsTransport {
+    /// The same transport that also accepts plain `http://` URLs for any host.
+    pub fn allowing_http(self) -> TlsTransport {
         TlsTransport {
-            allow_loopback_http: true,
+            allow_http: true,
             ..self
         }
     }
 
-    /// The same transport that also accepts plain `http://` URLs for any host.
-    /// Skeleton (m14-library-http-test): still the loopback rule; the worker implements it and
-    /// removes `allowing_loopback_http`.
-    pub fn allowing_http(self) -> TlsTransport {
-        self.allowing_loopback_http()
-    }
-
-    /// Parse a request or redirect target. HTTPS always goes through `parse_https_url`; an
-    /// `http://` URL is only accepted by the test constructor, and only for a loopback literal.
+    /// Parse a request or redirect target.
     fn parse_url(&self, raw: &str) -> Result<NetUrl, TransportError> {
-        let bad = || TransportError::Other("invalid URL".into());
-        let (scheme, rest) = raw.split_once("://").ok_or_else(bad)?;
-        if scheme.eq_ignore_ascii_case("https") {
-            return Ok(NetUrl {
-                url: parse_https_url(raw)?,
-                https: true,
-            });
-        }
-        if !scheme.eq_ignore_ascii_case("http") || !self.allow_loopback_http {
-            return Err(bad());
-        }
-
-        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-        let authority = &rest[..authority_end];
-        let tail = &rest[authority_end..];
-        let has_port = match authority.strip_prefix('[') {
-            Some(after_open) => after_open
-                .find(']')
-                .map(|close| !after_open[close + 1..].is_empty())
-                .unwrap_or(false),
-            None => authority.rsplit_once(':').is_some(),
-        };
-        let with_default_port = if has_port {
-            format!("https://{rest}")
-        } else {
-            format!("https://{authority}:80{tail}")
-        };
-        let url = parse_https_url(&with_default_port)?;
-        if url.host != "127.0.0.1" && url.host != "::1" {
-            return Err(bad());
-        }
-        Ok(NetUrl { url, https: false })
+        let parsed = parse_url(raw, self.allow_http)?;
+        Ok(NetUrl {
+            url: HttpsUrl {
+                host: parsed.host,
+                port: parsed.port,
+                path: parsed.path,
+            },
+            https: parsed.secure,
+        })
     }
 
     /// The HTTP agent for one hop. It never follows redirects itself: the caller checks every
@@ -193,7 +160,13 @@ impl TlsTransport {
                 } else {
                     location.to_string()
                 };
-                current = self.parse_url(&target)?;
+                let target = self.parse_url(&target)?;
+                if !redirect_allowed(current.https, target.https) {
+                    return Err(TransportError::Other(
+                        "refusing redirect from https to http".into(),
+                    ));
+                }
+                current = target;
                 redirects += 1;
                 continue;
             }

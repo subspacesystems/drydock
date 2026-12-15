@@ -3925,19 +3925,11 @@ fn update_ui_for_new() -> Option<UpdateUi> {
 }
 
 /// The transport for the library: the native one for the official library, or one that may use
-/// plain `http://` for a loopback address when `DRYDOCK_LIBRARY_URL` names a test library.
+/// plain `http://` when `DRYDOCK_LIBRARY_URL` names a test library.
 fn library_transport(allow_http: bool) -> Arc<dyn drydock_net::Transport> {
-    #[cfg(not(windows))]
-    {
-        if allow_http {
-            Arc::new(drydock_net::TlsTransport::new().allowing_loopback_http())
-        } else {
-            Arc::new(drydock_net::NativeTransport::new())
-        }
-    }
-    #[cfg(windows)]
-    {
-        let _ = allow_http;
+    if allow_http {
+        Arc::new(drydock_net::NativeTransport::new().allowing_http())
+    } else {
         Arc::new(drydock_net::NativeTransport::new())
     }
 }

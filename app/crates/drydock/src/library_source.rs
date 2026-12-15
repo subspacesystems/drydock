@@ -71,7 +71,7 @@ pub const TEST_LIBRARY_ID: &str = "local-test";
 pub struct LibraryChoice {
     pub id: String,
     pub url: String,
-    /// True when the transport may use plain `http://` for a loopback address.
+    /// True when the transport may use plain `http://`.
     pub allow_http: bool,
 }
 
