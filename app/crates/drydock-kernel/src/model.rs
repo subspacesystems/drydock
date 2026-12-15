@@ -80,18 +80,80 @@ pub enum Stock {
 /// A material's texture image and its size in the model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Texture {
-    /// Image file, as a path relative to the model file.
+    /// Image file. For a texture of the user's own (no `blob`): the image's path, relative to
+    /// the model file in the native format. For a library texture (`blob` set): where this
+    /// computer has the image, or empty when it doesn't (yet); never saved
+    /// (`docs/specs/m14-library-texture-ref.md`).
     pub path: String,
     /// Width and height in meters that one copy of the image covers; both finite and > 0.
     pub size: DVec2,
+    /// The library blob this texture is, for a library material's texture; `None` for a
+    /// texture of the user's own.
+    pub blob: Option<TextureBlob>,
 }
 
 impl Texture {
+    /// A texture of the user's own: the image at `path`, no library blob.
     pub fn new(path: &str, size: DVec2) -> Texture {
         Texture {
             path: path.to_string(),
             size,
+            blob: None,
         }
+    }
+
+    /// A library texture this computer doesn't have a file for yet (`path` empty).
+    pub fn library(blob: TextureBlob, size: DVec2) -> Texture {
+        Texture {
+            path: String::new(),
+            size,
+            blob: Some(blob),
+        }
+    }
+
+    /// The image file on this computer, if there is one: `None` when `path` is empty.
+    pub fn local_file(&self) -> Option<&str> {
+        (!self.path.is_empty()).then_some(self.path.as_str())
+    }
+}
+
+/// The longest texture file name a library texture may carry, in bytes.
+pub const MAX_TEXTURE_FILE: usize = 256;
+
+/// A library texture: the blob the library serves its image as
+/// (`docs/specs/m14-library-texture-ref.md`). The library and item it came from are the
+/// material's `source` (`crate::meta::SourceTarget::Material`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextureBlob {
+    /// SHA-256 of the image file's bytes: exactly 64 lowercase hex digits.
+    pub sha256: String,
+    /// The image's file name (`oak.png`, `textures/grain.jpg`): its extension names the image
+    /// type. Not empty, at most `MAX_TEXTURE_FILE` bytes, no control characters.
+    pub file: String,
+}
+
+impl TextureBlob {
+    pub fn new(sha256: &str, file: &str) -> TextureBlob {
+        TextureBlob {
+            sha256: sha256.to_string(),
+            file: file.to_string(),
+        }
+    }
+
+    /// Whether `sha256` is 64 lowercase hex digits and `file` is not empty, at most
+    /// `MAX_TEXTURE_FILE` bytes and free of control characters.
+    pub fn is_good(&self) -> bool {
+        unimplemented!("m14-library-texture-ref")
+    }
+}
+
+impl Material {
+    /// Called with the edited material (`self`) and the material before the edit: keeps the
+    /// library texture of `before` when the edit left the image alone
+    /// (`docs/specs/m14-library-texture-ref.md`, "Editing a library material").
+    pub fn keep_library_texture(&mut self, before: &Material) {
+        let _ = before;
+        unimplemented!("m14-library-texture-ref")
     }
 }
 

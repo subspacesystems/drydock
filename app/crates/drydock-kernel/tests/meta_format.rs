@@ -125,8 +125,8 @@ fn v10_model() -> Model {
 }
 
 #[test]
-fn the_format_version_is_ten() {
-    assert_eq!(FORMAT_VERSION, 10);
+fn the_format_version_is_at_least_ten() {
+    const { assert!(FORMAT_VERSION >= 10) };
 }
 
 #[test]
@@ -276,11 +276,11 @@ fn older_files_load_without_meta() {
 }
 
 #[test]
-fn version_eleven_is_not_known() {
+fn the_next_version_is_not_known() {
     err_at(
-        "drydock-model 11\nbody root\nend\n",
+        &format!("drydock-model {}\nbody root\nend\n", FORMAT_VERSION + 1),
         1,
-        ReadErrorKind::UnsupportedVersion(11),
+        ReadErrorKind::UnsupportedVersion(FORMAT_VERSION + 1),
     );
 }
 

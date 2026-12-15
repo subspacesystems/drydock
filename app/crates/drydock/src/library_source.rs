@@ -433,6 +433,7 @@ impl LibrarySource {
                 Some(Texture {
                     path: path.to_string_lossy().into_owned(),
                     size,
+                    blob: None,
                 })
             }
             _ => {
