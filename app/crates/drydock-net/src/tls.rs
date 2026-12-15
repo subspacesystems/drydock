@@ -78,6 +78,13 @@ impl TlsTransport {
         }
     }
 
+    /// The same transport that also accepts plain `http://` URLs for any host.
+    /// Skeleton (m14-library-http-test): still the loopback rule; the worker implements it and
+    /// removes `allowing_loopback_http`.
+    pub fn allowing_http(self) -> TlsTransport {
+        self.allowing_loopback_http()
+    }
+
     /// Parse a request or redirect target. HTTPS always goes through `parse_https_url`; an
     /// `http://` URL is only accepted by the test constructor, and only for a loopback literal.
     fn parse_url(&self, raw: &str) -> Result<NetUrl, TransportError> {

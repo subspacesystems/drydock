@@ -3926,10 +3926,10 @@ fn update_ui_for_new() -> Option<UpdateUi> {
 
 /// The transport for the library: the native one for the official library, or one that may use
 /// plain `http://` for a loopback address when `DRYDOCK_LIBRARY_URL` names a test library.
-fn library_transport(loopback_http: bool) -> Arc<dyn drydock_net::Transport> {
+fn library_transport(allow_http: bool) -> Arc<dyn drydock_net::Transport> {
     #[cfg(not(windows))]
     {
-        if loopback_http {
+        if allow_http {
             Arc::new(drydock_net::TlsTransport::new().allowing_loopback_http())
         } else {
             Arc::new(drydock_net::NativeTransport::new())
@@ -3937,7 +3937,7 @@ fn library_transport(loopback_http: bool) -> Arc<dyn drydock_net::Transport> {
     }
     #[cfg(windows)]
     {
-        let _ = loopback_http;
+        let _ = allow_http;
         Arc::new(drydock_net::NativeTransport::new())
     }
 }
@@ -3968,7 +3968,7 @@ fn make_library_source() -> Option<LibrarySource> {
     )
     .ok()?;
     let client = CachedClient::new(
-        library_transport(choice.loopback_http),
+        library_transport(choice.allow_http),
         &choice.url,
         chrome::VERSION,
         cache,

@@ -91,6 +91,35 @@ pub fn parse_https_url(url: &str) -> Result<HttpsUrl, TransportError> {
     Ok(HttpsUrl { host, port, path })
 }
 
+/// A parsed `http://` or `https://` URL, ready to connect to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParsedUrl {
+    /// True for `https`.
+    pub secure: bool,
+    /// Host name or address; an IPv6 literal without its brackets.
+    pub host: String,
+    /// The port; 443 for `https` and 80 for `http` when the URL has none.
+    pub port: u16,
+    /// Path and query, always starting with `/`; the fragment is dropped.
+    pub path: String,
+}
+
+/// Split an `https://` URL, or an `http://` URL when `allow_http` is true (any host, not only
+/// loopback). The rules are those of `parse_https_url` for both schemes; the scheme is matched
+/// in any case. Every refusal is `TransportError::Other(..)`: another scheme, no `://`, and
+/// `http` when `allow_http` is false.
+pub fn parse_url(url: &str, allow_http: bool) -> Result<ParsedUrl, TransportError> {
+    let _ = (url, allow_http);
+    unimplemented!("m14-library-http-test")
+}
+
+/// Whether a redirect from a request on a `from_secure` connection may go to a `to_secure`
+/// one: everything except `https` down to `http`.
+pub fn redirect_allowed(from_secure: bool, to_secure: bool) -> bool {
+    let _ = (from_secure, to_secure);
+    unimplemented!("m14-library-http-test")
+}
+
 fn parse_port(digits: &str) -> Result<u16, TransportError> {
     let bad = || TransportError::Other("invalid https URL".into());
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
