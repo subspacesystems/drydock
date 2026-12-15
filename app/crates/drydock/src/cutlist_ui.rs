@@ -5,7 +5,7 @@
 //! "Selection only" box and "Save as CSV..." (`docs/specs/m14-cutlist-ui.md`).
 
 use drydock_kernel::board::end_cut_text;
-use drydock_kernel::cutlist::{MaterialLine, Scope, cut_list, materials_list};
+use drydock_kernel::cutlist::{CutRow, Scope, cut_list};
 use drydock_kernel::model::{MaterialId, Model};
 use std::collections::HashMap;
 
@@ -27,8 +27,9 @@ pub struct CutListDialog {
 /// One line of the materials list as text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MaterialsRow {
-    /// Material, Thickness, Amount, Unit.
-    pub cells: [String; 4],
+    /// Material, Stock, Thickness, Sheet size, Amount, Unit
+    /// (`docs/specs/m14-material-no-stock-type.md`).
+    pub cells: [String; 6],
     /// An oversize-parts warning row (drawn as a warning).
     pub warning: bool,
 }
@@ -45,7 +46,8 @@ pub struct CutListTable {
     pub parts_oversize: Vec<bool>,
     /// `Bigger than its stock: <row names>` when any row is oversize, else `None`.
     pub parts_warning: Option<String>,
-    /// Material, Thickness, Amount, Unit; Thickness carries the unit like the parts header.
+    /// Material, Stock, Thickness, Sheet size, Amount, Unit; Thickness and Sheet size carry the
+    /// unit like the parts header.
     pub materials_header: Vec<String>,
     pub materials: Vec<MaterialsRow>,
 }
@@ -138,59 +140,7 @@ pub fn cut_list_table(model: &Model, scope: &Scope, format: LengthFormat) -> Cut
         "Unit".to_string(),
     ];
 
-    let mut materials = Vec::new();
-    for line in materials_list(model, &rows) {
-        match line {
-            MaterialLine::Boards {
-                material,
-                board_feet,
-                ..
-            } => {
-                let name = material_name(model, material).unwrap_or("No material");
-                materials.push(MaterialsRow {
-                    cells: [
-                        name.to_string(),
-                        String::new(),
-                        format!("{board_feet:.2}"),
-                        "board feet".to_string(),
-                    ],
-                    warning: false,
-                });
-            }
-            MaterialLine::Sheets {
-                material,
-                thickness,
-                sheets,
-                oversize_parts,
-                ..
-            } => {
-                let name = material_name(model, material)
-                    .unwrap_or("No material")
-                    .to_string();
-                let thickness = size_cell(thickness, format);
-                materials.push(MaterialsRow {
-                    cells: [
-                        name.clone(),
-                        thickness.clone(),
-                        sheets.to_string(),
-                        "sheets".to_string(),
-                    ],
-                    warning: false,
-                });
-                if !oversize_parts.is_empty() {
-                    materials.push(MaterialsRow {
-                        cells: [
-                            name,
-                            thickness,
-                            String::new(),
-                            format!("Too large for the sheet: {}", oversize_parts.join(", ")),
-                        ],
-                        warning: true,
-                    });
-                }
-            }
-        }
-    }
+    let materials = materials_rows(model, &rows, format);
 
     CutListTable {
         parts_header,
@@ -200,6 +150,11 @@ pub fn cut_list_table(model: &Model, scope: &Scope, format: LengthFormat) -> Cut
         materials_header,
         materials,
     }
+}
+
+/// The materials list of `rows` as table rows (`docs/specs/m14-material-no-stock-type.md`).
+fn materials_rows(_model: &Model, _rows: &[CutRow], _format: LengthFormat) -> Vec<MaterialsRow> {
+    unimplemented!("m14-material-no-stock-type")
 }
 
 /// A field quoted per RFC 4180 when it holds a comma, quote or line break.

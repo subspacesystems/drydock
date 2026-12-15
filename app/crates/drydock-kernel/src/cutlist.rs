@@ -14,7 +14,7 @@ use glam::{DMat4, DVec2, DVec3};
 
 use crate::board::{EndCut, PartParams, ends_match};
 use crate::geom;
-use crate::model::{Body, DefinitionId, Instance, InstanceId, MaterialId, Model, Stock};
+use crate::model::{Body, DefinitionId, Instance, InstanceId, MaterialId, Model};
 use crate::stock_items::{StockId, StockItem, StockKind};
 use crate::topology::{Face, Loop};
 
@@ -352,10 +352,11 @@ fn compare_materials(model: &Model, a: Option<MaterialId>, b: Option<MaterialId>
 }
 
 /// One line of the materials list. Every number is raw, in meters, square meters or board feet;
-/// unit formatting belongs to the UI.
+/// unit formatting belongs to the UI (`docs/specs/m14-material-no-stock-type.md`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum MaterialLine {
-    /// Board stock (also rows with no material, as `material: None`).
+    /// Rows not made from a sheet stock item (made from a board stock item, from nothing, or
+    /// from a stock item missing from the model), by the row's material (`None`: no material).
     Boards {
         material: Option<MaterialId>,
         /// Sum of quantity x length x width x thickness in inches / 144.
@@ -365,15 +366,13 @@ pub enum MaterialLine {
         /// the group), ascending.
         length_by_thickness: Vec<(f64, f64)>,
     },
-    /// Sheet stock of one sheet size and one thickness: rows made from a sheet stock item, and
-    /// rows without a stock item whose material's stock type is a sheet.
+    /// Every row made from one sheet stock item, whatever the rows' materials.
     Sheets {
-        /// The rows' material; `None` only for rows made from a sheet stock item that have no
-        /// material.
-        material: Option<MaterialId>,
-        /// One sheet's size in meters, the longer side first (`x >= y`).
+        /// The sheet stock item.
+        stock: StockId,
+        /// The item's sheet size in meters, the longer side first (`x >= y`).
         sheet_size: DVec2,
-        /// The group's thickness in meters (the smallest of the group).
+        /// The item's thickness in meters.
         thickness: f64,
         /// `ceil(area / sheet area)`; 0 when no part fits.
         sheets: usize,
@@ -385,108 +384,13 @@ pub enum MaterialLine {
     },
 }
 
-type SheetKey = (Option<MaterialId>, (u64, u64));
-type SheetGroup<'a> = (DVec2, Vec<&'a CutRow>);
-
-/// The materials list for cut list `rows` (see `docs/specs/m14-materials-list.md`).
+/// The materials list for cut list `rows` (see `docs/specs/m14-material-no-stock-type.md`):
+/// the `Boards` lines, `material: None` first then by material id, then one `Sheets` line per
+/// sheet stock item, by stock id.
 pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
-    if rows.is_empty() {
-        return Vec::new();
-    }
-
-    let mut board_rows: BTreeMap<Option<MaterialId>, Vec<&CutRow>> = BTreeMap::new();
-    let mut sheet_groups: BTreeMap<SheetKey, SheetGroup> = BTreeMap::new();
-
-    for row in rows {
-        let stock_item = row.stock.and_then(|id| model.stock_item(id));
-        let sheet = match stock_item {
-            Some(item) => match &item.kind {
-                StockKind::Board { .. } => None,
-                StockKind::Sheet { length, width } => Some(DVec2::new(*length, *width)),
-            },
-            None => match row.material {
-                Some(id) => match model.material(id).map(|material| material.stock) {
-                    Some(Stock::Sheet { size }) => Some(size),
-                    _ => None,
-                },
-                None => None,
-            },
-        };
-        match sheet {
-            Some(size) => {
-                let long = size.x.max(size.y);
-                let short = size.x.min(size.y);
-                let key = (row.material, (long.to_bits(), short.to_bits()));
-                sheet_groups
-                    .entry(key)
-                    .or_insert_with(|| (DVec2::new(long, short), Vec::new()))
-                    .1
-                    .push(row);
-            }
-            None => board_rows.entry(row.material).or_default().push(row),
-        }
-    }
-
-    let mut out = Vec::new();
-
-    for (material, group) in &board_rows {
-        let (board_feet, by_thickness) = board_summary(group);
-        out.push(MaterialLine::Boards {
-            material: *material,
-            board_feet,
-            length_by_thickness: by_thickness,
-        });
-    }
-
-    for (key, (ordered, group)) in &sheet_groups {
-        let size = *ordered;
-        let long = size.x;
-        let short = size.y;
-        let sheet_area = size.x * size.y;
-
-        let mut sorted: Vec<&CutRow> = group.to_vec();
-        sorted.sort_by(|a, b| a.size.z.total_cmp(&b.size.z));
-
-        let mut i = 0;
-        while i < sorted.len() {
-            let first_t = sorted[i].size.z;
-            let mut j = i;
-            while j + 1 < sorted.len() && (sorted[j + 1].size.z - first_t) <= geom::LINEAR_TOL {
-                j += 1;
-            }
-
-            let mut area = 0.0;
-            let mut oversize: BTreeSet<String> = BTreeSet::new();
-
-            for r in &sorted[i..=j] {
-                if r.size.x <= long + geom::LINEAR_TOL && r.size.y <= short + geom::LINEAR_TOL {
-                    area += r.size.x * r.size.y * r.quantity as f64;
-                } else {
-                    oversize.insert(r.name.clone());
-                }
-            }
-
-            let ratio = area / sheet_area - 1e-9;
-            let sheets = if ratio <= 0.0 {
-                0
-            } else {
-                ratio.ceil() as usize
-            };
-
-            out.push(MaterialLine::Sheets {
-                material: key.0,
-                sheet_size: DVec2::new(long, short),
-                thickness: first_t,
-                sheets,
-                area,
-                oversize_parts: oversize.into_iter().collect(),
-            });
-
-            i = j + 1;
-        }
-    }
-
-    out
+    // Skeleton: `board_summary` below is the board-feet part, kept for the new body.
+    let _ = (model, rows, board_summary);
+    unimplemented!("m14-material-no-stock-type")
 }
 
 fn board_summary(rows: &[&CutRow]) -> (f64, Vec<(f64, f64)>) {

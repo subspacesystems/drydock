@@ -6,7 +6,7 @@
 //! docs/specs/m4-purge-confirm.md).
 
 use drydock::materials_panel::{MaterialAction, MaterialForm, MaterialsPanel, materials_panel};
-use drydock_kernel::model::{DEFAULT_SHEET_SIZE, Material, MaterialId, Model, ModelEdit, Texture};
+use drydock_kernel::model::{Material, MaterialId, Model, ModelEdit, Texture};
 use eframe::egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -45,38 +45,24 @@ fn two_materials() -> (Model, MaterialId, MaterialId) {
 #[test]
 fn new_form_defaults() {
     let form = MaterialForm::new_material();
-    assert_eq!(
-        form,
-        MaterialForm {
-            editing: None,
-            name: String::new(),
-            color: [0.8, 0.8, 0.8],
-            opacity: 1.0,
-            texture: String::new(),
-            size: [1.0, 1.0],
-            sheet: false,
-            sheet_size: [DEFAULT_SHEET_SIZE.x, DEFAULT_SHEET_SIZE.y],
-        }
-    );
+    assert_eq!(form.editing, None);
+    assert_eq!(form.name, "");
+    assert_eq!(form.color, [0.8, 0.8, 0.8]);
+    assert_eq!(form.opacity, 1.0);
+    assert_eq!(form.texture, "");
+    assert_eq!(form.size, [1.0, 1.0]);
 }
 
 #[test]
 fn edit_form_is_filled_from_the_material() {
     let (model, brick, oak) = two_materials();
     let form = MaterialForm::edit(oak, model.material(oak).unwrap());
-    assert_eq!(
-        form,
-        MaterialForm {
-            editing: Some(oak),
-            name: "Oak".to_string(),
-            color: [1.0, 1.0, 1.0],
-            opacity: 1.0,
-            texture: "/tex/oak.png".to_string(),
-            size: [0.5, 2.0],
-            sheet: false,
-            sheet_size: [DEFAULT_SHEET_SIZE.x, DEFAULT_SHEET_SIZE.y],
-        }
-    );
+    assert_eq!(form.editing, Some(oak));
+    assert_eq!(form.name, "Oak");
+    assert_eq!(form.color, [1.0, 1.0, 1.0]);
+    assert_eq!(form.opacity, 1.0);
+    assert_eq!(form.texture, "/tex/oak.png");
+    assert_eq!(form.size, [0.5, 2.0]);
     let glass = Material::new("Glass", [0.2, 0.4, 0.6, 0.25]);
     let form = MaterialForm::edit(brick, &glass);
     assert_eq!(form.editing, Some(brick));

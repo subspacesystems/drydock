@@ -168,10 +168,9 @@ fn erasing_a_face_keeps_its_material_for_undo() {
     let mut edit = ModelEdit::new();
     let red = model.add_material(
         Material {
-            stock: Default::default(),
             name: "Red".into(),
-            color: [1.0, 0.0, 0.0, 1.0],
             texture: None,
+            ..Material::new("", [1.0, 0.0, 0.0, 1.0])
         },
         &mut edit,
     );
