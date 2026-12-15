@@ -286,8 +286,9 @@ impl Model {
 
     /// The material of the stock item the definition is made from: `None` when it is made
     /// from nothing, or the item has no material.
-    pub fn stock_material(&self, _definition: DefinitionId) -> Option<MaterialId> {
-        unimplemented!("m14-part-stock-material")
+    pub fn stock_material(&self, definition: DefinitionId) -> Option<MaterialId> {
+        let stock = self.made_from(definition)?;
+        self.stock_item(stock)?.material
     }
 
     /// The material an instance gives its own faces and what it contains: its own material,
@@ -295,10 +296,13 @@ impl Model {
     /// passes down). Faces with a material of their own keep it; callers apply that.
     pub fn effective_material(
         &self,
-        _instance: &Instance,
-        _inherited: Option<MaterialId>,
+        instance: &Instance,
+        inherited: Option<MaterialId>,
     ) -> Option<MaterialId> {
-        unimplemented!("m14-part-stock-material")
+        instance
+            .material
+            .or_else(|| self.stock_material(instance.definition))
+            .or(inherited)
     }
 
     /// Every (definition, stock item) "made from" pair, ascending definition id.
