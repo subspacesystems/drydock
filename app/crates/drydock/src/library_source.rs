@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use drydock_kernel::meta::Source;
-use drydock_kernel::model::{DefinitionId, Material, Model, Stock, Texture};
+use drydock_kernel::model::{DefinitionId, Material, Model, Stock, Texture, TextureBlob};
 use drydock_kernel::stock_items::{Grain, StockItem, StockKind, stock_item_is_good};
 use drydock_library::cache::CachedClient;
 use drydock_library::{
@@ -433,7 +433,7 @@ impl LibrarySource {
                 Some(Texture {
                     path: path.to_string_lossy().into_owned(),
                     size,
-                    blob: None,
+                    blob: Some(TextureBlob::new(hash.as_str(), &name)),
                 })
             }
             _ => {

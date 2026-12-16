@@ -3107,7 +3107,15 @@ impl Editor {
     /// Replace material `id` as one undo step "Edit Material". True when accepted (also
     /// when nothing changed); false with a message when refused.
     /// Behaviour: `docs/specs/m4-app-materials.md`.
-    pub fn edit_material(&mut self, model: &mut Model, id: MaterialId, material: Material) -> bool {
+    pub fn edit_material(
+        &mut self,
+        model: &mut Model,
+        id: MaterialId,
+        mut material: Material,
+    ) -> bool {
+        if let Some(before) = model.material(id).cloned() {
+            material.keep_library_texture(&before);
+        }
         match paint::edit_material(model, id, material, &mut self.undo, "Edit Material") {
             Ok(()) => {
                 self.message = None;

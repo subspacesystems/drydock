@@ -143,7 +143,14 @@ impl TextureBlob {
     /// Whether `sha256` is 64 lowercase hex digits and `file` is not empty, at most
     /// `MAX_TEXTURE_FILE` bytes and free of control characters.
     pub fn is_good(&self) -> bool {
-        unimplemented!("m14-library-texture-ref")
+        self.sha256.len() == 64
+            && self
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && !self.file.is_empty()
+            && self.file.len() <= MAX_TEXTURE_FILE
+            && !self.file.chars().any(char::is_control)
     }
 }
 
@@ -152,8 +159,21 @@ impl Material {
     /// library texture of `before` when the edit left the image alone
     /// (`docs/specs/m14-library-texture-ref.md`, "Editing a library material").
     pub fn keep_library_texture(&mut self, before: &Material) {
-        let _ = before;
-        unimplemented!("m14-library-texture-ref")
+        let Some(before_texture) = before.texture.as_ref() else {
+            return;
+        };
+        let Some(blob) = before_texture.blob.as_ref() else {
+            return;
+        };
+        match self.texture.as_mut() {
+            Some(texture) if texture.blob.is_none() && texture.path == before_texture.path => {
+                texture.blob = Some(blob.clone());
+            }
+            None if before_texture.path.is_empty() => {
+                self.texture = before.texture.clone();
+            }
+            _ => {}
+        }
     }
 }
 
@@ -171,6 +191,7 @@ pub(crate) fn texture_size_is_good(material: &Material) -> bool {
             && texture.size.x > 0.0
             && texture.size.y.is_finite()
             && texture.size.y > 0.0
+            && texture.blob.as_ref().is_none_or(TextureBlob::is_good)
     })
 }
 

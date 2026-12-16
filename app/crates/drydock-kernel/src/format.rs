@@ -19,7 +19,7 @@ use crate::curve::Curve;
 use crate::meta::{AttrValue, MetaRecord, Source, SourceTarget};
 use crate::model::{
     Body, BodyId, DefinitionId, DefinitionInfo, FaceMaterials, Instance, InstanceId, Material,
-    MaterialId, Model, ModelError, ModelRecord, Stock, Texture,
+    MaterialId, Model, ModelError, ModelRecord, Stock, Texture, TextureBlob,
 };
 use crate::paint::Side;
 use crate::stock_items::{Grain, StockId, StockItem, StockKind, StockRecord};
@@ -32,7 +32,7 @@ use crate::topology::{
 use crate::units::{LengthFormat, Unit};
 
 /// The version this code writes, and the newest it reads.
-pub const FORMAT_VERSION: u32 = 10;
+pub const FORMAT_VERSION: u32 = 11;
 
 /// Why a model can't be written. Nothing was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -336,7 +336,15 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
         .any(|(_, material)| !matches!(material.stock, Stock::Board));
     let has_meta = !model.meta().is_empty();
     let has_stock = model.stock_items().next().is_some();
-    let version = if has_meta || has_stock {
+    let has_library_texture = model.materials().any(|(_, material)| {
+        material
+            .texture
+            .as_ref()
+            .is_some_and(|texture| texture.blob.is_some())
+    });
+    let version = if has_library_texture {
+        11
+    } else if has_meta || has_stock {
         10
     } else if has_sheets {
         9
@@ -442,7 +450,14 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
             Some(texture) => {
                 check_finite(texture.size.x)?;
                 check_finite(texture.size.y)?;
-                push_quoted(&mut out, &texture.path);
+                if let Some(blob) = &texture.blob {
+                    out.push_str("library ");
+                    push_quoted(&mut out, &blob.sha256);
+                    out.push(' ');
+                    push_quoted(&mut out, &blob.file);
+                } else {
+                    push_quoted(&mut out, &texture.path);
+                }
                 if version >= 3 {
                     out.push(' ');
                     out.push_str(&texture.size.x.to_string());
@@ -847,7 +862,8 @@ fn apply_line(
         }
         "material" => {
             if version >= 3 {
-                if tokens.len() != 8 && tokens.len() != 10 {
+                let library_ok = version >= 11 && tokens.len() == 12;
+                if tokens.len() != 8 && tokens.len() != 10 && !library_ok {
                     return Err(ReadErrorKind::BadField);
                 }
             } else {
@@ -868,6 +884,14 @@ fn apply_line(
                         DVec2::new(parse_f64(&tokens[8])?, parse_f64(&tokens[9])?),
                     )),
                     (Token::Bare(text), 8) if text == "-" => None,
+                    (Token::Bare(text), 12) if text == "library" && version >= 11 => {
+                        let blob = TextureBlob::new(quoted(&tokens[8])?, quoted(&tokens[9])?);
+                        if !blob.is_good() {
+                            return Err(ReadErrorKind::BadField);
+                        }
+                        let size = DVec2::new(parse_f64(&tokens[10])?, parse_f64(&tokens[11])?);
+                        Some(Texture::library(blob, size))
+                    }
                     _ => return Err(ReadErrorKind::BadField),
                 }
             } else {
@@ -1601,6 +1625,44 @@ fn is_ignored(line: &str) -> bool {
     rest.is_empty() || rest.starts_with('#')
 }
 
+fn v10_library_blob(path: &str) -> Option<TextureBlob> {
+    let parts: Vec<&str> = path.split(['/', '\\']).collect();
+    if parts.len() < 4 {
+        return None;
+    }
+    let at = parts.len() - 4;
+    if parts[at] != "library" || parts[at + 1] != "files" || parts[at + 2] != "textures" {
+        return None;
+    }
+    let file = parts[at + 3];
+    let (sha256, extension) = file.rsplit_once('.')?;
+    if !matches!(extension, "png" | "jpg" | "jpeg") {
+        return None;
+    }
+    let blob = TextureBlob::new(sha256, file);
+    blob.is_good().then_some(blob)
+}
+
+fn convert_v10_library_textures(model: &mut Model) {
+    let updates: Vec<_> = model
+        .materials()
+        .filter_map(|(id, material)| {
+            model.source(SourceTarget::Material(id))?;
+            let texture = material.texture.as_ref()?;
+            if texture.blob.is_some() {
+                return None;
+            }
+            let blob = v10_library_blob(&texture.path)?;
+            let mut to = material.clone();
+            to.texture.as_mut().unwrap().blob = Some(blob);
+            Some((id, material.clone(), to))
+        })
+        .collect();
+    for (id, from, to) in updates {
+        let _ = model.apply(&ModelRecord::SetMaterial { id, from, to });
+    }
+}
+
 /// Read a model from file text.
 pub fn from_text(text: &str) -> Result<Model, ReadError> {
     let mut lines = text.lines().enumerate();
@@ -1676,6 +1738,10 @@ pub fn from_text(text: &str) -> Result<Model, ReadError> {
             line: text.lines().count(),
             kind: ReadErrorKind::MissingEnd,
         });
+    }
+
+    if version == 10 {
+        convert_v10_library_textures(&mut model);
     }
 
     Ok(model)

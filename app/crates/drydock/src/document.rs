@@ -279,8 +279,9 @@ fn map_texture_paths(model: &mut km::Model, map: impl Fn(&str) -> String) {
         .materials()
         .filter_map(|(id, material)| {
             let texture = material.texture.as_ref()?;
+            let path = texture.local_file()?;
             let mut to = material.clone();
-            to.texture.as_mut().unwrap().path = map(&texture.path);
+            to.texture.as_mut().unwrap().path = map(path);
             Some((id, material.clone(), to))
         })
         .collect();
