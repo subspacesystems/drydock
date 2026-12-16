@@ -13,7 +13,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use drydock::library_source::LibrarySource;
 use drydock::texture_fetch::{
     Fetched, Missing, TextureJob, fetch_textures, missing_textures, set_texture_files,
 };
