@@ -5,7 +5,7 @@
 //! "Selection only" box and "Save as CSV..." (`docs/specs/m14-cutlist-ui.md`).
 
 use drydock_kernel::board::end_cut_text;
-use drydock_kernel::cutlist::{CutRow, Scope, cut_list};
+use drydock_kernel::cutlist::{CutRow, MaterialLine, Scope, cut_list, materials_list};
 use drydock_kernel::model::{MaterialId, Model};
 use std::collections::HashMap;
 
@@ -135,7 +135,9 @@ pub fn cut_list_table(model: &Model, scope: &Scope, format: LengthFormat) -> Cut
 
     let materials_header = vec![
         "Material".to_string(),
+        "Stock".to_string(),
         format!("Thickness{suffix}"),
+        format!("Sheet size{suffix}"),
         "Amount".to_string(),
         "Unit".to_string(),
     ];
@@ -153,8 +155,79 @@ pub fn cut_list_table(model: &Model, scope: &Scope, format: LengthFormat) -> Cut
 }
 
 /// The materials list of `rows` as table rows (`docs/specs/m14-material-no-stock-type.md`).
-fn materials_rows(_model: &Model, _rows: &[CutRow], _format: LengthFormat) -> Vec<MaterialsRow> {
-    unimplemented!("m14-material-no-stock-type")
+fn materials_rows(model: &Model, rows: &[CutRow], format: LengthFormat) -> Vec<MaterialsRow> {
+    let mut out = Vec::new();
+    for line in materials_list(model, rows) {
+        match line {
+            MaterialLine::Boards {
+                material,
+                board_feet,
+                ..
+            } => {
+                let name = material_name(model, material).unwrap_or("No material");
+                out.push(MaterialsRow {
+                    cells: [
+                        name.to_string(),
+                        String::new(),
+                        String::new(),
+                        String::new(),
+                        format!("{board_feet:.2}"),
+                        "board feet".to_string(),
+                    ],
+                    warning: false,
+                });
+            }
+            MaterialLine::Sheets {
+                stock,
+                sheet_size,
+                thickness,
+                sheets,
+                oversize_parts,
+                ..
+            } => {
+                let item = model.stock_item(stock);
+                let material = material_name(model, item.and_then(|item| item.material))
+                    .unwrap_or("")
+                    .to_string();
+                let stock_name = item.map(|item| item.name.clone()).unwrap_or_default();
+                let first = [
+                    material,
+                    stock_name,
+                    size_cell(thickness, format),
+                    format!(
+                        "{} x {}",
+                        size_cell(sheet_size.x, format),
+                        size_cell(sheet_size.y, format)
+                    ),
+                ];
+                out.push(MaterialsRow {
+                    cells: [
+                        first[0].clone(),
+                        first[1].clone(),
+                        first[2].clone(),
+                        first[3].clone(),
+                        sheets.to_string(),
+                        "sheets".to_string(),
+                    ],
+                    warning: false,
+                });
+                if !oversize_parts.is_empty() {
+                    out.push(MaterialsRow {
+                        cells: [
+                            first[0].clone(),
+                            first[1].clone(),
+                            first[2].clone(),
+                            first[3].clone(),
+                            String::new(),
+                            format!("Too large for the sheet: {}", oversize_parts.join(", ")),
+                        ],
+                        warning: true,
+                    });
+                }
+            }
+        }
+    }
+    out
 }
 
 /// A field quoted per RFC 4180 when it holds a comma, quote or line break.

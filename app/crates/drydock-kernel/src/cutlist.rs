@@ -388,9 +388,67 @@ pub enum MaterialLine {
 /// the `Boards` lines, `material: None` first then by material id, then one `Sheets` line per
 /// sheet stock item, by stock id.
 pub fn materials_list(model: &Model, rows: &[CutRow]) -> Vec<MaterialLine> {
-    // Skeleton: `board_summary` below is the board-feet part, kept for the new body.
-    let _ = (model, rows, board_summary);
-    unimplemented!("m14-material-no-stock-type")
+    let mut boards: BTreeMap<Option<MaterialId>, Vec<&CutRow>> = BTreeMap::new();
+    let mut sheets: BTreeMap<StockId, Vec<&CutRow>> = BTreeMap::new();
+    for row in rows {
+        let sheet = row.stock.filter(|id| {
+            matches!(
+                model.stock_item(*id).map(|item| &item.kind),
+                Some(StockKind::Sheet { .. })
+            )
+        });
+        if let Some(id) = sheet {
+            sheets.entry(id).or_default().push(row);
+        } else {
+            boards.entry(row.material).or_default().push(row);
+        }
+    }
+
+    let mut out = Vec::new();
+    for (material, group) in boards {
+        let (board_feet, length_by_thickness) = board_summary(&group);
+        out.push(MaterialLine::Boards {
+            material,
+            board_feet,
+            length_by_thickness,
+        });
+    }
+    for (stock, group) in sheets {
+        let Some(item) = model.stock_item(stock) else {
+            continue;
+        };
+        let StockKind::Sheet { length, width } = item.kind else {
+            continue;
+        };
+        let (long, short) = if length >= width {
+            (length, width)
+        } else {
+            (width, length)
+        };
+        let mut area = 0.0;
+        let mut oversize = BTreeSet::new();
+        for row in group {
+            if row.size.x <= long + geom::LINEAR_TOL && row.size.y <= short + geom::LINEAR_TOL {
+                area += row.size.x * row.size.y * row.quantity as f64;
+            } else {
+                oversize.insert(row.name.clone());
+            }
+        }
+        let sheets = if area == 0.0 {
+            0
+        } else {
+            ((area / (long * short)) - 1e-9).ceil() as usize
+        };
+        out.push(MaterialLine::Sheets {
+            stock,
+            sheet_size: DVec2::new(long, short),
+            thickness: item.thickness,
+            sheets,
+            area,
+            oversize_parts: oversize.into_iter().collect(),
+        });
+    }
+    out
 }
 
 fn board_summary(rows: &[&CutRow]) -> (f64, Vec<(f64, f64)>) {
