@@ -417,19 +417,7 @@ impl LibrarySource {
                     .value;
                 check_image(&bytes, &entry.title)?;
                 let hash = BlobHash::of(&bytes);
-                let path = self.files_dir.join("textures").join(format!(
-                    "{}.{}",
-                    hash.as_str(),
-                    extension
-                ));
-                if !path.exists() {
-                    if let Some(parent) = path.parent() {
-                        fs::create_dir_all(parent)
-                            .map_err(|error| format!("{}: {error}", entry.title))?;
-                    }
-                    fs::write(&path, &bytes)
-                        .map_err(|error| format!("{}: {error}", entry.title))?;
-                }
+                let path = self.write_texture(hash.as_str(), extension, &bytes, &entry.title)?;
                 Some(Texture {
                     path: path.to_string_lossy().into_owned(),
                     size,
@@ -459,6 +447,53 @@ impl LibrarySource {
                 .and_then(Value::as_str)
                 .map(str::to_owned),
         })
+    }
+
+    /// The image with the given SHA-256 as a file in this source's textures folder
+    /// (`<files>/textures/<sha256>.<ext>`, `ext` from `file`: png, jpg or jpeg, as in
+    /// `fetch_material`). An existing file is returned without any request. Otherwise the blob
+    /// comes from the cache or the library (`CachedClient::blob`, which checks the hash), is
+    /// checked like a material's image (`check_image`: readable, within the pixel limit) and
+    /// written; nothing is written when a check fails. `Err` is one line starting `Library: `
+    /// (or the library's error text).
+    pub fn fetch_texture(&self, sha256: &str, file: &str) -> Result<PathBuf, String> {
+        let extension = image_extension(file)
+            .ok_or_else(|| "Library: the texture is not a png or jpeg".to_string())?;
+        let path = self
+            .files_dir
+            .join("textures")
+            .join(format!("{sha256}.{extension}"));
+        if path.exists() {
+            return Ok(path);
+        }
+        let hash = BlobHash::new(sha256).map_err(|error| format!("Library: {error}"))?;
+        let bytes = self
+            .client
+            .blob(&hash, None)
+            .map_err(|error| format!("Library: {error}"))?
+            .value;
+        check_image(&bytes, "Library")?;
+        self.write_texture(sha256, extension, &bytes, "Library")
+    }
+
+    fn write_texture(
+        &self,
+        sha256: &str,
+        extension: &str,
+        bytes: &[u8],
+        title: &str,
+    ) -> Result<PathBuf, String> {
+        let path = self
+            .files_dir
+            .join("textures")
+            .join(format!("{sha256}.{extension}"));
+        if !path.exists() {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).map_err(|error| format!("{title}: {error}"))?;
+            }
+            fs::write(&path, bytes).map_err(|error| format!("{title}: {error}"))?;
+        }
+        Ok(path)
     }
 
     /// Read the stock item `entry` names. The result has `source` set and no default

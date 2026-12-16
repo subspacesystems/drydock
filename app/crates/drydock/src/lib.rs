@@ -61,6 +61,7 @@ pub mod sun_windows;
 pub mod swatches;
 pub mod tags_panel;
 pub mod text_tool;
+pub mod texture_fetch;
 pub mod texture_handles;
 pub mod texture_panel;
 pub mod toolbars;
