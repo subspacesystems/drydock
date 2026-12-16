@@ -12,7 +12,7 @@ Pick a row to select an item. Edit... changes the selected item and Remove delet
 
 In Entity Info, select exactly one group or component that is a solid. Its Made from row sets the stock item the part is cut from, and None clears it. The row is greyed for anything that isn't a solid, because only a finished solid can be cut from stock. The panel shows the current item by name.
 
-The Cut List uses this link: it names the stock each part is made from and warns when a part is bigger than its item (see [cut-list](cut-list.md)). The stock's default material also fills in parts that have no material of their own.
+The Cut List uses this link: it names the stock each part is made from and warns when a part is bigger than its item, and its materials list counts the parts made from a sheet item in sheets of that item (see [cut-list](cut-list.md)). The stock's default material also fills in parts that have no material of their own.
 
 ## The Board tool
 

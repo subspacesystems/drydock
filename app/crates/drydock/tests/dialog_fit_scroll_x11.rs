@@ -69,13 +69,22 @@ fn table() -> CutListTable {
         parts: (0..PART_ROWS).map(cells).collect(),
         parts_oversize: vec![false; PART_ROWS],
         parts_warning: None,
-        materials_header: ["Material", "Thickness (in)", "Amount", "Unit"]
-            .map(String::from)
-            .to_vec(),
+        materials_header: [
+            "Material",
+            "Stock",
+            "Thickness (in)",
+            "Sheet size (in)",
+            "Amount",
+            "Unit",
+        ]
+        .map(String::from)
+        .to_vec(),
         materials: (0..3)
             .map(|i| MaterialsRow {
                 cells: [
                     format!("Material {i}"),
+                    String::new(),
+                    String::new(),
                     String::new(),
                     "1.5".into(),
                     "board feet".into(),
