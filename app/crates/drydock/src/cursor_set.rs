@@ -13,24 +13,6 @@ use crate::cursors;
 use crate::input::Tool;
 use eframe::egui;
 
-/// egui documents `PlatformOutput::cursor_icon` and `cursor_image` as sticky between
-/// frames, but its `end_pass` drains them from the context. Keep a copy in the context
-/// output so the last request remains there for consumers and the next frame.
-struct StickyCursorOutput;
-
-impl egui::plugin::Plugin for StickyCursorOutput {
-    fn debug_name(&self) -> &'static str {
-        "sticky_cursor_output"
-    }
-
-    fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
-        ctx.output_mut(|requested| {
-            requested.cursor_icon = output.platform_output.cursor_icon;
-            requested.cursor_image = output.platform_output.cursor_image.clone();
-        });
-    }
-}
-
 /// The tool whose cursor shows: Orbit, Pan and Zoom included. `middle_down` is the middle
 /// button held over the viewport (Orbit, or Pan with `shift`); the Orbit tool with `shift`
 /// held pans, so it shows Pan. Otherwise `tool` itself.
@@ -122,8 +104,6 @@ pub fn apply(
     middle_down: bool,
     shift: bool,
 ) {
-    ctx.add_plugin(StickyCursorOutput);
-
     if let Some(grip) = grip {
         ctx.set_cursor_image(None);
         ctx.set_cursor_icon(grip);

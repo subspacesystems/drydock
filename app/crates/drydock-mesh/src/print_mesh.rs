@@ -143,7 +143,7 @@ fn walk(
     let Some(body) = model.body(BodyId::Definition(definition)) else {
         return;
     };
-    let material = instance.material.or(inherited);
+    let material = model.effective_material(instance, inherited);
     let has_faces = body.geometry().face_count() > 0;
     let has_nested = body.instances().next().is_some();
 

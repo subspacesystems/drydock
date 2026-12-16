@@ -39,7 +39,7 @@ Then, one per line:
 |---|---|
 | `material <id> <r> <g> <b> <a> <name> <texture>` | sRGB color with straight alpha (alpha is opacity); `name` is a string; `texture` is a string (image path relative to the model file) or `-`; in version 3 a texture is followed by its width and height in meters |
 | `material <id> <r> <g> <b> <a> <name> <texture> <width> <height>` | (version 3) the material's texture and the size one copy of it covers, in meters; both finite and `> 0` |
-| `stock <material id> sheet <width> <height>` | (version 9) the material's stock is sheets of that size, in meters, both finite and `> 0`; the material must already exist; at most one per material; a material without one is stock `Board` |
+| `stock <material id> sheet <width> <height>` | (versions 9 and 10) once a material's sheet size; now read and ignored, never written (materials have no stock type since `docs/specs/m14-material-no-stock-type.md`; a part is counted in sheets by its sheet stock item); the material must already exist; at most one per material |
 | `definition <id> <kind> <name>` | `kind` is `component` or `group`; the new definition's body is empty |
 | `source definition <id> <library> <item> <version>` / `source material <id> <library> <item> <version>` / `source stock <id> <library> <item> <version>` | (version 10) the library item the definition, material or stock item was inserted from (`drydock_kernel::meta::Source`, `docs/specs/m14-format-source-attr.md`; for a stock item its `source` field, `docs/specs/m14-stock-items.md`): three strings, the library's stable id, the item's id in that library and its version; the definition, material or stock item must already exist; at most one per definition, material and stock item; anywhere before `end` |
 | `stockitem <id> board <thickness> <width> <grain> <material> <name> <nominal> [<length>]...` | (version 10) a board stock item (`drydock_kernel::stock_items::StockItem`, `docs/specs/m14-stock-items.md`): actual thickness and width in meters; `grain` is `length`, `width` or `none`; `material` is a material id or `-`; `name` and `nominal` are strings; then zero or more lengths in meters, in the item's order; the material must already exist; anywhere before `end` |
@@ -90,9 +90,8 @@ A `background` record has exactly 12 tokens, its flags are `on` or `off` and its
 finite reals, else it is a bad field; a second one is a bad field too.
 A `stock` record has exactly 5 tokens, a `u64` id, the bare word `sheet` and two finite
 reals, else it is a bad field; a second `stock` record for the same material is a bad field
-too. A material that doesn't exist yet is rejected (`MissingMaterial`), and a size the
-model refuses (non-finite, or not positive on both axes) is rejected (`BadStock`). Files of
-version 8 and older load every material as `Board`.
+too. A material that doesn't exist yet is rejected (`MissingMaterial`). The two sizes are
+not checked further, and the record changes nothing: the model reads as if it weren't there.
 A `source` record has exactly 6 tokens: the bare word `definition`, `material` or `stock`, a
 `u64` id and three quoted strings, else it is a bad field; a second `source` record for the
 same definition, material or stock item is a bad field too. A definition, material or stock
@@ -140,8 +139,8 @@ model refuses (non-finite or not positive) is rejected.
 ## What writers produce
 Exactly this order, one space between tokens, every line ending in `\n`:
 1. the header, with the lowest version that holds the model: `10` when a definition or
-   material has a source, a definition has an attribute, or the model has a stock item; else `9` when a material's stock
-   is a sheet; else `8` when the background settings differ from their defaults; else `7`
+   material has a source, a definition has an attribute, or the model has a stock item
+   (`9` is never written); else `8` when the background settings differ from their defaults; else `7`
    when the model has a tag;
    else `6` when a body has a curve;
    else `5` when the length format differs from its default (inches, 2 places); else `4` when the geolocation or
@@ -151,8 +150,8 @@ Exactly this order, one space between tokens, every line ending in `\n`:
 2. `geolocation`, then `sun`, then `units`, then `background`, each only when it differs
    from its default;
 3. `material` records, ascending id; in version 3 a texture also writes its width and
-   height; a `stock` record follows its `material`, only for a material whose stock is a
-   sheet; then, for a material with a source, its `source material` record;
+   height; then, for a material with a source, its `source material` record (no `stock`
+   records);
 4. `stockitem` records, ascending id; each is followed by its `source stock` record if it has
    a source;
 5. `definition` records, ascending id; each is followed by its `source definition` record if
@@ -186,7 +185,7 @@ the target. If anything fails, the temporary file is removed and the target is u
 - 6 (M7): adds `curve` records.
 - 7 (M10): adds `tag` and `tagged` records.
 - 8 (M10): adds the `background` record.
-- 9 (M14): adds the `stock` record.
+- 9 (M14): adds the `stock` record (read and ignored since materials lost their stock type; no writer produces version 9 any more).
 - 10 (M14): adds the `source`, `attr`, `stockitem`, `madefrom`, `board` and `panel` records.
 
 A later version may add records; a reader for version N reads every version up to N.

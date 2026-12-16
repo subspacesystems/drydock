@@ -41,7 +41,6 @@ fn a_material_item_gives_color_texture_and_source() {
         .unwrap();
     assert_eq!(got.material.name, "White oak");
     assert_eq!(got.material.color, [0.75, 0.5, 0.25, 1.0]);
-    assert_eq!(got.material.stock, Stock::Board);
     assert_eq!(got.source, oak_source("2"));
     assert_eq!(got.species.as_deref(), Some("Quercus alba"));
     assert_eq!(got.cut.as_deref(), Some("quarter"));

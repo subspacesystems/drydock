@@ -17,7 +17,9 @@ use crate::board::{
     EndCut, PartParams, board_corners, board_size_for_item, params_match, restock_params,
 };
 use crate::meta::{Source, source_is_good};
-use crate::model::{BodyId, DefinitionId, MaterialId, Model, ModelEdit, ModelError, ModelRecord};
+use crate::model::{
+    BodyId, DefinitionId, Instance, MaterialId, Model, ModelEdit, ModelError, ModelRecord,
+};
 use crate::topology::{TopoError, VertexId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -280,6 +282,27 @@ impl Model {
     /// exist.
     pub fn made_from(&self, definition: DefinitionId) -> Option<StockId> {
         self.stock_store().made_from.get(&definition).copied()
+    }
+
+    /// The material of the stock item the definition is made from: `None` when it is made
+    /// from nothing, or the item has no material.
+    pub fn stock_material(&self, definition: DefinitionId) -> Option<MaterialId> {
+        let stock = self.made_from(definition)?;
+        self.stock_item(stock)?.material
+    }
+
+    /// The material an instance gives its own faces and what it contains: its own material,
+    /// else its definition's stock material, else `inherited` (what the instance it sits in
+    /// passes down). Faces with a material of their own keep it; callers apply that.
+    pub fn effective_material(
+        &self,
+        instance: &Instance,
+        inherited: Option<MaterialId>,
+    ) -> Option<MaterialId> {
+        instance
+            .material
+            .or_else(|| self.stock_material(instance.definition))
+            .or(inherited)
     }
 
     /// Every (definition, stock item) "made from" pair, ascending definition id.

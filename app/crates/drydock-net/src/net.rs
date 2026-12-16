@@ -34,13 +34,45 @@ pub struct HttpsUrl {
 /// `TransportError::Other(..)`.
 pub fn parse_https_url(url: &str) -> Result<HttpsUrl, TransportError> {
     let bad = || TransportError::Other("invalid https URL".into());
+    let parsed = parse_url(url, false).map_err(|_| bad())?;
+    Ok(HttpsUrl {
+        host: parsed.host,
+        port: parsed.port,
+        path: parsed.path,
+    })
+}
+
+/// A parsed `http://` or `https://` URL, ready to connect to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParsedUrl {
+    /// True for `https`.
+    pub secure: bool,
+    /// Host name or address; an IPv6 literal without its brackets.
+    pub host: String,
+    /// The port; 443 for `https` and 80 for `http` when the URL has none.
+    pub port: u16,
+    /// Path and query, always starting with `/`; the fragment is dropped.
+    pub path: String,
+}
+
+/// Split an `https://` URL, or an `http://` URL when `allow_http` is true (any host, not only
+/// loopback). The rules are those of `parse_https_url` for both schemes; the scheme is matched
+/// in any case. Every refusal is `TransportError::Other(..)`: another scheme, no `://`, and
+/// `http` when `allow_http` is false.
+pub fn parse_url(url: &str, allow_http: bool) -> Result<ParsedUrl, TransportError> {
+    let bad = || TransportError::Other("invalid URL".into());
     if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(bad());
     }
     let (scheme, rest) = url.split_once("://").ok_or_else(bad)?;
-    if !scheme.eq_ignore_ascii_case("https") {
+    let secure = if scheme.eq_ignore_ascii_case("https") {
+        true
+    } else if scheme.eq_ignore_ascii_case("http") && allow_http {
+        false
+    } else {
         return Err(bad());
-    }
+    };
+    let default_port = if secure { 443 } else { 80 };
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
     let tail = &rest[authority_end..];
@@ -55,7 +87,7 @@ pub fn parse_https_url(url: &str) -> Result<HttpsUrl, TransportError> {
             return Err(bad());
         }
         let port = match &after_open[close + 1..] {
-            "" => 443,
+            "" => default_port,
             after => {
                 let digits = after.strip_prefix(':').ok_or_else(bad)?;
                 parse_port(digits)?
@@ -68,9 +100,9 @@ pub fn parse_https_url(url: &str) -> Result<HttpsUrl, TransportError> {
         }
         let (host, port) = match authority.rsplit_once(':') {
             Some((host, digits)) => (host, parse_port(digits)?),
-            None => (authority, 443),
+            None => (authority, default_port),
         };
-        if host.is_empty() {
+        if host.is_empty() || host.contains(':') {
             return Err(bad());
         }
         (host.to_string(), port)
@@ -88,7 +120,18 @@ pub fn parse_https_url(url: &str) -> Result<HttpsUrl, TransportError> {
         without_fragment.to_string()
     };
 
-    Ok(HttpsUrl { host, port, path })
+    Ok(ParsedUrl {
+        secure,
+        host,
+        port,
+        path,
+    })
+}
+
+/// Whether a redirect from a request on a `from_secure` connection may go to a `to_secure`
+/// one: everything except `https` down to `http`.
+pub fn redirect_allowed(from_secure: bool, to_secure: bool) -> bool {
+    !(from_secure && !to_secure)
 }
 
 fn parse_port(digits: &str) -> Result<u16, TransportError> {

@@ -19,7 +19,7 @@ use crate::curve::Curve;
 use crate::meta::{AttrValue, MetaRecord, Source, SourceTarget};
 use crate::model::{
     Body, BodyId, DefinitionId, DefinitionInfo, FaceMaterials, Instance, InstanceId, Material,
-    MaterialId, Model, ModelError, ModelRecord, Stock, Texture,
+    MaterialId, Model, ModelError, ModelRecord, Texture,
 };
 use crate::paint::Side;
 use crate::stock_items::{Grain, StockId, StockItem, StockKind, StockRecord};
@@ -331,15 +331,10 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
     let has_curves = bodies().any(|body| body.geometry().curve_count() > 0);
     let has_tags = !model.tags().is_empty();
     let has_background = model.background() != Background::default();
-    let has_sheets = model
-        .materials()
-        .any(|(_, material)| !matches!(material.stock, Stock::Board));
     let has_meta = !model.meta().is_empty();
     let has_stock = model.stock_items().next().is_some();
     let version = if has_meta || has_stock {
         10
-    } else if has_sheets {
-        9
     } else if has_background {
         8
     } else if has_tags {
@@ -453,15 +448,6 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
             None => out.push('-'),
         }
         out.push('\n');
-        if let Stock::Sheet { size } = material.stock {
-            check_finite(size.x)?;
-            check_finite(size.y)?;
-            out.push_str(&format!("stock {} sheet ", id.0));
-            out.push_str(&size.x.to_string());
-            out.push(' ');
-            out.push_str(&size.y.to_string());
-            out.push('\n');
-        }
         if let Some(source) = model.source(SourceTarget::Material(id)) {
             out.push_str(&format!("source material {} ", id.0));
             write_source(&mut out, source);
@@ -881,7 +867,6 @@ fn apply_line(
                 name,
                 color,
                 texture,
-                stock: crate::model::Stock::Board,
             };
             model
                 .apply(&ModelRecord::AddMaterial(id, material))
@@ -897,19 +882,14 @@ fn apply_line(
             if bare(&tokens[2])? != "sheet" {
                 return Err(ReadErrorKind::BadField);
             }
-            let size = DVec2::new(parse_f64(&tokens[3])?, parse_f64(&tokens[4])?);
-            let from = match model.material(id) {
-                Some(material) => material.clone(),
-                None => return Err(rejected(ModelError::MissingMaterial(id))),
-            };
+            parse_f64(&tokens[3])?;
+            parse_f64(&tokens[4])?;
+            if model.material(id).is_none() {
+                return Err(rejected(ModelError::MissingMaterial(id)));
+            }
             if !stock_seen.insert(id) {
                 return Err(ReadErrorKind::BadField);
             }
-            let mut to = from.clone();
-            to.stock = Stock::Sheet { size };
-            model
-                .apply(&ModelRecord::SetMaterial { id, from, to })
-                .map_err(rejected)?;
             Ok(false)
         }
         "source" => {

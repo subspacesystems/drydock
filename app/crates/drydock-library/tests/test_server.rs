@@ -27,7 +27,7 @@ use serde_json::Value;
 const APP: &str = "0.15.0";
 
 fn transport() -> Arc<TlsTransport> {
-    Arc::new(TlsTransport::new().allowing_loopback_http())
+    Arc::new(TlsTransport::new().allowing_http())
 }
 
 fn client(server: &server::TestServer) -> Client {

@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use drydock_kernel::meta::Source;
-use drydock_kernel::model::{DefinitionId, Material, Model, Stock, Texture};
+use drydock_kernel::model::{DefinitionId, Material, Model, Texture};
 use drydock_kernel::stock_items::{Grain, StockItem, StockKind, stock_item_is_good};
 use drydock_library::cache::CachedClient;
 use drydock_library::{
@@ -71,13 +71,13 @@ pub const TEST_LIBRARY_ID: &str = "local-test";
 pub struct LibraryChoice {
     pub id: String,
     pub url: String,
-    /// True when the transport may use plain `http://` for a loopback address.
-    pub loopback_http: bool,
+    /// True when the transport may use plain `http://`.
+    pub allow_http: bool,
 }
 
 /// The library to use, from the value of `DRYDOCK_LIBRARY_URL` (`None` when unset). Unset, empty
 /// or only spaces: the official library. Otherwise the value with surrounding spaces and trailing
-/// `/` removed, as `TEST_LIBRARY_ID`, with `loopback_http` true; a value that is nothing but
+/// `/` removed, as `TEST_LIBRARY_ID`, with `allow_http` true; a value that is nothing but
 /// slashes counts as empty. The address is not checked here (the client refuses a bad one).
 pub fn choose_library(env_url: Option<&str>) -> LibraryChoice {
     let url = env_url.map(str::trim).unwrap_or("").trim_end_matches('/');
@@ -85,13 +85,13 @@ pub fn choose_library(env_url: Option<&str>) -> LibraryChoice {
         LibraryChoice {
             id: OFFICIAL_LIBRARY_ID.to_owned(),
             url: OFFICIAL_LIBRARY_URL.to_owned(),
-            loopback_http: false,
+            allow_http: false,
         }
     } else {
         LibraryChoice {
             id: TEST_LIBRARY_ID.to_owned(),
             url: url.to_owned(),
-            loopback_http: true,
+            allow_http: true,
         }
     }
 }
@@ -148,7 +148,7 @@ pub fn parse_entry_id(id: &str) -> Option<(String, u32)> {
 /// A material read from a library item, ready for `Editor::add_library_material`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LibraryMaterial {
-    /// Named after the item's title; color and texture from its attributes, `Stock::Board`.
+    /// Named after the item's title; color and texture from its attributes.
     pub material: Material,
     pub source: Source,
     /// The `wood.species`, `wood.cut` and `finish` attributes when they are strings. They are
@@ -445,7 +445,6 @@ impl LibrarySource {
 
         let mut material = Material::new(&entry.title, color);
         material.texture = texture;
-        material.stock = Stock::Board;
         Ok(LibraryMaterial {
             material,
             source: entry.source(&self.library),

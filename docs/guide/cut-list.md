@@ -14,8 +14,12 @@ Tick Selection only to count just what is selected. The box needs something sele
 
 ## Materials
 
-Materials with Board stock are listed in board feet of their modeled sizes, so no allowance is made for waste. Board stock is bought by volume, sheet stock by the sheet. Sheets are counted by material and thickness: the parts' total area divided by the sheet's area, rounded up. That count is a minimum, not a layout; it does not pack the parts onto sheets.
+The materials list says what to buy. Its table has six columns: Material, Stock, Thickness, Sheet size, Amount and Unit.
+
+Parts made from a sheet stock item are counted in sheets of that item, one row per sheet item, whatever the parts are painted: the row shows the item's material, its name, its thickness and its sheet size. The count is the parts' total area divided by the sheet's area, rounded up. That count is a minimum, not a layout; it does not pack the parts onto sheets.
+
+Every other part, made from a board stock item or from no stock item at all, is counted in board feet of its modeled size, one row per material, so no allowance is made for waste. Parts with no material are counted under No material.
 
 If a part is larger than its sheet in both orientations, it is left out of the count and a warning row names it.
 
-The material's Stock field (Board or Sheet) is set in Edit... of the Materials panel; see [materials](materials.md) for the panel.
+A material is only a look: it has no Board or Sheet setting, so one material can be used for boards and sheets alike. Whether a part is counted in sheets comes from the stock item it is made from; see [stock](stock.md). Files saved by earlier versions, where a material could be set to Sheet, open as before, but that setting is ignored: make the parts from a sheet stock item to count them in sheets.
