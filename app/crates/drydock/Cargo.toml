@@ -54,5 +54,10 @@ ed25519-dalek = { workspace = true }
 sha2.workspace = true
 resvg.workspace = true
 
-[lints]
-workspace = true
+[lints.rust]
+unsafe_code = "forbid"
+unused_imports = "allow"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
