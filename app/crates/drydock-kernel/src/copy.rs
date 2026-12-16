@@ -16,8 +16,8 @@ use crate::component::unique_definition_name;
 use crate::explode::{ExplodeError, explode_inner};
 use crate::meta::{AttrValue, SourceTarget};
 use crate::model::{
-    Body, BodyId, DefinitionId, DefinitionInfo, FaceMaterials, Instance, InstanceId, MaterialId,
-    Model, ModelEdit, ModelError, ModelRecord, ModelViolation, UndoStack,
+    Body, BodyId, DefinitionId, DefinitionInfo, FaceMaterials, Instance, InstanceId, Material,
+    MaterialId, Model, ModelEdit, ModelError, ModelRecord, ModelViolation, UndoStack,
 };
 use crate::paint::unique_material_name;
 use crate::select::Entity;
@@ -205,6 +205,23 @@ fn carry_material_source(
     model.set_source(SourceTarget::Material(to), source, log)
 }
 
+/// Whether two materials are the same for pasting: equal except for this computer's path
+/// of a library texture (`docs/specs/m14-library-texture-ref.md`, "Copies").
+fn material_matches(a: &Material, b: &Material) -> bool {
+    fn key(material: &Material) -> Material {
+        let mut key = material.clone();
+        if let Some(texture) = key
+            .texture
+            .as_mut()
+            .filter(|texture| texture.blob.is_some())
+        {
+            texture.path.clear();
+        }
+        key
+    }
+    key(a) == key(b)
+}
+
 fn map_materials(
     model: &mut Model,
     clip: &Model,
@@ -213,12 +230,15 @@ fn map_materials(
     let mut material_map = BTreeMap::new();
     for (id, material) in clip.materials() {
         let source = clip.source(SourceTarget::Material(id));
-        let target = if model.material(id) == Some(material)
+        let target = if model
+            .material(id)
+            .is_some_and(|other| material_matches(other, material))
             && model.source(SourceTarget::Material(id)) == source
         {
             id
         } else if let Some((target, _)) = model.materials().find(|(other_id, other)| {
-            *other == material && model.source(SourceTarget::Material(*other_id)) == source
+            material_matches(other, material)
+                && model.source(SourceTarget::Material(*other_id)) == source
         }) {
             target
         } else {

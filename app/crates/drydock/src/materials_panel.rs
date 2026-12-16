@@ -506,7 +506,7 @@ fn material_entries(
         let texture = material
             .texture
             .as_ref()
-            .map(|texture| texture.path.as_str());
+            .and_then(|texture| texture.local_file());
         let selected = current == Some(id);
         let response = if tiles {
             material_tile(ui, swatches, &material.name, color, selected, texture)
