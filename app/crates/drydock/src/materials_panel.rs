@@ -8,9 +8,8 @@
 //!
 //! Behaviour: `docs/specs/m4-app-materials-ui.md`.
 
-use drydock_kernel::model::{DEFAULT_SHEET_SIZE, Material, MaterialId, Model, Stock, Texture};
+use drydock_kernel::model::{Material, MaterialId, Model, Texture};
 use drydock_kernel::paint;
-use drydock_kernel::units::meters_per;
 use eframe::egui::{self, Color32};
 use glam::DVec2;
 
@@ -51,10 +50,6 @@ pub struct MaterialForm {
     pub texture: String,
     /// Width and height in meters that one copy of the image covers.
     pub size: [f64; 2],
-    /// The material is sheet stock (else boards): the Stock field's "Sheet" choice.
-    pub sheet: bool,
-    /// Width and length in meters of one sheet; used when `sheet`.
-    pub sheet_size: [f64; 2],
 }
 
 impl MaterialForm {
@@ -67,8 +62,6 @@ impl MaterialForm {
             opacity: 1.0,
             texture: String::new(),
             size: [1.0, 1.0],
-            sheet: false,
-            sheet_size: [DEFAULT_SHEET_SIZE.x, DEFAULT_SHEET_SIZE.y],
         }
     }
 
@@ -87,11 +80,6 @@ impl MaterialForm {
                 .texture
                 .as_ref()
                 .map_or([1.0, 1.0], |texture| [texture.size.x, texture.size.y]),
-            sheet: matches!(material.stock, Stock::Sheet { .. }),
-            sheet_size: match material.stock {
-                Stock::Sheet { size } => [size.x, size.y],
-                Stock::Board => [DEFAULT_SHEET_SIZE.x, DEFAULT_SHEET_SIZE.y],
-            },
         }
     }
 
@@ -114,17 +102,7 @@ impl MaterialForm {
             }
             Some(Texture::new(path, size))
         };
-        let stock = if self.sheet {
-            let size = DVec2::new(self.sheet_size[0], self.sheet_size[1]);
-            if !size.x.is_finite() || size.x <= 0.0 || !size.y.is_finite() || size.y <= 0.0 {
-                return None;
-            }
-            Stock::Sheet { size }
-        } else {
-            Stock::Board
-        };
         Some(Material {
-            stock,
             name: self.name.trim().to_string(),
             color,
             texture,
@@ -327,36 +305,6 @@ pub fn materials_panel(
                     ui.add(length_drag(&mut form.size[1], unit))
                         .labelled_by(label.id);
                 });
-
-                ui.horizontal(|ui| {
-                    ui.label(field_label("Stock"));
-                    ui.radio_value(&mut form.sheet, false, "Board");
-                    ui.radio_value(&mut form.sheet, true, "Sheet");
-                });
-                if form.sheet {
-                    ui.horizontal(|ui| {
-                        let text = field_label(&format!("Sheet width ({unit_name})"));
-                        let label = ui.label(&text);
-                        let response = ui
-                            .add(length_drag(&mut form.sheet_size[0], unit))
-                            .labelled_by(label.id);
-                        let shown = form.sheet_size[0] / meters_per(unit);
-                        ui.ctx().accesskit_node_builder(response.id, |builder| {
-                            builder.set_label(format!("{text} {shown}"));
-                        });
-                    });
-                    ui.horizontal(|ui| {
-                        let text = field_label(&format!("Sheet length ({unit_name})"));
-                        let label = ui.label(&text);
-                        let response = ui
-                            .add(length_drag(&mut form.sheet_size[1], unit))
-                            .labelled_by(label.id);
-                        let shown = form.sheet_size[1] / meters_per(unit);
-                        ui.ctx().accesskit_node_builder(response.id, |builder| {
-                            builder.set_label(format!("{text} {shown}"));
-                        });
-                    });
-                }
 
                 let material = form.material();
                 let editing = form.editing;

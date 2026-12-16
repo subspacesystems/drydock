@@ -65,16 +65,31 @@ fn table() -> CutListTable {
         ],
         parts_oversize: vec![false, false],
         parts_warning: None,
-        materials_header: ["Material", "Thickness (in)", "Amount", "Unit"]
-            .map(String::from)
-            .to_vec(),
+        materials_header: [
+            "Material",
+            "Stock",
+            "Thickness (in)",
+            "Sheet size (in)",
+            "Amount",
+            "Unit",
+        ]
+        .map(String::from)
+        .to_vec(),
         materials: vec![
             MaterialsRow {
-                cells: ["Oak", "", "1.72", "board feet"].map(String::from),
+                cells: ["Oak", "", "", "", "1.72", "board feet"].map(String::from),
                 warning: false,
             },
             MaterialsRow {
-                cells: ["Birch ply", "0.75", "", "Too large for the sheet: Back"].map(String::from),
+                cells: [
+                    "Birch ply",
+                    "3/4 Birch ply",
+                    "0.75",
+                    "96 x 48",
+                    "",
+                    "Too large for the sheet: Back",
+                ]
+                .map(String::from),
                 warning: true,
             },
         ],
@@ -120,10 +135,15 @@ fn the_window_shows_both_tables() {
         "Thickness (in)",
         "Material",
         "Ends",
+        "Sheet size (in)",
+        "Amount",
+        "Unit",
     ] {
         h.get_by_label(header);
     }
     h.get_by_label("Side");
+    h.get_by_label("3/4 Birch ply");
+    h.get_by_label("96 x 48");
     h.get_by_label("Birch ply");
     h.get_by_label("30");
     h.get_by_label("1.72");

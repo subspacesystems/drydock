@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use drydock_kernel::meta::Source;
-use drydock_kernel::model::{DefinitionId, Material, Model, Stock, Texture, TextureBlob};
+use drydock_kernel::model::{DefinitionId, Material, Model, Texture, TextureBlob};
 use drydock_kernel::stock_items::{Grain, StockItem, StockKind, stock_item_is_good};
 use drydock_library::cache::CachedClient;
 use drydock_library::{
@@ -148,7 +148,7 @@ pub fn parse_entry_id(id: &str) -> Option<(String, u32)> {
 /// A material read from a library item, ready for `Editor::add_library_material`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LibraryMaterial {
-    /// Named after the item's title; color and texture from its attributes, `Stock::Board`.
+    /// Named after the item's title; color and texture from its attributes.
     pub material: Material,
     pub source: Source,
     /// The `wood.species`, `wood.cut` and `finish` attributes when they are strings. They are
@@ -446,7 +446,6 @@ impl LibrarySource {
 
         let mut material = Material::new(&entry.title, color);
         material.texture = texture;
-        material.stock = Stock::Board;
         Ok(LibraryMaterial {
             material,
             source: entry.source(&self.library),

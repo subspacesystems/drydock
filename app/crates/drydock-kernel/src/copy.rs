@@ -205,17 +205,21 @@ fn carry_material_source(
     model.set_source(SourceTarget::Material(to), source, log)
 }
 
+/// Whether two materials are the same for pasting: equal except for this computer's path
+/// of a library texture (`docs/specs/m14-library-texture-ref.md`, "Copies").
 fn material_matches(a: &Material, b: &Material) -> bool {
-    if a.name != b.name || a.color != b.color || a.stock != b.stock {
-        return false;
-    }
-    match (&a.texture, &b.texture) {
-        (None, None) => true,
-        (Some(x), Some(y)) => {
-            x.size == y.size && x.blob == y.blob && (x.blob.is_some() || x.path == y.path)
+    fn key(material: &Material) -> Material {
+        let mut key = material.clone();
+        if let Some(texture) = key
+            .texture
+            .as_mut()
+            .filter(|texture| texture.blob.is_some())
+        {
+            texture.path.clear();
         }
-        _ => false,
+        key
     }
+    key(a) == key(b)
 }
 
 fn map_materials(

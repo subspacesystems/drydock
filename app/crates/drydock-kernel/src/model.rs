@@ -57,25 +57,10 @@ pub struct Material {
     pub color: [f32; 4],
     /// The texture image, if any.
     pub texture: Option<Texture>,
-    /// How the material is bought: as boards or as sheets of a size.
-    pub stock: Stock,
 }
 
-/// The default sheet size the editor offers: 4 ft by 8 ft, in meters.
+/// The default sheet size the Stock window's new sheet items start at: 4 ft by 8 ft, in meters.
 pub const DEFAULT_SHEET_SIZE: DVec2 = DVec2::new(1.2192, 2.4384);
-
-/// How a material is bought, for the cut list and materials list.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Stock {
-    /// Lumber sold by length: counted in board feet.
-    #[default]
-    Board,
-    /// Panels of one size: counted in sheets.
-    Sheet {
-        /// Width and length of one sheet in meters; both finite and > 0.
-        size: DVec2,
-    },
-}
 
 /// A material's texture image and its size in the model.
 #[derive(Clone, Debug, PartialEq)]
@@ -195,16 +180,6 @@ pub(crate) fn texture_size_is_good(material: &Material) -> bool {
     })
 }
 
-/// Whether the material's sheet size (if it is sheet stock) is finite and positive on both axes.
-pub(crate) fn stock_is_good(material: &Material) -> bool {
-    match material.stock {
-        Stock::Board => true,
-        Stock::Sheet { size } => {
-            size.x.is_finite() && size.x > 0.0 && size.y.is_finite() && size.y > 0.0
-        }
-    }
-}
-
 impl Material {
     /// A plain color material without a texture.
     pub fn new(name: &str, color: [f32; 4]) -> Material {
@@ -212,7 +187,6 @@ impl Material {
             name: name.to_string(),
             color,
             texture: None,
-            stock: Stock::Board,
         }
     }
 }
@@ -487,8 +461,6 @@ pub enum ModelError {
     BadGuide,
     /// A material's texture size has a non-finite or non-positive entry.
     BadTexture,
-    /// A sheet size that isn't finite and > 0 on both axes.
-    BadStock,
     /// A face's texture map has a non-finite entry.
     BadTextureMap,
     /// A geolocation or shadow setting is non-finite or out of range
@@ -1333,9 +1305,6 @@ impl Model {
                 if !texture_size_is_good(material) {
                     return Err(ModelError::BadTexture);
                 }
-                if !stock_is_good(material) {
-                    return Err(ModelError::BadStock);
-                }
                 if self.materials.contains_key(id) {
                     return Err(ModelError::IdInUse);
                 }
@@ -1363,9 +1332,6 @@ impl Model {
             ModelRecord::SetMaterial { id, from, to } => {
                 if !texture_size_is_good(to) {
                     return Err(ModelError::BadTexture);
-                }
-                if !stock_is_good(to) {
-                    return Err(ModelError::BadStock);
                 }
                 let stored = self
                     .materials

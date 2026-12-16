@@ -10,9 +10,8 @@ use glam::DVec2;
 fn material(name: &str) -> Material {
     Material {
         name: name.into(),
-        color: [0.5, 0.5, 0.5, 1.0],
         texture: None,
-        stock: Stock::Board,
+        ..Material::new("", [0.5, 0.5, 0.5, 1.0])
     }
 }
 

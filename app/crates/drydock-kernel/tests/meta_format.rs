@@ -7,14 +7,12 @@
 use drydock_kernel::format::*;
 use drydock_kernel::meta::*;
 use drydock_kernel::model::*;
-use glam::DVec2;
 use proptest::prelude::*;
 
 const V10: &str = "drydock-model 10
 material 0 0.5 0.25 0.125 1 \"Oak\" -
 source material 0 \"official\" \"oak-red\" \"3\"
 material 1 0.5 0.25 0.125 1 \"Ply\" -
-stock 1 sheet 1.2192 2.4384
 source material 1 \"official\" \"ply-18\" \"2026-12-01\"
 material 2 0.5 0.25 0.125 1 \"Paint\" -
 definition 0 component \"Chair\"
@@ -57,11 +55,7 @@ fn v10_model() -> Model {
     let mut m = Model::new();
     let mut log = ModelEdit::new();
     let oak = m.add_material(Material::new("Oak", [0.5, 0.25, 0.125, 1.0]), &mut log);
-    let mut ply = Material::new("Ply", [0.5, 0.25, 0.125, 1.0]);
-    ply.stock = Stock::Sheet {
-        size: DVec2::new(1.2192, 2.4384),
-    };
-    let ply = m.add_material(ply, &mut log);
+    let ply = m.add_material(Material::new("Ply", [0.5, 0.25, 0.125, 1.0]), &mut log);
     m.add_material(Material::new("Paint", [0.5, 0.25, 0.125, 1.0]), &mut log);
     let chair = m.add_definition(
         DefinitionInfo {
