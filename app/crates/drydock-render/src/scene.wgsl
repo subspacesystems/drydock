@@ -127,7 +127,8 @@ fn sun_visibility(world: vec3<f32>, normal: vec3<f32>) -> f32 {
 @fragment
 fn fs_face(in: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(material_texture, material_sampler, vec2<f32>(in.uv.x, 1.0 - in.uv.y));
-    var rgb = material.color.rgb * texel.rgb;
+    var base = select(material.color.rgb, vec3<f32>(1.0), material.has_texture != 0u);
+    var rgb = base * texel.rgb;
     if (material.unlit == 0u) {
         let n = normalize(in.normal);
         var v: vec3<f32>;
