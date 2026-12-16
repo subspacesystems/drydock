@@ -12,6 +12,8 @@ View > Materials opens the Materials panel. It shows a list with a color swatch 
 
 ## Textures
 
+When a material has a texture image, faces show the image's own colors; the color is the swatch and what shows when there is no image.
+
 View > Texture Position opens a panel to move, turn and scale the texture on the selected face. It has fields such as Move X, Move Y, Turn in degrees, Scale X and Scale Y. The texture stays on that face while you work with the rest of the model.
 
 ## Picking a material from the model
