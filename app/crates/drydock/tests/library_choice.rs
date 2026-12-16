@@ -11,7 +11,7 @@ fn official() -> LibraryChoice {
     LibraryChoice {
         id: OFFICIAL_LIBRARY_ID.to_owned(),
         url: OFFICIAL_LIBRARY_URL.to_owned(),
-        loopback_http: false,
+        allow_http: false,
     }
 }
 
@@ -19,7 +19,7 @@ fn local(url: &str) -> LibraryChoice {
     LibraryChoice {
         id: TEST_LIBRARY_ID.to_owned(),
         url: url.to_owned(),
-        loopback_http: true,
+        allow_http: true,
     }
 }
 
@@ -84,6 +84,6 @@ fn the_test_library_never_shares_the_official_cache_id() {
 
 #[test]
 fn the_official_choice_never_allows_plain_http() {
-    assert!(!choose_library(None).loopback_http);
+    assert!(!choose_library(None).allow_http);
     assert!(OFFICIAL_LIBRARY_URL.starts_with("https://"));
 }

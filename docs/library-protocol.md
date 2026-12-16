@@ -161,10 +161,11 @@ Point the app at it with `DRYDOCK_LIBRARY_URL`:
 DRYDOCK_LIBRARY_URL=http://127.0.0.1:4000 cargo run -p drydock
 ```
 
-Plain `http://` works only for a loopback address (`127.0.0.1` or `[::1]`); any other address
-needs `https://`. On Windows only `https://` works. The app caches the items under the library's
-own id, `local-test`, so they never mix with the official library's cache. Unset or blank, the
-variable leaves the official library in use.
+Plain `http://` works for any host with a test library named by `DRYDOCK_LIBRARY_URL` (on Linux
+and Windows). It is not encrypted, so use it only on a network you trust. The official library and
+updates are `https://` only, and an `https://` address is never redirected to `http://`. The app
+caches the items under the library's own id, `local-test`, so they never mix with the official
+library's cache. Unset or blank, the variable leaves the official library in use.
 
 The example is test data for developers, not a published library. It holds these items:
 

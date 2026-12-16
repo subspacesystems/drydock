@@ -3,7 +3,7 @@
 
 //! Acceptance tests for `docs/specs/m12-cursor-set.md`: which cursor the viewport asks
 //! egui for. Driven with egui_kittest; the request is read back from the context's
-//! platform output.
+//! platform output of the last frame.
 
 use std::sync::Arc;
 
@@ -43,7 +43,8 @@ fn requested(
 ) -> (Option<egui::CustomCursorImage>, egui::CursorIcon) {
     let mut h = Harness::new_ui(move |ui| apply(ui.ctx(), tool, grip, middle, shift));
     h.run();
-    h.ctx.output(|o| (o.cursor_image.clone(), o.cursor_icon))
+    let o = &h.output().platform_output;
+    (o.cursor_image.clone(), o.cursor_icon)
 }
 
 #[test]
@@ -131,18 +132,24 @@ fn the_image_does_not_stick_after_the_tool_changes() {
     let (t, g) = (tool.clone(), grip.clone());
     let mut h = Harness::new_ui(move |ui| apply(ui.ctx(), t.get(), g.get(), false, false));
     h.run();
-    assert!(h.ctx.output(|o| o.cursor_image.clone()).is_some());
+    assert!(h.output().platform_output.cursor_image.clone().is_some());
     tool.set(Tool::Select);
     h.run();
-    assert!(h.ctx.output(|o| o.cursor_image.clone()).is_none());
-    assert_eq!(h.ctx.output(|o| o.cursor_icon), egui::CursorIcon::Default);
+    assert!(h.output().platform_output.cursor_image.clone().is_none());
+    assert_eq!(
+        h.output().platform_output.cursor_icon,
+        egui::CursorIcon::Default
+    );
     tool.set(Tool::Rotate);
     h.run();
-    assert!(h.ctx.output(|o| o.cursor_image.clone()).is_some());
+    assert!(h.output().platform_output.cursor_image.clone().is_some());
     grip.set(Some(egui::CursorIcon::Grab));
     h.run();
-    assert!(h.ctx.output(|o| o.cursor_image.clone()).is_none());
-    assert_eq!(h.ctx.output(|o| o.cursor_icon), egui::CursorIcon::Grab);
+    assert!(h.output().platform_output.cursor_image.clone().is_none());
+    assert_eq!(
+        h.output().platform_output.cursor_icon,
+        egui::CursorIcon::Grab
+    );
 }
 
 #[test]
@@ -179,4 +186,136 @@ fn middle_drag_and_shift_pick_orbit_or_pan() {
         &image.unwrap().rgba[..],
         &cursor_image(Tool::Pan).unwrap().rgba[..]
     );
+}
+
+// --- The cursor must not outlive the frame that asked for it (#59) ---
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+#[derive(Clone, Copy)]
+struct Rects {
+    text: egui::Rect,
+    empty: egui::Rect,
+    viewport: egui::Rect,
+    edge: egui::Rect,
+}
+
+impl Default for Rects {
+    fn default() -> Self {
+        let r = egui::Rect::NOTHING;
+        Rects {
+            text: r,
+            empty: r,
+            viewport: r,
+            edge: r,
+        }
+    }
+}
+
+/// A resizable left panel (a text field on top, empty space below) next to a "viewport"
+/// area that calls `apply` for `tool` while the pointer is over it.
+fn scene(tool: Tool) -> (Harness<'static>, Rc<Cell<Rects>>) {
+    let rects = Rc::new(Cell::new(Rects::default()));
+    let r = rects.clone();
+    let mut text = String::new();
+    let h = Harness::new_ui(move |ui| {
+        let mut now = r.get();
+        let panel = egui::Panel::left("side")
+            .resizable(true)
+            .default_size(160.0)
+            .show(ui, |ui| {
+                let edit = ui.add(egui::TextEdit::singleline(&mut text));
+                now.text = edit.rect;
+                now.empty = egui::Rect::from_min_size(
+                    ui.cursor().min + egui::vec2(10.0, 40.0),
+                    egui::vec2(60.0, 60.0),
+                );
+                ui.allocate_space(egui::vec2(10.0, 150.0));
+            });
+        let outer = panel.response.rect;
+        now.edge = egui::Rect::from_center_size(
+            egui::pos2(outer.right() - 2.0, outer.center().y),
+            egui::vec2(2.0, 20.0),
+        );
+        let area = ui.available_rect_before_wrap();
+        now.viewport = area;
+        if ui
+            .input(|i| i.pointer.hover_pos())
+            .is_some_and(|p| area.contains(p))
+        {
+            apply(ui.ctx(), tool, None, false, false);
+        }
+        r.set(now);
+    });
+    (h, rects)
+}
+
+fn shown(h: &Harness<'_>) -> (Option<egui::CustomCursorImage>, egui::CursorIcon) {
+    let o = &h.output().platform_output;
+    (o.cursor_image.clone(), o.cursor_icon)
+}
+
+#[test]
+fn the_text_cursor_goes_back_to_the_arrow_in_empty_panel_space() {
+    let (mut h, rects) = scene(Tool::Select);
+    h.run();
+    h.hover_at(rects.get().text.center());
+    h.run();
+    assert_eq!(shown(&h).1, egui::CursorIcon::Text);
+    h.hover_at(rects.get().empty.center());
+    h.run();
+    let (image, icon) = shown(&h);
+    assert_eq!(icon, egui::CursorIcon::Default);
+    assert!(image.is_none());
+}
+
+#[test]
+fn a_tool_image_does_not_follow_the_pointer_into_a_panel() {
+    let (mut h, rects) = scene(Tool::Line);
+    h.run();
+    h.hover_at(rects.get().viewport.center());
+    h.run();
+    assert!(shown(&h).0.is_some(), "the Line image over the viewport");
+    h.hover_at(rects.get().empty.center());
+    h.run();
+    let (image, icon) = shown(&h);
+    assert!(image.is_none());
+    assert_eq!(icon, egui::CursorIcon::Default);
+    // And into the text field and back out again.
+    h.hover_at(rects.get().text.center());
+    h.run();
+    assert_eq!(shown(&h), (None, egui::CursorIcon::Text));
+    h.hover_at(rects.get().empty.center());
+    h.run();
+    assert_eq!(shown(&h), (None, egui::CursorIcon::Default));
+}
+
+#[test]
+fn a_resize_cursor_goes_back_to_the_arrow_after_the_panel_edge() {
+    let (mut h, rects) = scene(Tool::Line);
+    h.run();
+    h.hover_at(rects.get().viewport.center());
+    h.run();
+    h.hover_at(rects.get().edge.center());
+    h.run();
+    assert!(
+        matches!(
+            shown(&h).1,
+            egui::CursorIcon::ResizeHorizontal | egui::CursorIcon::ResizeColumn
+        ),
+        "over the panel edge: {:?}",
+        shown(&h).1
+    );
+    h.hover_at(rects.get().empty.center());
+    h.run();
+    assert_eq!(shown(&h), (None, egui::CursorIcon::Default));
+}
+
+#[test]
+fn the_cursor_set_code_keeps_nothing_between_frames() {
+    // No plugin that copies one frame's cursor into the next.
+    let src = include_str!("../src/cursor_set.rs");
+    assert!(!src.contains("add_plugin"), "no plugin may be installed");
+    assert!(!src.contains("StickyCursorOutput"));
 }

@@ -641,7 +641,7 @@ impl Editor {
             parallel: view.camera.projection == Projection::Parallel,
             project: &project,
             radius: SNAP_RADIUS_PX,
-            anchor: self.line.anchor(),
+            anchor: self.inference_anchor(),
             axes,
             centers: &centers,
             lock: self.lock_body(),
@@ -1313,7 +1313,7 @@ impl Editor {
                     } else {
                         self.plane_lock = Some(i);
                     }
-                } else if self.tool == Tool::Line && i < AXES.len() {
+                } else if matches!(self.tool, Tool::Line | Tool::Board) && i < AXES.len() {
                     if self.arrow_lock == Some(i) {
                         self.arrow_lock = None;
                     } else {
@@ -1657,7 +1657,12 @@ impl Editor {
                 else {
                     return Vec::new();
                 };
-                let Some(matrix) = board_tool::board_transform(start, toward, normal) else {
+                let Some(matrix) = board_tool::board_transform_oriented(
+                    start,
+                    toward,
+                    normal,
+                    self.board.orientation,
+                ) else {
                     return Vec::new();
                 };
                 box_edges(Bounds {
@@ -1776,6 +1781,16 @@ impl Editor {
     /// next boards, and a model without it falls back as in `board_stock`.
     pub fn set_board_stock(&mut self, stock: Option<StockId>) {
         self.board.stock = stock;
+    }
+
+    /// Board: Flat or On edge, for the next boards.
+    pub fn board_orientation(&self) -> board_tool::BoardOrientation {
+        self.board.orientation
+    }
+
+    /// Board: pick Flat or On edge (the options window does this); it stays for the next boards.
+    pub fn set_board_orientation(&mut self, orientation: board_tool::BoardOrientation) {
+        self.board.orientation = orientation;
     }
 
     /// Board: the start point once clicked, in world coordinates.
@@ -4194,7 +4209,9 @@ impl Editor {
         end: DVec3,
         normal: Option<DVec3>,
     ) -> bool {
-        let Some(transform) = board_tool::board_transform(start, end, normal) else {
+        let Some(transform) =
+            board_tool::board_transform_oriented(start, end, normal, self.board.orientation)
+        else {
             return false;
         };
         let params = PartParams::Board(BoardParams::new(stock, (end - start).length()));
@@ -4205,6 +4222,8 @@ impl Editor {
                 self.undo.push(board_tool::LABEL, edit);
                 self.selection = vec![Entity::Instance(instance)];
                 self.board.reset();
+                self.arrow_lock = None;
+                self.shift_lock = None;
                 self.message = None;
                 true
             }
@@ -4277,8 +4296,18 @@ impl Editor {
             self.message = Some(board_tool::NO_STOCK_TEXT.to_string());
             return false;
         };
-        let Some(inf) = self.infer_at(model, view, cursor) else {
-            return false;
+        let inf = match self.infer_at(model, view, cursor) {
+            Some(inf) => inf,
+            None if self.board.start.is_none() => {
+                let (origin, dir) = self.body_ray(view, cursor);
+                let point = origin + dir * (-origin.dot(dir));
+                Inference {
+                    point,
+                    snap: Snap::Along,
+                    axis: None,
+                }
+            }
+            None => return false,
         };
         self.hint = Some(inf);
         match self.board.start {
@@ -4753,6 +4782,13 @@ impl Editor {
 
         self.message = Some("Click a face first".to_string());
         false
+    }
+
+    fn inference_anchor(&self) -> Option<DVec3> {
+        match self.tool {
+            Tool::Board => self.board.start.map(|(start, _)| start),
+            _ => self.line.anchor(),
+        }
     }
 
     fn shape_anchor(&self) -> Option<DVec3> {
@@ -5504,7 +5540,7 @@ impl Editor {
         if self.shift_lock.is_some() {
             return;
         }
-        let Some(anchor) = self.line.anchor() else {
+        let Some(anchor) = self.inference_anchor() else {
             return;
         };
         let Some(hint) = self.hint else {
@@ -5533,7 +5569,13 @@ impl Editor {
     }
 
     fn infer_at(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Inference> {
-        self.infer_with(model, view, cursor, self.line.anchor(), self.lock_body())
+        self.infer_with(
+            model,
+            view,
+            cursor,
+            self.inference_anchor(),
+            self.lock_body(),
+        )
     }
 
     fn pick_at(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Entity> {

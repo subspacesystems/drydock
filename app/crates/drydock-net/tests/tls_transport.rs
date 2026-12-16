@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Subspace Systems
 
 //! Acceptance tests for `m14-net-transport`: the non-Windows transport against fake servers on
-//! 127.0.0.1 (plain http through `allowing_loopback_http`, and one TLS server with a
+//! 127.0.0.1 (plain http, any host, through `allowing_http`, and one TLS server with a
 //! self-signed certificate).
 #![cfg(not(windows))]
 
@@ -139,7 +139,7 @@ fn respond_chunked(stream: &mut TcpStream, chunks: &[&[u8]]) {
 }
 
 fn local() -> TlsTransport {
-    TlsTransport::new().allowing_loopback_http()
+    TlsTransport::new().allowing_http()
 }
 
 fn h(n: &str, v: &str) -> (String, String) {
@@ -395,12 +395,11 @@ fn redirect_to_another_origin_drops_the_given_headers_but_keeps_the_user_agent()
 }
 
 #[test]
-fn redirect_to_plain_http_elsewhere_is_refused_before_connecting() {
-    let first = serve(|_, s| respond(s, "302 Found", &["Location: http://example.invalid/x"], b""));
+fn redirect_to_another_scheme_is_refused_before_connecting() {
+    let first = serve(|_, s| respond(s, "302 Found", &["Location: ftp://192.0.2.1/x"], b""));
     let got = local().get(&first.url("/"), &[], 100);
     assert!(is_refusal(&got), "got {got:?}");
-    // Also for a non-loopback IP literal, which would otherwise be tried (and time out).
-    let second = serve(|_, s| respond(s, "302 Found", &["Location: http://192.0.2.1/x"], b""));
+    let second = serve(|_, s| respond(s, "302 Found", &["Location: file:///etc/passwd"], b""));
     let got = local().get(&second.url("/"), &[], 100);
     assert!(is_refusal(&got), "got {got:?}");
 }
@@ -471,14 +470,21 @@ fn plain_http_needs_the_explicit_constructor() {
 }
 
 #[test]
-fn http_is_refused_for_hosts_that_are_not_loopback_literals() {
+fn http_is_accepted_for_a_host_name_when_allowed() {
+    // `localhost` is not one of the literals the old rule allowed; it reaches the fake server.
+    let server = serve(|_, s| respond(s, "200 OK", &[], b"named"));
+    let url = format!("http://localhost:{}/x", server.port);
+    assert_eq!(local().get(&url, &[], 100), Ok(b"named".to_vec()));
+    // The default transport still refuses it without connecting.
+    let got = TlsTransport::new().get(&url, &[], 100);
+    assert!(is_refusal(&got), "got {got:?}");
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[test]
+fn http_with_a_bad_host_is_refused_before_connecting() {
     let t = local();
-    for url in [
-        "http://192.0.2.1/x",
-        "http://example.invalid/x",
-        "http://127.0.0.1.example.invalid/x",
-        "http://10.0.0.1:8080/",
-    ] {
+    for url in ["http:///x", "http://:80/x", "http://[::1/x", "http://a b/x"] {
         let got = t.get(url, &[], 100);
         assert!(is_refusal(&got), "{url}: got {got:?}");
     }
