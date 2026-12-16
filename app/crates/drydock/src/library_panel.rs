@@ -174,6 +174,8 @@ pub struct LibraryPanel {
     /// Number of the newest search; replies of older ones are dropped.
     serial: u64,
     searching: bool,
+    /// A search reached the library (was not offline) since the last `take_reached`.
+    reached: bool,
     /// The title of the item being fetched.
     fetching: Option<String>,
     tx: Sender<Reply>,
@@ -198,11 +200,22 @@ impl LibraryPanel {
             error: None,
             serial: 0,
             searching: false,
+            reached: false,
             fetching: None,
             tx,
             rx,
             thumbs: ThumbCache::new(),
         }
+    }
+
+    /// The library source this panel uses, if any.
+    pub fn source(&self) -> Option<Arc<LibrarySource>> {
+        self.source.clone()
+    }
+
+    /// True once after a search that reached the library (the listing was not offline).
+    pub fn take_reached(&mut self) -> bool {
+        std::mem::replace(&mut self.reached, false)
     }
 
     /// The window's thumbnails: textures by blob hash, decoded on worker threads (see
@@ -239,6 +252,7 @@ impl LibraryPanel {
     /// calls [`request_library_repaint`] when it is done.
     pub fn search(&mut self, ctx: &egui::Context) {
         self.thumbs.retry_failed();
+        self.reached = false;
         let Some(source) = self.source.clone() else {
             self.error = Some("The library is not available".to_string());
             return;
@@ -368,6 +382,9 @@ impl LibraryPanel {
                     self.searching = false;
                     match result {
                         Ok(listing) => {
+                            if !listing.offline {
+                                self.reached = true;
+                            }
                             self.listing = Some(listing);
                             self.error = None;
                         }

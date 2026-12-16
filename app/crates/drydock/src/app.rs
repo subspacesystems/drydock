@@ -63,6 +63,7 @@ use drydock::stock_ui::{self, StockDialog, StockEvent};
 use drydock::sun_windows::SunWindows;
 use drydock::tags_panel::{TagAction, TagsPanel, default_tag_name, tags_panel};
 use drydock::text_tool::{TextDialog, TextOptions, TextOutcome};
+use drydock::texture_fetch::{TextureJob, missing_textures, set_texture_files};
 use drydock::texture_handles;
 use drydock::texture_panel::{TextureForm, texture_position_section};
 use drydock::toolbars::{self, CustomizeState, Edge, Placement, ToolbarEvent, ToolbarLayout};
@@ -189,6 +190,14 @@ pub struct App {
     /// The clearance field's text, in millimeters.
     clearance_text: String,
     loading: Option<Loading>,
+    /// The running library-texture fetch, if any.
+    texture_job: Option<TextureJob>,
+    /// A fetch was asked for while one ran; start it when that finishes.
+    texture_fetch_pending: bool,
+    /// The library-textures status-bar note, `None` when there is nothing to say.
+    texture_note: Option<String>,
+    /// A paste placed geometry; the next document refresh starts a texture fetch.
+    paste_textures: bool,
     error: Option<String>,
     /// "Saved <file name>" until the next open or save.
     saved: Option<String>,
@@ -329,6 +338,10 @@ impl App {
             fit_note: None,
             clearance_text: fit_check::format_mm(drydock_dae::DEFAULT_CLEARANCE_M),
             loading: None,
+            texture_job: None,
+            texture_fetch_pending: false,
+            texture_note: None,
+            paste_textures: false,
             error: None,
             saved: None,
             warnings: Vec::new(),
@@ -406,6 +419,7 @@ impl App {
         });
         self.error = None;
         self.saved = None;
+        self.texture_note = None;
         self.loading = Some(Loading {
             path,
             result: receiver,
@@ -425,6 +439,7 @@ impl App {
         });
         self.error = None;
         self.saved = None;
+        self.texture_note = None;
         self.loading = Some(Loading {
             path,
             result: receiver,
@@ -449,6 +464,62 @@ impl App {
         }
     }
 
+    /// Start fetching the model's missing library textures, or wait for the running job.
+    fn start_texture_fetch(&mut self, ctx: &egui::Context) {
+        if self.texture_job.is_some() {
+            self.texture_fetch_pending = true;
+            return;
+        }
+        self.texture_fetch_pending = false;
+        let missing = self
+            .model
+            .as_ref()
+            .and_then(|document| document.kernel.as_ref())
+            .map(missing_textures)
+            .unwrap_or_default();
+        if missing.is_empty() {
+            return;
+        }
+        let libraries = self.library_sources();
+        self.texture_job = Some(TextureJob::start(ctx, libraries, missing));
+    }
+
+    /// The known library sources for a fetch, making the panel's source on first use.
+    fn library_sources(&mut self) -> Vec<Arc<LibrarySource>> {
+        if let Some(source) = self.library.source() {
+            return vec![source];
+        }
+        let Some(source) = make_library_source() else {
+            return Vec::new();
+        };
+        let source = Arc::new(source);
+        let open = self.library.open;
+        self.library = LibraryPanel::new(Some(source.clone()));
+        self.library.open = open;
+        vec![source]
+    }
+
+    /// Take a finished texture job's result and re-upload the scene when files arrived.
+    fn poll_texture_job(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        let fetched = self.texture_job.as_mut().and_then(TextureJob::poll);
+        let Some(fetched) = fetched else {
+            return;
+        };
+        self.texture_job = None;
+        self.texture_note = fetched.note.clone();
+        let changed = self
+            .model
+            .as_mut()
+            .and_then(|document| document.kernel.as_mut())
+            .is_some_and(|model| set_texture_files(model, &fetched.found) > 0);
+        if changed {
+            self.refresh_document(ctx, frame);
+        }
+        if self.texture_fetch_pending {
+            self.start_texture_fetch(ctx);
+        }
+    }
+
     fn show_document(&mut self, ctx: &egui::Context, frame: &eframe::Frame, document: Document) {
         let loaded_path = (!document.untitled).then(|| document.path.clone());
         self.fit = None;
@@ -467,12 +538,14 @@ impl App {
         let title = document.title();
         self.model = Some(document);
         self.solid_marks.clear();
+        self.texture_note = None;
         self.show_scene(frame);
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         if let Some(path) = loaded_path {
             self.remember_recent(&path);
         }
         self.dirty = true;
+        self.start_texture_fetch(ctx);
     }
 
     /// Add `path` to the recent files and store the list; a failed save is ignored.
@@ -567,6 +640,9 @@ impl App {
         self.show_scene(frame);
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         self.dirty = true;
+        if std::mem::take(&mut self.paste_textures) {
+            self.start_texture_fetch(ctx);
+        }
     }
 
     /// Rebuild the scene when the editor's open path changed without a model edit.
@@ -629,6 +705,7 @@ impl App {
         self.loading = None;
         self.error = None;
         self.saved = None;
+        self.texture_note = None;
         self.confirm = None;
         self.after_save = None;
         self.model = Some(fresh.document);
@@ -1335,11 +1412,10 @@ impl App {
         }
         library_panel::library_window(ctx, &mut self.library);
         let fetched = self.library.poll();
-        if fetched.is_empty() {
-            return;
-        }
+        let reached = self.library.take_reached();
         let mut changed = false;
-        if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
+        if !fetched.is_empty()
+            && let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
             && let Some(model) = document.kernel.as_mut()
         {
             for item in fetched {
@@ -1354,6 +1430,22 @@ impl App {
         }
         if changed {
             self.refresh_document(ctx, frame);
+            self.start_texture_fetch(ctx);
+        }
+        if reached && let Some(source) = self.library.source() {
+            let library_id = source.library().to_string();
+            let has_missing = self
+                .model
+                .as_ref()
+                .and_then(|document| document.kernel.as_ref())
+                .is_some_and(|model| {
+                    missing_textures(model)
+                        .iter()
+                        .any(|item| item.library == library_id)
+                });
+            if has_missing {
+                self.start_texture_fetch(ctx);
+            }
         }
     }
 
@@ -1544,6 +1636,18 @@ impl App {
 
     fn apply(&mut self, action: input::Action, ctx: &egui::Context, frame: &eframe::Frame) {
         self.export_note = None;
+        if matches!(
+            &action,
+            input::Action::New
+                | input::Action::Open
+                | input::Action::Import
+                | input::Action::ExportMesh(_)
+                | input::Action::Save
+                | input::Action::SaveAs
+                | input::Action::OpenRecent(_)
+        ) {
+            self.texture_note = None;
+        }
         if let Some(updates) = &mut self.updates {
             updates.clear_status();
         }
@@ -2152,7 +2256,12 @@ impl App {
         let Some(model) = document.kernel.as_mut() else {
             return false;
         };
-        editor.click(model, view, cursor, mods, count)
+        let pasting = editor.pasting();
+        let changed = editor.click(model, view, cursor, mods, count);
+        if changed && pasting && !editor.pasting() {
+            self.paste_textures = true;
+        }
+        changed
     }
 
     fn texture_handles_showing(&self) -> bool {
@@ -2584,6 +2693,10 @@ impl App {
             {
                 ui.separator();
                 ui.label(message);
+            }
+            if let Some(note) = &self.texture_note {
+                ui.separator();
+                ui.label(note);
             }
             if let Some(note) = &self.export_note {
                 ui.separator();
@@ -3443,6 +3556,7 @@ impl eframe::App for App {
             }
         }
         self.poll_loading(&ctx, frame);
+        self.poll_texture_job(&ctx, frame);
         self.sync_print_report();
 
         let mut menu_action = None;
