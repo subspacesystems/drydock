@@ -148,7 +148,8 @@ enum Reply {
         result: Result<Listing, String>,
     },
     Fetch {
-        result: Result<Fetched, String>,
+        /// Boxed: a fetched item is much larger than a search reply.
+        result: Box<Result<Fetched, String>>,
     },
 }
 
@@ -344,7 +345,9 @@ impl LibraryPanel {
                     entry.title
                 )),
             };
-            let _ = tx.send(Reply::Fetch { result });
+            let _ = tx.send(Reply::Fetch {
+                result: Box::new(result),
+            });
             request_library_repaint(&ctx);
         });
     }
@@ -376,7 +379,7 @@ impl LibraryPanel {
                 }
                 Reply::Fetch { result } => {
                     self.fetching = None;
-                    match result {
+                    match *result {
                         Ok(item) => fetched.push(item),
                         Err(error) => self.error = Some(error),
                     }

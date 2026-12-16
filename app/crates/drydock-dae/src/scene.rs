@@ -38,7 +38,8 @@ fn build_scene(model: &km::Model, edit: Option<EditState<'_>>) -> FlatScene {
             texture: material
                 .texture
                 .as_ref()
-                .map(|texture| std::path::PathBuf::from(&texture.path)),
+                .and_then(|texture| texture.local_file())
+                .map(std::path::PathBuf::from),
             opacity: material.color[3],
             unlit: false,
         });

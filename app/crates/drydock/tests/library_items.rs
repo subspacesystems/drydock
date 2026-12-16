@@ -541,7 +541,25 @@ fn a_model_with_library_things_saves_and_reloads_without_the_library() {
     );
     w.server.set_offline(true);
     let back = format::from_text(&text).unwrap();
-    assert_eq!(back, model);
+    // The library texture comes back as its blob reference without this computer's file
+    // (docs/specs/m14-library-texture-ref.md); everything else is unchanged.
+    let mut expected = model.clone();
+    let oak_id = expected
+        .materials()
+        .find(|(_, m)| m.texture.is_some())
+        .map(|(id, _)| id)
+        .unwrap();
+    let from = expected.material(oak_id).unwrap().clone();
+    let mut to = from.clone();
+    to.texture.as_mut().unwrap().path = String::new();
+    expected
+        .apply(&ModelRecord::SetMaterial {
+            id: oak_id,
+            from,
+            to,
+        })
+        .unwrap();
+    assert_eq!(back, expected);
     assert_eq!(
         back.stock_items()
             .filter(|(_, s)| s.source.is_some())
