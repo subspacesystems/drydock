@@ -140,9 +140,9 @@ fn clamp255(value: f64) -> u8 {
     value.clamp(0.0, 255.0) as u8
 }
 
-const WALNUT_SEED: u64 = 0x5EA7_01;
-const PINE_SEED: u64 = 0x91E5_02;
-const BIRCH_SEED: u64 = 0x31E5_03;
+const WALNUT_SEED: u64 = 0x5EA701;
+const PINE_SEED: u64 = 0x91E502;
+const BIRCH_SEED: u64 = 0x31E503;
 
 /// Walnut: dark brown, long grain lines that wander slightly along the board, fine dark pores.
 fn walnut_pixel(x: u32, y: u32) -> [u8; 4] {
