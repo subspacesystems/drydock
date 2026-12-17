@@ -207,7 +207,7 @@ fn the_catalog_lists_every_sample_item_once() {
     assert_eq!(ids(&items), ALL_IDS);
     let kinds = |kind: Kind| items.iter().filter(|i| i.kind == kind).count();
     assert_eq!(kinds(Kind::Component), 3);
-    assert_eq!(kinds(Kind::Material), 2);
+    assert_eq!(kinds(Kind::Material), 5);
     assert_eq!(kinds(Kind::Stock), 2);
 }
 
@@ -337,7 +337,7 @@ fn components_are_native_models_with_one_instance() {
 fn materials_carry_a_color_and_the_walnut_a_texture() {
     let server = server::TestServer::start(0).unwrap();
     let client = client(&server);
-    for text in [WALNUT, BLUE_PAINT] {
+    for text in [WALNUT, PINE, BIRCH_PLY, BLUE_PAINT, BRASS] {
         let version = client.item(&id(text)).unwrap().version;
         assert_eq!(version.kind, Kind::Material);
         for channel in numbers(&version.attributes["color"], 4) {
