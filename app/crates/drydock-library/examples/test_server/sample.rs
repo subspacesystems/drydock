@@ -22,14 +22,23 @@ pub const ROUND_LEG: &str = "component/furniture/legs/round-leg";
 pub const SQUARE_LEG: &str = "component/furniture/legs/square-leg";
 pub const BUTT_HINGE: &str = "component/hardware/hinges/butt-hinge";
 pub const WALNUT: &str = "material/wood/walnut";
+pub const PINE: &str = "material/wood/pine";
+pub const BIRCH_PLY: &str = "material/wood/birch-ply";
 pub const BLUE_PAINT: &str = "material/paint/blue";
+pub const BRASS: &str = "material/metal/brass";
 pub const PINE_1X4: &str = "stock/us/lumber/1x4-pine";
 pub const PLY_3_4: &str = "stock/us/sheet/ply-3-4";
 
-/// All seven ids, in id order.
-pub const ALL_IDS: [&str; 7] = [
-    ROUND_LEG, SQUARE_LEG, BUTT_HINGE, BLUE_PAINT, WALNUT, PINE_1X4, PLY_3_4,
+/// All ten ids, in id order.
+pub const ALL_IDS: [&str; 10] = [
+    ROUND_LEG, SQUARE_LEG, BUTT_HINGE, BRASS, BLUE_PAINT, BIRCH_PLY, PINE, WALNUT, PINE_1X4,
+    PLY_3_4,
 ];
+
+/// The side of the square wood textures, in pixels.
+pub const TEXTURE_PX: u32 = 1024;
+/// The width and height one tile of a wood texture covers, in meters.
+pub const TEXTURE_SIZE_M: [f64; 2] = [0.6, 0.6];
 
 const INCH: f64 = 0.0254;
 
@@ -66,12 +75,24 @@ fn thumbnail(color: [u8; 4]) -> Vec<u8> {
     })
 }
 
-fn walnut_texture() -> Vec<u8> {
+pub fn walnut_texture() -> Vec<u8> {
     png(64, 64, |x, y| {
         let stripe = ((x / 6 + y / 13) % 4) as u8;
         let light = 120u8.saturating_sub(stripe * 14);
         [light, light / 2, light / 3, 255]
     })
+}
+
+/// Pine: light yellow with darker growth rings; same size, tiling and grain direction as
+/// `walnut_texture` (see `docs/specs/m14-library-sample-assets.md`).
+pub fn pine_texture() -> Vec<u8> {
+    unimplemented!("m14-library-sample-assets")
+}
+
+/// Birch ply face: pale with a soft grain; same size, tiling and grain direction as
+/// `walnut_texture`.
+pub fn birch_texture() -> Vec<u8> {
+    unimplemented!("m14-library-sample-assets")
 }
 
 /// A native model with one definition holding `shape`, and one instance at the root's origin.
