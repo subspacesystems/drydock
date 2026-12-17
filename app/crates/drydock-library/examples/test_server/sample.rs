@@ -9,11 +9,14 @@ use std::sync::OnceLock;
 
 use drydock_kernel::board::{BoardParams, EndCut, PartParams, board_corners};
 use drydock_kernel::format::to_text;
-use drydock_kernel::model::{BodyId, DefinitionInfo, Instance, Model, ModelEdit};
+use drydock_kernel::model::{
+    BodyId, DefinitionInfo, FaceMaterials, Instance, Material, Model, ModelEdit, Texture,
+};
 use drydock_kernel::stock_items::StockItem;
-use drydock_kernel::topology::{EdgeUse, Face, Loop};
+use drydock_kernel::topology::{EdgeUse, Face, FaceId, Loop};
 use drydock_library::fake::FakeServer;
 use drydock_library::{BlobHash, FileEntry, Handshake, Id, Item, Kind, Provenance, Version};
+use glam::DVec2;
 use serde_json::{Map, Value, json};
 
 /// The handshake's `library` id (and so the app's cache id for it).
@@ -54,6 +57,14 @@ enum Shape {
         height: f64,
         sides: usize,
     },
+}
+
+/// The material a component's faces carry, and the image file its texture names, if any: the
+/// path within the model and of the version's files, and the meters one tile covers.
+struct ComponentMaterial {
+    name: &'static str,
+    color: [f64; 4],
+    texture: Option<(&'static str, Vec<u8>, [f64; 2])>,
 }
 
 fn png<F>(width: u32, height: u32, pixel: F) -> Vec<u8>
@@ -248,7 +259,8 @@ pub fn birch_texture() -> Vec<u8> {
 }
 
 /// A native model with one definition holding `shape`, and one instance at the root's origin.
-fn model_bytes(name: &str, shape: Shape) -> Vec<u8> {
+/// Every face of the definition carries `material` on both sides.
+fn model_bytes(name: &str, shape: Shape, material: &ComponentMaterial) -> Vec<u8> {
     // Take unit axes from a box the kernel itself builds, so this needs no geometry crate.
     let mut scratch = Model::new();
     let mut scratch_edit = ModelEdit::new();
@@ -321,6 +333,7 @@ fn model_bytes(name: &str, shape: Shape) -> Vec<u8> {
         },
         &mut edit,
     );
+    let mut face_ids: Vec<FaceId> = Vec::with_capacity(faces.len());
     model
         .edit_geometry(BodyId::Definition(definition), &mut edit, |ctx, log| {
             let vertices: Vec<_> = points
@@ -344,17 +357,45 @@ fn model_bytes(name: &str, shape: Shape) -> Vec<u8> {
                         EdgeUse::backward(edge)
                     });
                 }
-                ctx.insert_face(
-                    Face {
-                        outer: Loop { uses },
-                        inner: Vec::new(),
-                    },
-                    log,
-                )
-                .expect("insert face");
+                face_ids.push(
+                    ctx.insert_face(
+                        Face {
+                            outer: Loop { uses },
+                            inner: Vec::new(),
+                        },
+                        log,
+                    )
+                    .expect("insert face"),
+                );
             }
         })
         .expect("edit geometry");
+    let material_id = model.add_material(
+        Material {
+            name: material.name.to_owned(),
+            color: material.color.map(|channel| channel as f32),
+            texture: material
+                .texture
+                .as_ref()
+                .map(|(path, _, size)| Texture::new(path, DVec2::new(size[0], size[1]))),
+        },
+        &mut edit,
+    );
+    for face in &face_ids {
+        model
+            .set_face_materials(
+                BodyId::Definition(definition),
+                *face,
+                FaceMaterials {
+                    front: Some(material_id),
+                    back: Some(material_id),
+                    front_map: None,
+                    back_map: None,
+                },
+                &mut edit,
+            )
+            .expect("set face materials");
+    }
     model
         .add_instance(
             BodyId::Root,
@@ -439,14 +480,19 @@ fn add_component(
     category: &str,
     shape: Shape,
     color: [u8; 4],
+    material: ComponentMaterial,
 ) {
-    let files = add_files(
-        server,
-        [
-            ("model.drydock".to_owned(), model_bytes(title, shape)),
-            ("thumb.png".to_owned(), thumbnail(color)),
-        ],
-    );
+    let mut entries = vec![
+        (
+            "model.drydock".to_owned(),
+            model_bytes(title, shape, &material),
+        ),
+        ("thumb.png".to_owned(), thumbnail(color)),
+    ];
+    if let Some((path, bytes, _)) = &material.texture {
+        entries.push(((*path).to_owned(), bytes.clone()));
+    }
+    let files = add_files(server, entries);
     add_item(
         server,
         id,
@@ -529,6 +575,11 @@ pub fn build(root: &str) -> FakeServer {
             sides: 24,
         },
         [140, 90, 50, 255],
+        ComponentMaterial {
+            name: "Walnut",
+            color: wood_average(walnut_pixel, &WALNUT_AVG),
+            texture: Some(("textures/walnut.png", walnut_texture(), TEXTURE_SIZE_M)),
+        },
     );
     add_component(
         &server,
@@ -543,6 +594,11 @@ pub fn build(root: &str) -> FakeServer {
             z: 0.7,
         },
         [120, 80, 60, 255],
+        ComponentMaterial {
+            name: "Walnut",
+            color: wood_average(walnut_pixel, &WALNUT_AVG),
+            texture: Some(("textures/walnut.png", walnut_texture(), TEXTURE_SIZE_M)),
+        },
     );
     add_component(
         &server,
@@ -557,6 +613,11 @@ pub fn build(root: &str) -> FakeServer {
             z: 0.002,
         },
         [180, 180, 190, 255],
+        ComponentMaterial {
+            name: "Brass",
+            color: [0.78, 0.6, 0.2, 1.0],
+            texture: None,
+        },
     );
 
     add_material(
