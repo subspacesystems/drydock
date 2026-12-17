@@ -827,3 +827,158 @@ pub fn import_library_component(
     mark_component_textures(&mut component, &folder, &version, &from);
     editor.import_component_sourced(model, &component, &name, from)
 }
+
+/// What the Library window's details pane shows for an item besides the entry (title, tags and
+/// thumbnail come from the entry itself): its description and a few labeled values.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ItemDetails {
+    /// The item's description (may be empty).
+    pub description: String,
+    /// Label and value, in display order; see [`item_rows`].
+    pub rows: Vec<(String, String)>,
+}
+
+/// A length in meters as text: 1 m or more as meters with at most 2 decimals (`2.44 m`, `3 m`),
+/// less as millimeters with at most 1 decimal (`38.1 mm`, `600 mm`). No trailing zeros.
+pub fn format_length(meters: f64) -> String {
+    fn trimmed(value: f64, decimals: usize, unit: &str) -> String {
+        let mut text = format!("{value:.decimals$}");
+        if text.contains('.') {
+            while text.ends_with('0') {
+                text.pop();
+            }
+            if text.ends_with('.') {
+                text.pop();
+            }
+        }
+        format!("{text} {unit}")
+    }
+    if meters >= 1.0 {
+        trimmed(meters, 2, "m")
+    } else {
+        trimmed(meters * 1000.0, 1, "mm")
+    }
+}
+
+/// The labeled values of an item of `kind` from its version's attributes, in display order; see
+/// the spec for the rows of each kind. Attributes that are missing or of the wrong type are
+/// left out; never fails.
+pub fn item_rows(kind: &Kind, attributes: &BTreeMap<String, Value>) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    let pair = |key: &str| -> Option<(f64, f64)> {
+        let items = present(attributes, key)?.as_array()?;
+        if items.len() != 2 {
+            return None;
+        }
+        let a = items[0]
+            .as_f64()
+            .filter(|number| number.is_finite() && *number > 0.0)?;
+        let b = items[1]
+            .as_f64()
+            .filter(|number| number.is_finite() && *number > 0.0)?;
+        Some((a, b))
+    };
+    let string = |key: &str| {
+        present(attributes, key)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    let number = |key: &str| {
+        present(attributes, key)
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite())
+    };
+    match kind {
+        Kind::Component => {}
+        Kind::Material => {
+            match pair("texture_size_m") {
+                Some((a, b)) => rows.push((
+                    "Texture size".to_string(),
+                    format!("{} x {}", format_length(a), format_length(b)),
+                )),
+                None => rows.push(("Texture".to_string(), "None".to_string())),
+            }
+            if let Some(value) = string("wood.species") {
+                rows.push(("Species".to_string(), value));
+            }
+            if let Some(value) = string("wood.cut") {
+                rows.push(("Cut".to_string(), value));
+            }
+            if let Some(value) = string("finish") {
+                rows.push(("Finish".to_string(), value));
+            }
+        }
+        Kind::Stock => {
+            if let Some(value) = string("nominal") {
+                rows.push(("Nominal".to_string(), value));
+            }
+            if let Some(value) = number("thickness_m") {
+                rows.push(("Thickness".to_string(), format_length(value)));
+            }
+            if let Some(value) = number("width_m") {
+                rows.push(("Width".to_string(), format_length(value)));
+            }
+            if let Some(items) = present(attributes, "lengths_m").and_then(Value::as_array) {
+                let mut lengths = Vec::new();
+                let mut valid = true;
+                for item in items {
+                    match item.as_f64().filter(|value| value.is_finite()) {
+                        Some(value) => lengths.push(format_length(value)),
+                        None => {
+                            valid = false;
+                            break;
+                        }
+                    }
+                }
+                if valid && !lengths.is_empty() {
+                    rows.push(("Lengths".to_string(), lengths.join(", ")));
+                }
+            }
+            if let Some((a, b)) = pair("sheet_size_m") {
+                rows.push((
+                    "Sheet size".to_string(),
+                    format!("{} x {}", format_length(a), format_length(b)),
+                ));
+            }
+            if let Some(grain) = string("grain") {
+                let text = match grain.as_str() {
+                    "length" => Some("Along the length"),
+                    "width" => Some("Across the width"),
+                    "none" => Some("None"),
+                    _ => None,
+                };
+                if let Some(text) = text {
+                    rows.push(("Grain".to_string(), text.to_string()));
+                }
+            }
+        }
+        Kind::Other(_) => {}
+    }
+    rows
+}
+
+impl LibrarySource {
+    /// The library's title from its handshake as stored in the cache; `None` when no handshake
+    /// has been stored yet. Sends no request.
+    pub fn title(&self) -> Option<String> {
+        self.client.library_title()
+    }
+
+    /// The details of `entry`: the description of its item and `item_rows` of the version the
+    /// entry names. `Err` is one line naming the entry's title.
+    pub fn details(&self, entry: &LibraryEntry) -> Result<ItemDetails, String> {
+        let id = Id::new(&entry.item).map_err(|error| format!("{}: {error}", entry.title))?;
+        let item = self
+            .client
+            .item(&id)
+            .map_err(|error| format!("{}: {error}", entry.title))?
+            .value
+            .item;
+        let version =
+            self.read_version(&entry.item, entry.version, &entry.title, entry.kind.clone())?;
+        Ok(ItemDetails {
+            description: item.description,
+            rows: item_rows(&entry.kind, &version.attributes),
+        })
+    }
+}
