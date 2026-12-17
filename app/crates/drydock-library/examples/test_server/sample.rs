@@ -223,11 +223,12 @@ fn model_triangles(model: &Model) -> Vec<ThumbTri> {
                 .front
                 .and_then(|id| model.material(id))
                 .map_or([0.75; 4], |m| m.color.map(f64::from));
-            for tri in ctx.loop_points(&face.outer).windows(3) {
+            let pts = ctx.loop_points(&face.outer);
+            for i in 1..pts.len().saturating_sub(1) {
                 out.push(ThumbTri {
-                    a: instance.transform.transform_point3(tri[0]),
-                    b: instance.transform.transform_point3(tri[1]),
-                    c: instance.transform.transform_point3(tri[2]),
+                    a: instance.transform.transform_point3(pts[0]),
+                    b: instance.transform.transform_point3(pts[i]),
+                    c: instance.transform.transform_point3(pts[i + 1]),
                     color: [color[0], color[1], color[2]],
                 });
             }
