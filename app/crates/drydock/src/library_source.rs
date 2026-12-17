@@ -145,6 +145,26 @@ pub fn parse_entry_id(id: &str) -> Option<(String, u32)> {
     Some((item.to_string(), version))
 }
 
+/// What became of a stock item's `default_material` when the stock item was fetched.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DefaultMaterial {
+    /// The stock item names no default material.
+    None,
+    /// The material item was fetched and is good (its texture is already in the files folder).
+    Ready(Box<LibraryMaterial>),
+    /// The default material could not be used; the text is one line saying why (it starts
+    /// with the material item's id or title). The stock item is still usable without it.
+    Skipped(String),
+}
+
+/// A stock item read from a library item with what became of its default material.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LibraryStock {
+    /// As `fetch_stock` returns it (`material` is `None`; the editor sets it).
+    pub item: StockItem,
+    pub material: DefaultMaterial,
+}
+
 /// A material read from a library item, ready for `Editor::add_library_material`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LibraryMaterial {
@@ -213,6 +233,10 @@ fn clean_stem(title: &str, item: &str) -> String {
 
 fn present<'a>(attributes: &'a BTreeMap<String, Value>, key: &str) -> Option<&'a Value> {
     attributes.get(key).filter(|value| !value.is_null())
+}
+
+fn one_line(name: &str, error: impl std::fmt::Display) -> String {
+    format!("{name}: {error}").replace(['\r', '\n'], " ")
 }
 
 fn color_error(title: &str) -> String {
@@ -499,6 +523,10 @@ impl LibrarySource {
     /// Read the stock item `entry` names. The result has `source` set and no default
     /// material. `Err` is one line naming the entry's title.
     pub fn fetch_stock(&self, entry: &LibraryEntry) -> Result<StockItem, String> {
+        Ok(self.read_stock(entry)?.0)
+    }
+
+    fn read_stock(&self, entry: &LibraryEntry) -> Result<(StockItem, Option<String>), String> {
         let version = self.read_version(&entry.item, entry.version, &entry.title, Kind::Stock)?;
         let attributes = &version.attributes;
         let nominal = required_string(attributes, "nominal", &entry.title)?;
@@ -514,6 +542,10 @@ impl LibrarySource {
                 ));
             }
         };
+        let default_material = present(attributes, "default_material")
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned);
 
         let width = match present(attributes, "width_m") {
             Some(value) => Some(
@@ -561,7 +593,46 @@ impl LibrarySource {
         if !stock_item_is_good(&item) {
             return Err(format!("{}: the stock item is not good", entry.title));
         }
-        Ok(item)
+        Ok((item, default_material))
+    }
+
+    /// [`LibrarySource::fetch_stock`], then the stock item's optional `default_material`
+    /// attribute (an item id of a material in this library). Behaviour:
+    /// `docs/specs/m14-library-stock-material.md`. `Err` only when the stock item itself is
+    /// bad (as `fetch_stock`); a default material that is missing, of another kind, bad or
+    /// unreachable gives `DefaultMaterial::Skipped`.
+    pub fn fetch_stock_with_material(&self, entry: &LibraryEntry) -> Result<LibraryStock, String> {
+        let (item, default_material) = self.read_stock(entry)?;
+        let material = match default_material {
+            None => DefaultMaterial::None,
+            Some(text) => match self.fetch_default_material(&text) {
+                Ok(material) => DefaultMaterial::Ready(Box::new(material)),
+                Err(reason) => DefaultMaterial::Skipped(reason),
+            },
+        };
+        Ok(LibraryStock { item, material })
+    }
+
+    fn fetch_default_material(&self, text: &str) -> Result<LibraryMaterial, String> {
+        let id = Id::new(text).map_err(|error| one_line(text, error))?;
+        let response = self
+            .client
+            .item(&id)
+            .map_err(|error| one_line(text, error))?
+            .value;
+        if response.item.kind != Kind::Material {
+            return Err(one_line(text, "not a material item"));
+        }
+        let entry = LibraryEntry {
+            item: response.item.id.to_string(),
+            version: response.item.latest,
+            kind: Kind::Material,
+            title: response.item.title.clone(),
+            tags: response.item.tags.clone(),
+            thumb: None,
+        };
+        self.fetch_material(&entry)
+            .map_err(|error| one_line(text, error))
     }
 
     fn read_version(
