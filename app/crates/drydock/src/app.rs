@@ -31,7 +31,7 @@ use drydock::guide_help::{self, SystemBrowser};
 use drydock::hints::hint_label;
 use drydock::icons::{self, Icon};
 use drydock::input::{self, Button, Modifiers, Tool};
-use drydock::library_panel::{self, LibraryPanel, apply_fetched};
+use drydock::library_panel::{self, LibraryPanel, apply_batch, apply_fetched, batch_summary};
 use drydock::library_source::{LibrarySource, choose_library};
 use drydock::look;
 use drydock::materials_panel::{MaterialAction, MaterialsPanel, materials_panel};
@@ -1412,6 +1412,7 @@ impl App {
         }
         library_panel::library_window(ctx, &mut self.library);
         let fetched = self.library.poll();
+        let batch = self.library.take_batch();
         let reached = self.library.take_reached();
         let mut changed = false;
         if !fetched.is_empty()
@@ -1426,6 +1427,25 @@ impl App {
                     }
                     Err(message) => self.library.set_error(&message),
                 }
+            }
+        }
+        if let Some(result) = batch
+            && let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
+            && let Some(model) = document.kernel.as_mut()
+        {
+            let report = apply_batch(editor, model, result);
+            self.library.status = Some(batch_summary(&report));
+            if !report.failed.is_empty() {
+                let message = report
+                    .failed
+                    .iter()
+                    .map(|(title, reason)| format!("{title}: {reason}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                self.library.set_error(&message);
+            }
+            if report.added > 0 {
+                changed = true;
             }
         }
         if changed {

@@ -2040,6 +2040,23 @@ impl Editor {
         name: &str,
         from: drydock_kernel::meta::Source,
     ) -> Result<DefinitionId, String> {
+        let (id, _) = self.add_component_sourced(model, source, name, from)?;
+        self.place_definition(model, id);
+        Ok(id)
+    }
+
+    /// [`Editor::import_component_sourced`] without placing: the definition goes in (or is
+    /// reused when a definition of `model` already has the source `from`) but `placing()` is
+    /// left as it was. Returns the id and `true` when the definition is new. Same errors,
+    /// messages and undo step ("Import Component", the source joined into it) as
+    /// `import_component_sourced`; a reused definition adds no undo step.
+    pub fn add_component_sourced(
+        &mut self,
+        model: &mut Model,
+        source: &Model,
+        name: &str,
+        from: drydock_kernel::meta::Source,
+    ) -> Result<(DefinitionId, bool), String> {
         let trimmed = name.trim();
         let display = if trimmed.is_empty() {
             "Component"
@@ -2063,13 +2080,37 @@ impl Editor {
             && let Some(info) = model.definition(id)
             && !info.group
         {
-            self.place_definition(model, id);
             self.message = None;
-            return Ok(id);
+            return Ok((id, false));
         }
+        let has_group_root = source.root().instances().any(|(_, instance)| {
+            source
+                .definition(instance.definition)
+                .is_some_and(|info| info.group)
+        });
+        let flattened = if has_group_root {
+            let mut flat = source.clone();
+            loop {
+                let group_instance = flat.root().instances().find_map(|(id, instance)| {
+                    let info = flat.definition(instance.definition)?;
+                    info.group.then_some(id)
+                });
+                let Some(instance) = group_instance else {
+                    break;
+                };
+                let mut local = UndoStack::new();
+                if explode(&mut flat, BodyId::Root, instance, &mut local, "Flatten").is_err() {
+                    break;
+                }
+            }
+            Some(flat)
+        } else {
+            None
+        };
+        let import_source = flattened.as_ref().unwrap_or(source);
         let id = match copy::import_library_item(
             model,
-            source,
+            import_source,
             name,
             &mut self.undo,
             "Import Component",
@@ -2086,11 +2127,18 @@ impl Editor {
                 return Err(message);
             }
         };
-        self.place_definition(model, id);
         let mut log = ModelEdit::new();
         let _ = model.set_source(SourceTarget::Definition(id), Some(from), &mut log);
         let _ = self.undo.extend_last(log);
-        Ok(id)
+        self.message = None;
+        Ok((id, true))
+    }
+
+    /// Join every undo step pushed since the undo stack held `count` steps into one step
+    /// labelled `label` (no-op when at most one step was added since). Uses the new
+    /// `UndoStack::merge_since`.
+    pub fn merge_undo_since(&mut self, count: usize, label: &str) {
+        self.undo.merge_since(count, label);
     }
 
     /// Put a material that came from a library into `model`, as one undo step "Add Library
@@ -4300,6 +4348,10 @@ impl Editor {
     /// Why the last input was refused, for the status bar.
     pub fn message(&self) -> Option<&str> {
         self.message.as_deref()
+    }
+
+    pub(crate) fn clear_message(&mut self) {
+        self.message = None;
     }
 
     /// Add one board from `start` to `end`, made from `stock`, as one undo step; `false` and
