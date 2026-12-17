@@ -79,14 +79,6 @@ where
     out.into_inner()
 }
 
-fn thumbnail(color: [u8; 4]) -> Vec<u8> {
-    png(64, 64, |x, y| {
-        let stripe = ((x / 8 + y / 8) % 2) as u8;
-        let shade = |channel: u8| channel.saturating_sub(stripe * 12);
-        [shade(color[0]), shade(color[1]), shade(color[2]), color[3]]
-    })
-}
-
 // -- Thumbnails ---------------------------------------------------------------
 
 /// The side of the square thumbnail pictures, in pixels.
@@ -210,7 +202,9 @@ fn render_thumb(tris: &[ThumbTri]) -> Vec<u8> {
             }
         }
     }
-    png(THUMB_PX, THUMB_PX, |x, y| pixels[(y * THUMB_PX + x) as usize])
+    png(THUMB_PX, THUMB_PX, |x, y| {
+        pixels[(y * THUMB_PX + x) as usize]
+    })
 }
 
 /// The triangles of a component's model: every face of every instance's definition, fanned into
@@ -245,6 +239,94 @@ fn model_triangles(model: &Model) -> Vec<ThumbTri> {
 /// The component's thumbnail: a shaded picture of the very triangles its model file holds.
 fn component_thumb(model: &Model) -> Vec<u8> {
     render_thumb(&model_triangles(model))
+}
+
+/// The triangles of an axis-aligned box, colored with one material.
+fn box_triangles(size: [f64; 3], color: [f64; 3]) -> Vec<ThumbTri> {
+    let [x, y, z] = size;
+    let pts = [
+        DVec3::new(0.0, 0.0, 0.0),
+        DVec3::new(x, 0.0, 0.0),
+        DVec3::new(x, y, 0.0),
+        DVec3::new(0.0, y, 0.0),
+        DVec3::new(0.0, 0.0, z),
+        DVec3::new(x, 0.0, z),
+        DVec3::new(x, y, z),
+        DVec3::new(0.0, y, z),
+    ];
+    let quads = [
+        [0, 3, 2, 1],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [1, 2, 6, 5],
+        [2, 3, 7, 6],
+        [3, 0, 4, 7],
+    ];
+    let mut out = Vec::with_capacity(12);
+    for [a, b, c, d] in quads {
+        out.push(ThumbTri {
+            a: pts[a],
+            b: pts[b],
+            c: pts[c],
+            color,
+        });
+        out.push(ThumbTri {
+            a: pts[a],
+            b: pts[c],
+            c: pts[d],
+            color,
+        });
+    }
+    out
+}
+
+/// The stock item's thumbnail: a box with its real proportions, in its default material.
+fn stock_thumb(size: [f64; 3], material: [f64; 4]) -> Vec<u8> {
+    let color = [material[0], material[1], material[2]];
+    render_thumb(&box_triangles(size, color))
+}
+
+/// A plain material's swatch: a flat fill of the material's color.
+fn flat_swatch(color: [f64; 4]) -> Vec<u8> {
+    let channel = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    let rgba = [
+        channel(color[0]),
+        channel(color[1]),
+        channel(color[2]),
+        channel(color[3]),
+    ];
+    png(THUMB_PX, THUMB_PX, |_, _| rgba)
+}
+
+/// A textured material's swatch: the texture downscaled to `THUMB_PX` by an integer box filter.
+fn textured_swatch(bytes: &[u8]) -> Vec<u8> {
+    let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+        .expect("decode texture")
+        .to_rgba8();
+    let (w, h) = image.dimensions();
+    png(THUMB_PX, THUMB_PX, |x, y| {
+        let x0 = u64::from(x) * u64::from(w) / u64::from(THUMB_PX);
+        let x1 = ((u64::from(x + 1) * u64::from(w)) / u64::from(THUMB_PX)).max(x0 + 1);
+        let y0 = u64::from(y) * u64::from(h) / u64::from(THUMB_PX);
+        let y1 = ((u64::from(y + 1) * u64::from(h)) / u64::from(THUMB_PX)).max(y0 + 1);
+        let mut sum = [0u64; 4];
+        let mut count = 0u64;
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let p = image.get_pixel(px as u32, py as u32);
+                for c in 0..4 {
+                    sum[c] += u64::from(p[c]);
+                }
+                count += 1;
+            }
+        }
+        [
+            (sum[0] / count) as u8,
+            (sum[1] / count) as u8,
+            (sum[2] / count) as u8,
+            (sum[3] / count) as u8,
+        ]
+    })
 }
 
 // -- Wood texture noise ----------------------------------------------------
@@ -678,11 +760,14 @@ fn add_material(
     color: [f64; 4],
     texture: Option<(Vec<u8>, &'static str, [f64; 2])>,
     species: Option<&str>,
-    thumb: [u8; 4],
 ) {
     let mut attributes = Map::new();
     attributes.insert("color".to_owned(), json!(color));
-    let mut entries = vec![("thumb.png".to_owned(), thumbnail(thumb))];
+    let thumb = match &texture {
+        Some((bytes, _, _)) => textured_swatch(bytes),
+        None => flat_swatch(color),
+    };
+    let mut entries = vec![("thumb.png".to_owned(), thumb)];
     if let Some((bytes, file, size)) = texture {
         attributes.insert("texture".to_owned(), json!(file));
         attributes.insert("texture_size_m".to_owned(), json!(size));
@@ -787,7 +872,6 @@ pub fn build(root: &str) -> FakeServer {
         [0.78, 0.6, 0.2, 1.0],
         None,
         None,
-        [200, 165, 60, 255],
     );
     add_material(
         &server,
@@ -799,7 +883,6 @@ pub fn build(root: &str) -> FakeServer {
         [0.1, 0.3, 0.8, 1.0],
         None,
         None,
-        [60, 100, 200, 255],
     );
     add_material(
         &server,
@@ -811,7 +894,6 @@ pub fn build(root: &str) -> FakeServer {
         wood_average(birch_pixel, &BIRCH_AVG),
         Some((birch_texture(), "textures/birch-ply.png", TEXTURE_SIZE_M)),
         Some("birch"),
-        [230, 220, 198, 255],
     );
     add_material(
         &server,
@@ -823,7 +905,6 @@ pub fn build(root: &str) -> FakeServer {
         wood_average(pine_pixel, &PINE_AVG),
         Some((pine_texture(), "textures/pine.png", TEXTURE_SIZE_M)),
         Some("pine"),
-        [214, 182, 126, 255],
     );
     add_material(
         &server,
@@ -835,12 +916,17 @@ pub fn build(root: &str) -> FakeServer {
         wood_average(walnut_pixel, &WALNUT_AVG),
         Some((walnut_texture(), "textures/walnut.png", TEXTURE_SIZE_M)),
         Some("walnut"),
-        [110, 70, 40, 255],
     );
 
     let board_files = add_files(
         &server,
-        [("thumb.png".to_owned(), thumbnail([200, 170, 110, 255]))],
+        [(
+            "thumb.png".to_owned(),
+            stock_thumb(
+                [0.4, 3.5 * INCH, 0.75 * INCH],
+                wood_average(pine_pixel, &PINE_AVG),
+            ),
+        )],
     );
     let mut board = Map::new();
     board.insert("nominal".to_owned(), json!("1x4"));
@@ -867,7 +953,13 @@ pub fn build(root: &str) -> FakeServer {
 
     let sheet_files = add_files(
         &server,
-        [("thumb.png".to_owned(), thumbnail([190, 160, 120, 255]))],
+        [(
+            "thumb.png".to_owned(),
+            stock_thumb(
+                [0.6, 0.6, 0.75 * INCH],
+                wood_average(birch_pixel, &BIRCH_AVG),
+            ),
+        )],
     );
     let mut sheet = Map::new();
     sheet.insert("nominal".to_owned(), json!("3/4 plywood"));
@@ -893,4 +985,3 @@ pub fn build(root: &str) -> FakeServer {
 
     server
 }
-
