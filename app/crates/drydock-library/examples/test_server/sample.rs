@@ -260,7 +260,7 @@ pub fn birch_texture() -> Vec<u8> {
 
 /// A native model with one definition holding `shape`, and one instance at the root's origin.
 /// Every face of the definition carries `material` on both sides.
-fn model_bytes(name: &str, shape: Shape, material: &ComponentMaterial) -> Vec<u8> {
+fn component_model(name: &str, shape: Shape, material: &ComponentMaterial) -> Model {
     // Take unit axes from a box the kernel itself builds, so this needs no geometry crate.
     let mut scratch = Model::new();
     let mut scratch_edit = ModelEdit::new();
@@ -408,7 +408,7 @@ fn model_bytes(name: &str, shape: Shape, material: &ComponentMaterial) -> Vec<u8
             &mut edit,
         )
         .expect("add instance");
-    to_text(&model).expect("write model").into_bytes()
+    model
 }
 
 fn add_files(
@@ -482,10 +482,11 @@ fn add_component(
     color: [u8; 4],
     material: ComponentMaterial,
 ) {
+    let model = component_model(title, shape, &material);
     let mut entries = vec![
         (
             "model.drydock".to_owned(),
-            model_bytes(title, shape, &material),
+            to_text(&model).expect("write model").into_bytes(),
         ),
         ("thumb.png".to_owned(), thumbnail(color)),
     ];
