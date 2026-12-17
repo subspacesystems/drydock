@@ -37,6 +37,14 @@ fn the_built_in_list_has_only_the_official_library() {
 }
 
 #[test]
+fn the_official_url_is_the_drydock_library_host() {
+    assert_eq!(
+        OFFICIAL_LIBRARY_URL,
+        "https://drydock-library.subspacesystems.com"
+    );
+}
+
+#[test]
 fn the_official_url_is_written_once_in_the_app_sources() {
     fn walk(dir: &Path, hits: &mut Vec<String>) {
         for entry in fs::read_dir(dir).unwrap().flatten() {

@@ -34,7 +34,7 @@ pub const OFFICIAL_LIBRARY_ID: &str = "official";
 
 /// The official library's address (the root the handshake `GET {root}/v1` goes to). The one
 /// place this URL is written; tests use the fake server and never this value.
-pub const OFFICIAL_LIBRARY_URL: &str = "https://library.subspacesystems.com";
+pub const OFFICIAL_LIBRARY_URL: &str = "https://drydock-library.subspacesystems.com";
 
 /// Most catalog pages [`LibrarySource::entries`] reads for one search; more results are cut off.
 pub const MAX_LIST_PAGES: usize = 20;
