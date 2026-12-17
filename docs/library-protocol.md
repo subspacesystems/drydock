@@ -204,4 +204,4 @@ The example is test data for developers, not a published library. It holds these
 | `stock/us/sheet/ply-3-4` | stock | `Sheet goods` |
 
 The stock items name a default material with `default_material`, and the legs and the hinge carry
-a material in their model file.
+a material in their model file. Every item's `thumb.png` is a 128 px picture of the item.

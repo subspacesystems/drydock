@@ -16,7 +16,7 @@ use drydock_kernel::stock_items::StockItem;
 use drydock_kernel::topology::{EdgeUse, Face, FaceId, Loop};
 use drydock_library::fake::FakeServer;
 use drydock_library::{BlobHash, FileEntry, Handshake, Id, Item, Kind, Provenance, Version};
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use serde_json::{Map, Value, json};
 
 /// The handshake's `library` id (and so the app's cache id for it).
@@ -79,11 +79,254 @@ where
     out.into_inner()
 }
 
-fn thumbnail(color: [u8; 4]) -> Vec<u8> {
-    png(64, 64, |x, y| {
-        let stripe = ((x / 8 + y / 8) % 2) as u8;
-        let shade = |channel: u8| channel.saturating_sub(stripe * 12);
-        [shade(color[0]), shade(color[1]), shade(color[2]), color[3]]
+// -- Thumbnails ---------------------------------------------------------------
+
+/// The side of the square thumbnail pictures, in pixels.
+pub const THUMB_PX: u32 = 128;
+
+/// One triangle of a thumbnail: its corners in world space (+z up), and the color the face it
+/// belongs to is drawn in.
+struct ThumbTri {
+    a: DVec3,
+    b: DVec3,
+    c: DVec3,
+    color: [f64; 3],
+}
+
+/// The view the thumbnails are drawn with: turned 45 degrees about the vertical axis, looking
+/// down at 35 degrees, +z up.
+const VIEW_YAW: f64 = std::f64::consts::FRAC_PI_4;
+const VIEW_DOWN: f64 = std::f64::consts::PI * 35.0 / 180.0;
+
+/// The longest side an object's bounding box fills in the picture, in pixels: fitted, but with
+/// a margin, so the corners stay background.
+const FIT_PX: f64 = 116.0;
+
+/// Flat shading: an ambient part plus a diffuse part from one fixed light, so the faces of an
+/// object differ in brightness.
+const AMBIENT: f64 = 0.45;
+const DIFFUSE: f64 = 0.55;
+/// The light direction: from above and from the side the view turns to.
+const LIGHT: DVec3 = DVec3::new(0.3, 0.5, 0.81);
+
+/// The view basis: `right` and `up` span the screen, `forward` points from the camera into the
+/// scene.
+fn view_basis() -> (DVec3, DVec3, DVec3) {
+    let (sy, cy) = (VIEW_YAW.sin(), VIEW_YAW.cos());
+    let (sd, cd) = (VIEW_DOWN.sin(), VIEW_DOWN.cos());
+    let forward = DVec3::new(-cd * cy, -cd * sy, -sd);
+    let right = DVec3::new(-sy, cy, 0.0);
+    let up = right.cross(forward);
+    (right, up, forward)
+}
+
+/// Twice the signed area of the triangle `u v p`: positive on one side of the line `u v` and
+/// negative on the other.
+fn edge(u: (f64, f64), v: (f64, f64), p: (f64, f64)) -> f64 {
+    (v.0 - u.0) * (p.1 - u.1) - (v.1 - u.1) * (p.0 - u.0)
+}
+
+/// Draw the triangles into the `THUMB_PX` square picture: the object's bounding box fitted to
+/// `FIT_PX` along its longer side and centered, every triangle flat shaded from one light with
+/// a z-buffer, and a fully transparent background.
+fn render_thumb(tris: &[ThumbTri]) -> Vec<u8> {
+    let (right, up, forward) = view_basis();
+    let light = LIGHT.normalize();
+    // Project every corner once: two screen coordinates and the depth along the view.
+    let mut pts: Vec<((f64, f64), f64)> = Vec::with_capacity(tris.len() * 3);
+    for t in tris {
+        for p in [t.a, t.b, t.c] {
+            pts.push(((p.dot(right), p.dot(up)), p.dot(forward)));
+        }
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for &((x, y), _) in &pts {
+        (x0, y0) = (x0.min(x), y0.min(y));
+        (x1, y1) = (x1.max(x), y1.max(y));
+    }
+    let scale = FIT_PX / (x1 - x0).max(y1 - y0);
+    let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let to_px = |p: (f64, f64)| {
+        (
+            (p.0 - cx) * scale + THUMB_PX as f64 / 2.0,
+            THUMB_PX as f64 / 2.0 - (p.1 - cy) * scale,
+        )
+    };
+
+    let n = (THUMB_PX * THUMB_PX) as usize;
+    let mut pixels = vec![[0, 0, 0, 0]; n];
+    let mut zbuf = vec![f64::MAX; n];
+    for (i, t) in tris.iter().enumerate() {
+        // The face normal, normalized and turned toward the camera; it shades the whole triangle
+        // flat.
+        let mut normal = (t.b - t.a).cross(t.c - t.a);
+        let len = normal.length();
+        if len <= f64::EPSILON {
+            continue; // degenerate: it covers no pixel
+        }
+        normal /= len;
+        if normal.dot(forward) > 0.0 {
+            normal = -normal;
+        }
+        let shade = AMBIENT + DIFFUSE * normal.dot(light).max(0.0);
+        let round = |channel: f64| (channel * shade * 255.0).round().clamp(0.0, 255.0) as u8;
+        let color = [round(t.color[0]), round(t.color[1]), round(t.color[2])];
+        let [pa, pb, pc] = [
+            to_px(pts[i * 3].0),
+            to_px(pts[i * 3 + 1].0),
+            to_px(pts[i * 3 + 2].0),
+        ];
+        let area = edge(pa, pb, pc);
+        if area.abs() < f64::EPSILON {
+            continue; // edge-on: it covers no pixel
+        }
+        let xmin = pa.0.min(pb.0).min(pc.0).floor().max(0.0) as u32;
+        let xmax = (pa.0.max(pb.0).max(pc.0).ceil() as u32).min(THUMB_PX - 1);
+        let ymin = pa.1.min(pb.1).min(pc.1).floor().max(0.0) as u32;
+        let ymax = (pa.1.max(pb.1).max(pc.1).ceil() as u32).min(THUMB_PX - 1);
+        for y in ymin..=ymax {
+            for x in xmin..=xmax {
+                let p = (x as f64 + 0.5, y as f64 + 0.5);
+                let la = edge(pb, pc, p) / area;
+                let lb = edge(pc, pa, p) / area;
+                let lc = edge(pa, pb, p) / area;
+                if la < 0.0 || lb < 0.0 || lc < 0.0 {
+                    continue;
+                }
+                let depth = la * pts[i * 3].1 + lb * pts[i * 3 + 1].1 + lc * pts[i * 3 + 2].1;
+                let idx = (y * THUMB_PX + x) as usize;
+                if depth < zbuf[idx] {
+                    zbuf[idx] = depth;
+                    pixels[idx] = [color[0], color[1], color[2], 255];
+                }
+            }
+        }
+    }
+    png(THUMB_PX, THUMB_PX, |x, y| {
+        pixels[(y * THUMB_PX + x) as usize]
+    })
+}
+
+/// The triangles of a component's model: every face of every instance's definition, fanned into
+/// triangles and colored by the face's material. Read from the same `Model` the model file is
+/// written from, so the picture cannot disagree with it.
+fn model_triangles(model: &Model) -> Vec<ThumbTri> {
+    let mut out = Vec::new();
+    for (_, instance) in model.root().instances() {
+        let Some(body) = model.body(BodyId::Definition(instance.definition)) else {
+            continue;
+        };
+        let ctx = body.geometry();
+        for (face_id, face) in ctx.faces() {
+            let color = body
+                .face_materials(face_id)
+                .front
+                .and_then(|id| model.material(id))
+                .map_or([0.75; 4], |m| m.color.map(f64::from));
+            let pts = ctx.loop_points(&face.outer);
+            for i in 1..pts.len().saturating_sub(1) {
+                out.push(ThumbTri {
+                    a: instance.transform.transform_point3(pts[0]),
+                    b: instance.transform.transform_point3(pts[i]),
+                    c: instance.transform.transform_point3(pts[i + 1]),
+                    color: [color[0], color[1], color[2]],
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The component's thumbnail: a shaded picture of the very triangles its model file holds.
+fn component_thumb(model: &Model) -> Vec<u8> {
+    render_thumb(&model_triangles(model))
+}
+
+/// The triangles of an axis-aligned box, colored with one material.
+fn box_triangles(size: [f64; 3], color: [f64; 3]) -> Vec<ThumbTri> {
+    let [x, y, z] = size;
+    let pts = [
+        DVec3::new(0.0, 0.0, 0.0),
+        DVec3::new(x, 0.0, 0.0),
+        DVec3::new(x, y, 0.0),
+        DVec3::new(0.0, y, 0.0),
+        DVec3::new(0.0, 0.0, z),
+        DVec3::new(x, 0.0, z),
+        DVec3::new(x, y, z),
+        DVec3::new(0.0, y, z),
+    ];
+    let quads = [
+        [0, 3, 2, 1],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [1, 2, 6, 5],
+        [2, 3, 7, 6],
+        [3, 0, 4, 7],
+    ];
+    let mut out = Vec::with_capacity(12);
+    for [a, b, c, d] in quads {
+        out.push(ThumbTri {
+            a: pts[a],
+            b: pts[b],
+            c: pts[c],
+            color,
+        });
+        out.push(ThumbTri {
+            a: pts[a],
+            b: pts[c],
+            c: pts[d],
+            color,
+        });
+    }
+    out
+}
+
+/// The stock item's thumbnail: a box with its real proportions, in its default material.
+fn stock_thumb(size: [f64; 3], material: [f64; 4]) -> Vec<u8> {
+    let color = [material[0], material[1], material[2]];
+    render_thumb(&box_triangles(size, color))
+}
+
+/// A plain material's swatch: a flat fill of the material's color.
+fn flat_swatch(color: [f64; 4]) -> Vec<u8> {
+    let channel = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    let rgba = [
+        channel(color[0]),
+        channel(color[1]),
+        channel(color[2]),
+        channel(color[3]),
+    ];
+    png(THUMB_PX, THUMB_PX, |_, _| rgba)
+}
+
+/// A textured material's swatch: the texture downscaled to `THUMB_PX` by an integer box filter.
+fn textured_swatch(bytes: &[u8]) -> Vec<u8> {
+    let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+        .expect("decode texture")
+        .to_rgba8();
+    let (w, h) = image.dimensions();
+    png(THUMB_PX, THUMB_PX, |x, y| {
+        let x0 = u64::from(x) * u64::from(w) / u64::from(THUMB_PX);
+        let x1 = ((u64::from(x + 1) * u64::from(w)) / u64::from(THUMB_PX)).max(x0 + 1);
+        let y0 = u64::from(y) * u64::from(h) / u64::from(THUMB_PX);
+        let y1 = ((u64::from(y + 1) * u64::from(h)) / u64::from(THUMB_PX)).max(y0 + 1);
+        let mut sum = [0u64; 4];
+        let mut count = 0u64;
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let p = image.get_pixel(px as u32, py as u32);
+                for c in 0..4 {
+                    sum[c] += u64::from(p[c]);
+                }
+                count += 1;
+            }
+        }
+        [
+            (sum[0] / count) as u8,
+            (sum[1] / count) as u8,
+            (sum[2] / count) as u8,
+            (sum[3] / count) as u8,
+        ]
     })
 }
 
@@ -260,7 +503,7 @@ pub fn birch_texture() -> Vec<u8> {
 
 /// A native model with one definition holding `shape`, and one instance at the root's origin.
 /// Every face of the definition carries `material` on both sides.
-fn model_bytes(name: &str, shape: Shape, material: &ComponentMaterial) -> Vec<u8> {
+fn component_model(name: &str, shape: Shape, material: &ComponentMaterial) -> Model {
     // Take unit axes from a box the kernel itself builds, so this needs no geometry crate.
     let mut scratch = Model::new();
     let mut scratch_edit = ModelEdit::new();
@@ -408,7 +651,7 @@ fn model_bytes(name: &str, shape: Shape, material: &ComponentMaterial) -> Vec<u8
             &mut edit,
         )
         .expect("add instance");
-    to_text(&model).expect("write model").into_bytes()
+    model
 }
 
 fn add_files(
@@ -479,15 +722,15 @@ fn add_component(
     tags: &[&str],
     category: &str,
     shape: Shape,
-    color: [u8; 4],
     material: ComponentMaterial,
 ) {
+    let model = component_model(title, shape, &material);
     let mut entries = vec![
         (
             "model.drydock".to_owned(),
-            model_bytes(title, shape, &material),
+            to_text(&model).expect("write model").into_bytes(),
         ),
-        ("thumb.png".to_owned(), thumbnail(color)),
+        ("thumb.png".to_owned(), component_thumb(&model)),
     ];
     if let Some((path, bytes, _)) = &material.texture {
         entries.push(((*path).to_owned(), bytes.clone()));
@@ -518,11 +761,14 @@ fn add_material(
     color: [f64; 4],
     texture: Option<(Vec<u8>, &'static str, [f64; 2])>,
     species: Option<&str>,
-    thumb: [u8; 4],
 ) {
     let mut attributes = Map::new();
     attributes.insert("color".to_owned(), json!(color));
-    let mut entries = vec![("thumb.png".to_owned(), thumbnail(thumb))];
+    let thumb = match &texture {
+        Some((bytes, _, _)) => textured_swatch(bytes),
+        None => flat_swatch(color),
+    };
+    let mut entries = vec![("thumb.png".to_owned(), thumb)];
     if let Some((bytes, file, size)) = texture {
         attributes.insert("texture".to_owned(), json!(file));
         attributes.insert("texture_size_m".to_owned(), json!(size));
@@ -574,7 +820,6 @@ pub fn build(root: &str) -> FakeServer {
             height: 0.7,
             sides: 24,
         },
-        [140, 90, 50, 255],
         ComponentMaterial {
             name: "Walnut",
             color: wood_average(walnut_pixel, &WALNUT_AVG),
@@ -593,7 +838,6 @@ pub fn build(root: &str) -> FakeServer {
             y: 0.04,
             z: 0.7,
         },
-        [120, 80, 60, 255],
         ComponentMaterial {
             name: "Walnut",
             color: wood_average(walnut_pixel, &WALNUT_AVG),
@@ -612,7 +856,6 @@ pub fn build(root: &str) -> FakeServer {
             y: 0.06,
             z: 0.002,
         },
-        [180, 180, 190, 255],
         ComponentMaterial {
             name: "Brass",
             color: [0.78, 0.6, 0.2, 1.0],
@@ -630,7 +873,6 @@ pub fn build(root: &str) -> FakeServer {
         [0.78, 0.6, 0.2, 1.0],
         None,
         None,
-        [200, 165, 60, 255],
     );
     add_material(
         &server,
@@ -642,7 +884,6 @@ pub fn build(root: &str) -> FakeServer {
         [0.1, 0.3, 0.8, 1.0],
         None,
         None,
-        [60, 100, 200, 255],
     );
     add_material(
         &server,
@@ -654,7 +895,6 @@ pub fn build(root: &str) -> FakeServer {
         wood_average(birch_pixel, &BIRCH_AVG),
         Some((birch_texture(), "textures/birch-ply.png", TEXTURE_SIZE_M)),
         Some("birch"),
-        [230, 220, 198, 255],
     );
     add_material(
         &server,
@@ -666,7 +906,6 @@ pub fn build(root: &str) -> FakeServer {
         wood_average(pine_pixel, &PINE_AVG),
         Some((pine_texture(), "textures/pine.png", TEXTURE_SIZE_M)),
         Some("pine"),
-        [214, 182, 126, 255],
     );
     add_material(
         &server,
@@ -678,12 +917,17 @@ pub fn build(root: &str) -> FakeServer {
         wood_average(walnut_pixel, &WALNUT_AVG),
         Some((walnut_texture(), "textures/walnut.png", TEXTURE_SIZE_M)),
         Some("walnut"),
-        [110, 70, 40, 255],
     );
 
     let board_files = add_files(
         &server,
-        [("thumb.png".to_owned(), thumbnail([200, 170, 110, 255]))],
+        [(
+            "thumb.png".to_owned(),
+            stock_thumb(
+                [0.4, 3.5 * INCH, 0.75 * INCH],
+                wood_average(pine_pixel, &PINE_AVG),
+            ),
+        )],
     );
     let mut board = Map::new();
     board.insert("nominal".to_owned(), json!("1x4"));
@@ -710,7 +954,13 @@ pub fn build(root: &str) -> FakeServer {
 
     let sheet_files = add_files(
         &server,
-        [("thumb.png".to_owned(), thumbnail([190, 160, 120, 255]))],
+        [(
+            "thumb.png".to_owned(),
+            stock_thumb(
+                [0.6, 0.6, 0.75 * INCH],
+                wood_average(birch_pixel, &BIRCH_AVG),
+            ),
+        )],
     );
     let mut sheet = Map::new();
     sheet.insert("nominal".to_owned(), json!("3/4 plywood"));
