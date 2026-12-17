@@ -11,6 +11,7 @@
 //! Not registered in `lib.rs` yet: the worker adds `pub mod library_panel;` (after
 //! `library_source`, which `m14-library-source` adds).
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
@@ -26,7 +27,7 @@ use crate::dialog::{
 };
 use crate::editor::Editor;
 use crate::library_source::{
-    DefaultMaterial, LibraryEntry, LibraryMaterial, LibrarySource, entry_id,
+    DefaultMaterial, ItemDetails, LibraryEntry, LibraryMaterial, LibrarySource, entry_id,
 };
 use crate::library_thumbs::ThumbCache;
 use crate::model_source::{SourceEntry, SourceFormat, fetch_component};
@@ -121,6 +122,8 @@ pub struct Listing {
     pub offline: bool,
     /// More pages were left unread (`MAX_LIST_PAGES`).
     pub truncated: bool,
+    /// The library's title (`LibrarySource::title`) when known.
+    pub title: Option<String>,
 }
 
 /// An item fetched and checked, ready to go into the model on the UI thread.
@@ -191,11 +194,18 @@ pub fn apply_batch(editor: &mut Editor, model: &mut Model, result: BatchResult) 
 enum Reply {
     Search {
         serial: u64,
+        tab: LibraryTab,
+        category: String,
+        query: String,
         result: Result<Listing, String>,
     },
     Fetch {
         /// Boxed: a fetched item is much larger than a search reply.
         result: Box<Result<Fetched, String>>,
+    },
+    Details {
+        serial: u64,
+        result: Result<ItemDetails, String>,
     },
 }
 
@@ -216,7 +226,15 @@ pub struct LibraryPanel {
     pub status: Option<String>,
     source: Option<Arc<LibrarySource>>,
     listing: Option<Listing>,
+    /// The tab, category and trimmed query the newest listing was searched with.
+    listing_tab: LibraryTab,
+    listing_category: String,
+    listing_query: String,
     error: Option<String>,
+    /// The selected entry's details once loaded.
+    details: Option<ItemDetails>,
+    /// Number of the newest details load; replies of older selections are dropped.
+    details_serial: u64,
     /// Number of the newest search; replies of older ones are dropped.
     serial: u64,
     searching: bool,
@@ -243,7 +261,12 @@ impl LibraryPanel {
             status: None,
             source,
             listing: None,
+            listing_tab: LibraryTab::default(),
+            listing_category: String::new(),
+            listing_query: String::new(),
             error: None,
+            details: None,
+            details_serial: 0,
             serial: 0,
             searching: false,
             reached: false,
@@ -358,6 +381,11 @@ impl LibraryPanel {
     pub fn search(&mut self, ctx: &egui::Context) {
         self.thumbs.retry_failed();
         self.reached = false;
+        self.selected = None;
+        self.details = None;
+        self.details_serial += 1;
+        self.status = None;
+        self.error = None;
         let Some(source) = self.source.clone() else {
             self.error = Some("The library is not available".to_string());
             return;
@@ -365,12 +393,12 @@ impl LibraryPanel {
         self.serial += 1;
         let serial = self.serial;
         self.searching = true;
-        self.selected = None;
-        self.status = None;
-        self.error = None;
         let query = self.query.trim().to_string();
         let kind = self.tab.kind();
         let category = self.category.clone();
+        let tab = self.tab;
+        let reply_query = query.clone();
+        let reply_category = category.clone();
         let tx = self.tx.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -385,9 +413,16 @@ impl LibraryPanel {
                     categories,
                     offline: found.offline || tree_offline,
                     truncated: found.truncated,
+                    title: source.title(),
                 })
             })();
-            let _ = tx.send(Reply::Search { serial, result });
+            let _ = tx.send(Reply::Search {
+                serial,
+                tab,
+                category: reply_category,
+                query: reply_query,
+                result,
+            });
             request_library_repaint(&ctx);
         });
     }
@@ -398,6 +433,8 @@ impl LibraryPanel {
         self.tab = tab;
         self.category.clear();
         self.selected = None;
+        self.details = None;
+        self.details_serial += 1;
         self.search(ctx);
     }
 
@@ -485,17 +522,34 @@ impl LibraryPanel {
         let mut fetched = Vec::new();
         while let Ok(reply) = self.rx.try_recv() {
             match reply {
-                Reply::Search { serial, result } => {
+                Reply::Search {
+                    serial,
+                    tab,
+                    category,
+                    query,
+                    result,
+                } => {
                     if serial != self.serial {
                         continue;
                     }
                     self.searching = false;
                     match result {
-                        Ok(listing) => {
+                        Ok(mut listing) => {
+                            let mut seen_thumbs = HashSet::new();
+                            for entry in &mut listing.entries {
+                                if let Some(hash) = &entry.thumb
+                                    && !seen_thumbs.insert(hash.clone())
+                                {
+                                    entry.thumb = None;
+                                }
+                            }
                             if !listing.offline {
                                 self.reached = true;
                             }
                             self.listing = Some(listing);
+                            self.listing_tab = tab;
+                            self.listing_category = category;
+                            self.listing_query = query;
                             self.error = None;
                         }
                         Err(error) => {
@@ -511,9 +565,104 @@ impl LibraryPanel {
                         Err(error) => self.error = Some(error),
                     }
                 }
+                Reply::Details { serial, result } => {
+                    if serial != self.details_serial {
+                        continue;
+                    }
+                    if let Ok(details) = result {
+                        self.details = Some(details);
+                    }
+                }
             }
         }
         fetched
+    }
+}
+
+/// The results pane's header: what is listed and how many. See the spec for the exact text.
+pub fn results_header(tab: LibraryTab, category: &str, query: &str, count: usize) -> String {
+    let items = if count == 1 {
+        "1 item".to_string()
+    } else {
+        format!("{count} items")
+    };
+    let query = query.trim();
+    let category = category.replace('/', " > ");
+    match (category.is_empty(), query.is_empty()) {
+        (true, true) => {
+            let all = match tab {
+                LibraryTab::Components => "components",
+                LibraryTab::Materials => "materials",
+                LibraryTab::Stock => "stock items",
+            };
+            format!("All {all}: {items}")
+        }
+        (false, true) => format!("{category}: {items}"),
+        (true, false) => format!("Search \"{query}\": {items}"),
+        (false, false) => format!("Search \"{query}\" in {category}: {items}"),
+    }
+}
+
+impl LibraryPanel {
+    /// The header of the current listing (`results_header` with the category and query the
+    /// listing was made for); `None` before the first listing.
+    pub fn header(&self) -> Option<String> {
+        let listing = self.listing.as_ref()?;
+        Some(results_header(
+            self.listing_tab,
+            &self.listing_category,
+            &self.listing_query,
+            listing.entries.len(),
+        ))
+    }
+
+    /// The library's title from the newest listing, when known.
+    pub fn library_title(&self) -> Option<String> {
+        self.listing
+            .as_ref()
+            .and_then(|listing| listing.title.clone())
+    }
+
+    /// Select the entry at `index` (`None` clears the selection) and, for a new selection,
+    /// start loading its details on a worker thread (`LibrarySource::details`).
+    pub fn select(&mut self, ctx: &egui::Context, index: Option<usize>) {
+        let Some(index) = index else {
+            self.selected = None;
+            self.details = None;
+            self.details_serial += 1;
+            return;
+        };
+        if self.selected == Some(index) {
+            return;
+        }
+        self.selected = Some(index);
+        self.details = None;
+        self.details_serial += 1;
+        let serial = self.details_serial;
+        let Some(source) = self.source.clone() else {
+            return;
+        };
+        let Some(entry) = self
+            .listing
+            .as_ref()
+            .and_then(|listing| listing.entries.get(index))
+            .cloned()
+        else {
+            return;
+        };
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = source.details(&entry);
+            let _ = tx.send(Reply::Details { serial, result });
+            request_library_repaint(&ctx);
+        });
+    }
+
+    /// The details of the selected entry once loaded; `None` while loading, when nothing is
+    /// selected, or when loading failed.
+    pub fn details(&self) -> Option<&ItemDetails> {
+        self.details.as_ref()
     }
 }
 
@@ -580,12 +729,25 @@ pub fn apply_fetched(
     }
 }
 
-/// The window's contents. Top to bottom: the tab row, the search row, then the category list
-/// on the left and the results on the right, then the actions and the status. See the spec
-/// for the exact labels. Buttons start jobs on `panel` (through `ui.ctx()`); nothing here
-/// blocks.
+/// The size of a card's picture square, in points.
+pub const CARD_THUMB: f32 = 96.0;
+
+/// The height of the category list and of the results (and the details pane): fixed, so the
+/// dialog's fit loop never sees them grow with their content.
+pub const LIBRARY_PANE_HEIGHT: f32 = 320.0;
+
+/// The window's contents. Top to bottom: the library line, the tab row, the search row, then
+/// the Categories, Results and Details panes side by side, then the status. See the spec for
+/// the exact labels. Buttons start jobs on `panel` (through `ui.ctx()`); nothing here blocks.
 pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
     panel.thumbs.poll(ui.ctx());
+
+    let library_line = match panel.library_title() {
+        Some(title) => format!("Library: {title}"),
+        None => "Library".to_string(),
+    };
+    ui.label(egui::RichText::new(library_line).strong());
+
     ui.horizontal(|ui| {
         for tab in LibraryTab::ALL {
             if ui.selectable_label(panel.tab == tab, tab.label()).clicked() {
@@ -634,146 +796,308 @@ pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
         .unwrap_or_default();
     let category = panel.category.clone();
     let selected = panel.selected;
-    ui.columns(2, |columns| {
-        egui::ScrollArea::vertical()
-            .id_salt("library_categories")
-            .show(&mut columns[0], |ui| {
-                if ui.selectable_label(category.is_empty(), "All").clicked() {
-                    panel.set_category(ui.ctx(), "");
-                }
-                for row in &categories {
-                    ui.horizontal(|ui| {
-                        ui.add_space(row.depth as f32 * 12.0);
-                        let text = format!("{} ({})", row.name, row.count);
-                        if ui.selectable_label(category == row.path, text).clicked() {
-                            panel.set_category(ui.ctx(), &row.path);
+    let header = panel.header();
+    let listing_flags = panel
+        .listing()
+        .map(|listing| {
+            (
+                listing.offline,
+                listing.truncated,
+                listing.entries.is_empty(),
+            )
+        })
+        .unwrap_or((false, false, false));
+    let has_listing = panel.listing().is_some();
+    let error = panel.error().map(str::to_string);
+    let details = panel.details().cloned();
+    let tab = panel.tab;
+    let selected_entry = selected.and_then(|index| entries.get(index).cloned());
+
+    let spacing = ui.spacing().item_spacing.x;
+    const CATEGORIES_WIDTH: f32 = 170.0;
+    const DETAILS_WIDTH: f32 = 240.0;
+    let results_width =
+        (ui.available_width() - CATEGORIES_WIDTH - DETAILS_WIDTH - 2.0 * spacing).max(160.0);
+    ui.horizontal_top(|ui| {
+        pane(ui, CATEGORIES_WIDTH, |ui| {
+            ui.label(egui::RichText::new("Categories").strong());
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .id_salt("library_categories")
+                .max_height(LIBRARY_PANE_HEIGHT)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    if ui.selectable_label(category.is_empty(), "All").clicked() {
+                        panel.set_category(ui.ctx(), "");
+                    }
+                    for row in &categories {
+                        ui.horizontal(|ui| {
+                            ui.add_space(row.depth as f32 * 12.0);
+                            let text = format!("{} ({})", row.name, row.count);
+                            if ui.selectable_label(category == row.path, text).clicked() {
+                                panel.set_category(ui.ctx(), &row.path);
+                            }
+                        });
+                    }
+                });
+        });
+        pane(ui, results_width, |ui| {
+            if let Some(header) = &header {
+                ui.label(egui::RichText::new(header).strong());
+            }
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .id_salt("library_entries")
+                .max_height(LIBRARY_PANE_HEIGHT)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let (offline, truncated, empty) = listing_flags;
+                    if offline {
+                        ui.label("Offline: showing what is stored on this computer.");
+                    }
+                    if truncated {
+                        ui.label("Only the first items are shown. Narrow the search to see more.");
+                    }
+                    if has_listing && empty {
+                        ui.label("No items found");
+                    }
+                    if let Some(error) = &error {
+                        ui.colored_label(ui.visuals().warn_fg_color, error);
+                        if !has_listing {
+                            ui.label("Nothing for this search is stored on this computer.");
+                        }
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        for (index, entry) in entries.iter().enumerate() {
+                            card(ui, panel, index, entry, selected == Some(index));
                         }
                     });
+                });
+        });
+        pane(ui, DETAILS_WIDTH, |ui| {
+            ui.label(egui::RichText::new("Details").strong());
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .id_salt("library_details")
+                .max_height(LIBRARY_PANE_HEIGHT)
+                .auto_shrink([false, false])
+                .show(ui, |ui| match &selected_entry {
+                    None => {
+                        ui.label("Select an item to see its details.");
+                    }
+                    Some(entry) => {
+                        details_pane(ui, panel, entry, details.as_ref());
+                    }
+                });
+            let enabled = panel.selected.is_some() && !panel.busy();
+            ui.horizontal(|ui| match tab {
+                LibraryTab::Components => {
+                    if ui
+                        .add_enabled(enabled, egui::Button::new("Insert"))
+                        .clicked()
+                        && let Some(index) = panel.selected
+                    {
+                        panel.fetch(ui.ctx(), index, false);
+                    }
+                }
+                LibraryTab::Materials => {
+                    if ui
+                        .add_enabled(enabled, egui::Button::new("Apply"))
+                        .clicked()
+                        && let Some(index) = panel.selected
+                    {
+                        panel.fetch(ui.ctx(), index, true);
+                    }
+                    if ui
+                        .add_enabled(enabled, egui::Button::new("Add to Model"))
+                        .clicked()
+                        && let Some(index) = panel.selected
+                    {
+                        panel.fetch(ui.ctx(), index, false);
+                    }
+                }
+                LibraryTab::Stock => {
+                    if ui
+                        .add_enabled(enabled, egui::Button::new("Add to Model"))
+                        .clicked()
+                        && let Some(index) = panel.selected
+                    {
+                        panel.fetch(ui.ctx(), index, false);
+                    }
                 }
             });
-        egui::ScrollArea::vertical()
-            .id_salt("library_entries")
-            .show(&mut columns[1], |ui| {
-                for (index, entry) in entries.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        let square = egui::vec2(40.0, 40.0);
-                        let (rect, response) = ui.allocate_exact_size(square, egui::Sense::hover());
-                        if ui.is_rect_visible(rect)
-                            && let (Some(hash), Some(source)) =
-                                (entry.thumb.as_ref(), panel.source.as_ref())
-                        {
-                            panel.thumbs.request(ui.ctx(), source, hash);
-                        }
-                        match entry
-                            .thumb
-                            .as_ref()
-                            .and_then(|hash| panel.thumbs.texture(hash))
-                        {
-                            Some(texture) => {
-                                let scale =
-                                    (square.x / texture.size.x).min(square.y / texture.size.y);
-                                let size = texture.size * scale;
-                                egui::Image::from_texture(texture).paint_at(
-                                    ui,
-                                    egui::Rect::from_center_size(rect.center(), size),
-                                );
-                                response.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::WidgetType::Image,
-                                        true,
-                                        format!("Thumbnail: {}", entry.title),
-                                    )
-                                });
-                            }
-                            None => {
-                                ui.painter()
-                                    .rect_filled(rect, 2.0, ui.visuals().faint_bg_color);
-                                ui.painter().rect_stroke(
-                                    rect,
-                                    2.0,
-                                    egui::Stroke::new(1.0, ui.visuals().weak_text_color()),
-                                    egui::StrokeKind::Inside,
-                                );
-                                response.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::WidgetType::Image,
-                                        true,
-                                        format!("No thumbnail: {}", entry.title),
-                                    )
-                                });
-                            }
-                        }
-                        if ui
-                            .selectable_label(selected == Some(index), &entry.title)
-                            .clicked()
-                        {
-                            panel.selected = Some(index);
-                        }
-                        if !entry.tags.is_empty() {
-                            ui.label(egui::RichText::new(entry.tags.join(", ")).small().weak());
-                        }
-                    });
-                }
-            });
+        });
     });
 
-    let enabled = panel.selected.is_some() && !panel.busy();
-    ui.horizontal(|ui| match panel.tab {
-        LibraryTab::Components => {
-            if ui
-                .add_enabled(enabled, egui::Button::new("Insert"))
-                .clicked()
-                && let Some(index) = panel.selected
-            {
-                panel.fetch(ui.ctx(), index, false);
-            }
-        }
-        LibraryTab::Materials => {
-            if ui
-                .add_enabled(enabled, egui::Button::new("Apply"))
-                .clicked()
-                && let Some(index) = panel.selected
-            {
-                panel.fetch(ui.ctx(), index, true);
-            }
-            if ui
-                .add_enabled(enabled, egui::Button::new("Add to Model"))
-                .clicked()
-                && let Some(index) = panel.selected
-            {
-                panel.fetch(ui.ctx(), index, false);
-            }
-        }
-        LibraryTab::Stock => {
-            if ui
-                .add_enabled(enabled, egui::Button::new("Add to Model"))
-                .clicked()
-                && let Some(index) = panel.selected
-            {
-                panel.fetch(ui.ctx(), index, false);
-            }
-        }
-    });
-
-    if let Some(listing) = panel.listing() {
-        if listing.offline {
-            ui.label("Offline: showing what is stored on this computer.");
-        }
-        if listing.truncated {
-            ui.label("Only the first items are shown. Narrow the search to see more.");
-        }
-        if listing.entries.is_empty() {
-            ui.label("No items found");
-        }
-    }
-    if let Some(error) = panel.error() {
-        ui.colored_label(ui.visuals().warn_fg_color, error);
-        if panel.listing().is_none() {
-            ui.label("Nothing for this search is stored on this computer.");
-        }
-    }
     if let Some(status) = &panel.status {
         ui.label(status);
+    }
+}
+
+/// One framed pane of fixed width, with a visible stroke.
+fn pane(ui: &mut egui::Ui, width: f32, add_contents: impl FnOnce(&mut egui::Ui)) {
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        egui::Frame::new()
+            .inner_margin(egui::Margin::same(8))
+            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+            .show(ui, |ui| add_contents(ui));
+    });
+}
+
+/// One results card: the picture, then the title under it, in one clickable widget.
+fn card(
+    ui: &mut egui::Ui,
+    panel: &mut LibraryPanel,
+    index: usize,
+    entry: &LibraryEntry,
+    selected: bool,
+) {
+    let line_height = ui.text_style_height(&egui::TextStyle::Body);
+    let card_width = CARD_THUMB + 16.0;
+    let card_height = 8.0 + CARD_THUMB + 4.0 + 2.0 * line_height + 4.0;
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(card_width, card_height), egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &entry.title)
+    });
+
+    let selection_fill = ui.visuals().selection.bg_fill;
+    let selection_stroke = ui.visuals().selection.stroke;
+    let hovered_fill = ui.visuals().widgets.hovered.bg_fill;
+    let hovered_stroke = ui.visuals().widgets.hovered.bg_stroke;
+    if selected {
+        ui.painter().rect_filled(rect, 4.0, selection_fill);
+        ui.painter()
+            .rect_stroke(rect, 4.0, selection_stroke, egui::StrokeKind::Inside);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, 4.0, hovered_fill);
+        ui.painter()
+            .rect_stroke(rect, 4.0, hovered_stroke, egui::StrokeKind::Inside);
+    }
+
+    let thumb_rect = egui::Rect::from_min_size(
+        egui::pos2(rect.center().x - CARD_THUMB / 2.0, rect.top() + 8.0),
+        egui::vec2(CARD_THUMB, CARD_THUMB),
+    );
+    let thumb_response = ui.interact(
+        thumb_rect,
+        ui.make_persistent_id(("library-card-thumb", index, &entry.item)),
+        egui::Sense::hover(),
+    );
+    paint_picture(
+        ui,
+        panel,
+        entry,
+        thumb_rect,
+        &thumb_response,
+        "Thumbnail",
+        "No thumbnail",
+    );
+
+    let text_rect = egui::Rect::from_min_size(
+        egui::pos2(
+            rect.center().x - CARD_THUMB / 2.0,
+            thumb_rect.bottom() + 4.0,
+        ),
+        egui::vec2(CARD_THUMB, 2.0 * line_height),
+    );
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    let galley = ui
+        .painter()
+        .layout(entry.title.clone(), font, color, text_rect.width());
+    ui.painter()
+        .with_clip_rect(text_rect)
+        .galley(text_rect.min, galley, color);
+
+    if response.clicked() || response.double_clicked() {
+        panel.select(ui.ctx(), Some(index));
+    }
+    if response.double_clicked() && panel.tab == LibraryTab::Components {
+        panel.fetch(ui.ctx(), index, false);
+    }
+}
+
+/// The details pane's selected-item content: title, picture, tags, then the loaded details.
+fn details_pane(
+    ui: &mut egui::Ui,
+    panel: &mut LibraryPanel,
+    entry: &LibraryEntry,
+    details: Option<&ItemDetails>,
+) {
+    ui.label(egui::RichText::new(&entry.title).strong());
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(CARD_THUMB, CARD_THUMB), egui::Sense::hover());
+    paint_picture(ui, panel, entry, rect, &response, "Preview", "No preview");
+    if !entry.tags.is_empty() {
+        ui.label(egui::RichText::new(entry.tags.join(", ")).weak());
+    }
+    if let Some(details) = details {
+        if !details.description.is_empty() {
+            ui.add(egui::Label::new(details.description.as_str()).wrap());
+        }
+        if !details.rows.is_empty() {
+            egui::Grid::new("library-details-rows")
+                .num_columns(2)
+                .spacing([8.0, 4.0])
+                .show(ui, |ui| {
+                    for (name, value) in &details.rows {
+                        ui.label(egui::RichText::new(name).weak());
+                        ui.label(value);
+                        ui.end_row();
+                    }
+                });
+        }
+    }
+}
+
+/// Paint `entry`'s thumbnail in `rect`, requesting the texture when visible. `response` carries
+/// the accessibility label: `"<found>: <title>"` or `"<missing>: <title>"`.
+fn paint_picture(
+    ui: &mut egui::Ui,
+    panel: &mut LibraryPanel,
+    entry: &LibraryEntry,
+    rect: egui::Rect,
+    response: &egui::Response,
+    found: &str,
+    missing: &str,
+) {
+    if ui.is_rect_visible(rect)
+        && let (Some(hash), Some(source)) = (entry.thumb.as_ref(), panel.source.as_ref())
+    {
+        panel.thumbs.request(ui.ctx(), source, hash);
+    }
+    let found_label = format!("{found}: {}", entry.title);
+    let missing_label = format!("{missing}: {}", entry.title);
+    match entry
+        .thumb
+        .as_ref()
+        .and_then(|hash| panel.thumbs.texture(hash))
+    {
+        Some(texture) => {
+            let scale = (rect.width() / texture.size.x).min(rect.height() / texture.size.y);
+            let size = texture.size * scale;
+            egui::Image::from_texture(texture)
+                .paint_at(ui, egui::Rect::from_center_size(rect.center(), size));
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Image, true, found_label.clone())
+            });
+        }
+        None => {
+            let faint = ui.visuals().faint_bg_color;
+            let weak = ui.visuals().weak_text_color();
+            ui.painter().rect_filled(rect, 2.0, faint);
+            ui.painter().rect_stroke(
+                rect,
+                2.0,
+                egui::Stroke::new(1.0, weak),
+                egui::StrokeKind::Inside,
+            );
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Image, true, missing_label.clone())
+            });
+        }
     }
 }
 
@@ -816,7 +1140,7 @@ pub fn library_window(ctx: &egui::Context, panel: &mut LibraryPanel) {
         ctx,
         &DialogWindow {
             title: LIBRARY_TITLE,
-            size: egui::vec2(640.0, 460.0),
+            size: egui::vec2(900.0, 560.0),
         },
         &mut open,
         |ui| library_ui(ui, panel),

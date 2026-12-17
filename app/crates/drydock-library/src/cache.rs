@@ -497,6 +497,11 @@ impl CachedClient {
         serde_json::from_slice(&entry.body).ok()
     }
 
+    /// The library's title from the stored handshake, when there is one. Sends no request.
+    pub fn library_title(&self) -> Option<String> {
+        self.stored_handshake().map(|stored| stored.handshake.title)
+    }
+
     fn stored_handshake_with_age(&self) -> Option<(StoredHandshake, u64)> {
         let entry = self.cache.get_entry(HANDSHAKE_KEY)?;
         let stored = serde_json::from_slice(&entry.body).ok()?;

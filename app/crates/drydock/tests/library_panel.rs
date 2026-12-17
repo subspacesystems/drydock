@@ -502,7 +502,7 @@ struct State {
 
 fn harness(panel: LibraryPanel) -> Harness<'static, State> {
     let mut h = Harness::builder()
-        .with_size(egui::vec2(760.0, 560.0))
+        .with_size(egui::vec2(1100.0, 700.0))
         .build_ui_state(
             |ui, s: &mut State| {
                 let got = s.panel.poll();
