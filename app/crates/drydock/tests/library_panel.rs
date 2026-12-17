@@ -432,7 +432,7 @@ fn stock_is_added_to_the_model() {
     let version = panel.listing().unwrap().entries[index].version;
     panel.fetch(&ctx, index, true);
     let mut got = settle(&mut panel);
-    let Fetched::Stock { item } = &got[0] else {
+    let Fetched::Stock { item, .. } = &got[0] else {
         panic!("expected stock");
     };
     assert_eq!(
@@ -480,7 +480,15 @@ fn apply_fetched_reports_the_editors_refusal() {
     let mut editor = Editor::new();
     let mut model = Model::new();
     let item = drydock_kernel::stock_items::StockItem::board("No source", 0.02, 0.09);
-    let err = apply_fetched(&mut editor, &mut model, Fetched::Stock { item }).unwrap_err();
+    let err = apply_fetched(
+        &mut editor,
+        &mut model,
+        Fetched::Stock {
+            item,
+            material: drydock::library_source::DefaultMaterial::None,
+        },
+    )
+    .unwrap_err();
     assert!(!err.contains('\n') && !err.is_empty());
     assert_eq!(model.stock_items().count(), 0);
 }
@@ -494,7 +502,7 @@ struct State {
 
 fn harness(panel: LibraryPanel) -> Harness<'static, State> {
     let mut h = Harness::builder()
-        .with_size(egui::vec2(760.0, 560.0))
+        .with_size(egui::vec2(1100.0, 700.0))
         .build_ui_state(
             |ui, s: &mut State| {
                 let got = s.panel.poll();

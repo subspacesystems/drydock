@@ -309,7 +309,7 @@ fn clear_forgets_everything_and_drops_late_results() {
 /// A window harness that has run no frame yet (the first frame must show placeholders).
 fn fresh_harness(panel: LibraryPanel) -> Harness<'static, LibraryPanel> {
     let h = Harness::builder()
-        .with_size(egui::vec2(760.0, 560.0))
+        .with_size(egui::vec2(1100.0, 700.0))
         .build_ui_state(
             |ui, panel: &mut LibraryPanel| {
                 let _ = panel.poll();

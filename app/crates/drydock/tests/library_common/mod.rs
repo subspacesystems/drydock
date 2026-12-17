@@ -77,7 +77,7 @@ pub fn temp_dir(label: &str) -> PathBuf {
     dir
 }
 
-fn item(
+pub fn item(
     id_text: &str,
     kind: Kind,
     title: &str,
@@ -103,7 +103,7 @@ fn item(
     }
 }
 
-fn version(
+pub fn version(
     id_text: &str,
     number: VersionNumber,
     kind: Kind,
@@ -186,7 +186,11 @@ impl World {
     }
 }
 
-fn make_source(server: &Arc<FakeServer>, root: &Path, clock: &Arc<ManualClock>) -> LibrarySource {
+pub fn make_source(
+    server: &Arc<FakeServer>,
+    root: &Path,
+    clock: &Arc<ManualClock>,
+) -> LibrarySource {
     let cache = Cache::open(
         &root.join("cache"),
         LIB,

@@ -27,7 +27,7 @@ use library_common::*;
 /// (from the UI or from a worker thread, for any viewport) and cleared before each frame.
 fn fresh_harness(panel: LibraryPanel) -> (Harness<'static, LibraryPanel>, Arc<AtomicBool>) {
     let h = Harness::builder()
-        .with_size(egui::vec2(760.0, 560.0))
+        .with_size(egui::vec2(1100.0, 700.0))
         .build_ui_state(
             |ui, panel: &mut LibraryPanel| {
                 let _ = panel.poll();
