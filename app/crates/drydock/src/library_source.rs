@@ -14,8 +14,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use drydock_kernel::meta::Source;
-use drydock_kernel::model::{DefinitionId, Material, Model, Texture, TextureBlob};
+use drydock_kernel::meta::{Source, SourceTarget};
+use drydock_kernel::model::{
+    DefinitionId, Material, MaterialId, Model, ModelEdit, Texture, TextureBlob,
+};
 use drydock_kernel::stock_items::{Grain, StockItem, StockKind, stock_item_is_good};
 use drydock_library::cache::CachedClient;
 use drydock_library::{
@@ -593,6 +595,27 @@ impl LibrarySource {
         }
         Ok(version)
     }
+
+    /// The folder [`LibrarySource::fetch`] (and thus [`fetch_component`]) unpacks the files of
+    /// `version` of item `item` into.
+    fn component_folder(&self, item: &str, version: &Version) -> PathBuf {
+        let segment = item.replace('/', "__");
+        self.files_dir
+            .join("components")
+            .join(&self.library)
+            .join(segment)
+            .join(version.version.to_string())
+    }
+
+    /// The version `entry` names and the folder its files are unpacked into (the cache answers
+    /// after `fetch`). `Err` as for [`parse_entry_id`] and [`LibrarySource::read_version`].
+    fn component_version(&self, entry: &SourceEntry) -> Result<(Version, PathBuf), String> {
+        let (item, number) = parse_entry_id(&entry.id)
+            .ok_or_else(|| format!("{}: not a library entry", entry.title))?;
+        let version = self.read_version(&item, number, &entry.title, Kind::Component)?;
+        let folder = self.component_folder(&item, &version);
+        Ok((version, folder))
+    }
 }
 
 impl ModelSource for LibrarySource {
@@ -619,14 +642,7 @@ impl ModelSource for LibrarySource {
         let (item, number) = parse_entry_id(&entry.id)
             .ok_or_else(|| format!("{}: not a library entry", entry.title))?;
         let version = self.read_version(&item, number, &entry.title, Kind::Component)?;
-
-        let segment = item.replace('/', "__");
-        let folder = self
-            .files_dir
-            .join("components")
-            .join(&self.library)
-            .join(segment)
-            .join(version.version.to_string());
+        let folder = self.component_folder(&item, &version);
 
         for path in version.files.keys() {
             if path == "thumb.png" {
@@ -681,8 +697,45 @@ pub fn mark_component_textures(
     version: &Version,
     from: &Source,
 ) -> usize {
-    let _ = (component, folder, version, from);
-    unimplemented!("m14-library-component-textures")
+    // The materials to change and the ones that still need a source, collected first so the
+    // model can be mutated afterwards.
+    let mut updates: Vec<(MaterialId, Material)> = Vec::new();
+    let mut unsource: Vec<MaterialId> = Vec::new();
+    for (id, material) in component.materials() {
+        let Some(texture) = &material.texture else {
+            continue;
+        };
+        if texture.blob.is_some() {
+            continue;
+        }
+        let Some(key) = version.files.keys().find(|key| {
+            *key != "thumb.png"
+                && is_image_name(key)
+                && Path::new(&texture.path) == folder.join(key)
+        }) else {
+            continue;
+        };
+        let file = &version.files[key];
+        let name = key.rsplit('/').next().unwrap_or(key);
+        let mut to = material.clone();
+        to.texture.as_mut().expect("a texture").blob =
+            Some(TextureBlob::new(file.sha256.as_str(), name));
+        updates.push((id, to));
+        if component.source(SourceTarget::Material(id)).is_none() {
+            unsource.push(id);
+        }
+    }
+    let mut log = ModelEdit::new();
+    let mut changed = 0;
+    for (id, to) in updates {
+        if component.set_material(id, to, &mut log).is_ok() {
+            changed += 1;
+        }
+    }
+    for id in unsource {
+        let _ = component.set_source(SourceTarget::Material(id), Some(from.clone()), &mut log);
+    }
+    changed
 }
 
 /// Fetch the component `entry` (through `fetch_component`) and import it as a new definition
@@ -695,9 +748,11 @@ pub fn import_library_component(
     source: &LibrarySource,
     entry: &SourceEntry,
 ) -> Result<DefinitionId, String> {
-    let (component, name) = crate::model_source::fetch_component(source, entry)?;
+    let (mut component, name) = crate::model_source::fetch_component(source, entry)?;
     let from = source
         .source_of(entry)
         .ok_or_else(|| format!("{}: not a library entry", entry.title))?;
+    let (version, folder) = source.component_version(entry)?;
+    mark_component_textures(&mut component, &folder, &version, &from);
     editor.import_component_sourced(model, &component, &name, from)
 }
