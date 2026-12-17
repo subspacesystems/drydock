@@ -14,7 +14,7 @@ use glam::{DMat4, DVec3};
 use crate::board::PartParams;
 use crate::component::unique_definition_name;
 use crate::explode::{ExplodeError, explode_inner};
-use crate::meta::{AttrValue, SourceTarget};
+use crate::meta::{AttrValue, Source, SourceTarget};
 use crate::model::{
     Body, BodyId, DefinitionId, DefinitionInfo, FaceMaterials, Instance, InstanceId, Material,
     MaterialId, Model, ModelEdit, ModelError, ModelRecord, ModelViolation, UndoStack,
@@ -220,6 +220,34 @@ fn material_matches(a: &Material, b: &Material) -> bool {
         key
     }
     key(a) == key(b)
+}
+
+/// Whether two materials are the same look from the same library
+/// (`docs/specs/m14-library-material-reuse.md`, "The library rule"): both have a library texture
+/// (`Texture::blob`) with the same `sha256`, texture sizes within 1e-6 m on each axis, colors
+/// (alpha included) within 0.5/255 on each channel, and both sources are `Some` with the same
+/// `library`. Names, local texture paths, blob file names, items and versions don't count.
+pub fn same_library_look(
+    a: &Material,
+    a_source: Option<&Source>,
+    b: &Material,
+    b_source: Option<&Source>,
+) -> bool {
+    let _ = (a, a_source, b, b_source);
+    unimplemented!("m14-library-material-reuse")
+}
+
+/// The material of `model` that `material` (with `source`) becomes when it is copied, pasted,
+/// imported or added from a library: the lowest-id material that `material_matches` it with an
+/// equal source; else the lowest-id one that is the `same_library_look`; else `None` (it is
+/// added). Behaviour: `docs/specs/m14-library-material-reuse.md`.
+pub fn reusable_material(
+    model: &Model,
+    material: &Material,
+    source: Option<&Source>,
+) -> Option<MaterialId> {
+    let _ = (model, material, source);
+    unimplemented!("m14-library-material-reuse")
 }
 
 fn map_materials(

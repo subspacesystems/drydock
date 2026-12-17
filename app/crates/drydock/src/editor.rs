@@ -160,6 +160,20 @@ pub fn plane_for_normal(n: DVec3) -> DrawPlane {
     }
 }
 
+/// The material of `model` that a library material (`material` from `from`) becomes instead of
+/// being added: one whose source equals `from` (even if it was edited since), else
+/// `drydock_kernel::copy::reusable_material(model, material, Some(from))`. Used by
+/// `Editor::add_library_material`, `Editor::add_library_stock_with_material` and the Library
+/// window's "Add N to Model". Behaviour: `docs/specs/m14-library-material-reuse.md`.
+pub fn existing_library_material(
+    model: &Model,
+    material: &Material,
+    from: &drydock_kernel::meta::Source,
+) -> Option<MaterialId> {
+    let _ = (model, material, from);
+    unimplemented!("m14-library-material-reuse")
+}
+
 fn is_shape(tool: Tool) -> bool {
     matches!(
         tool,
