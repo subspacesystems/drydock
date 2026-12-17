@@ -119,6 +119,8 @@ pub struct Listing {
     pub offline: bool,
     /// More pages were left unread (`MAX_LIST_PAGES`).
     pub truncated: bool,
+    /// The library's title (`LibrarySource::title`) when known.
+    pub title: Option<String>,
 }
 
 /// An item fetched and checked, ready to go into the model on the UI thread.
@@ -280,6 +282,7 @@ impl LibraryPanel {
                     categories,
                     offline: found.offline || tree_offline,
                     truncated: found.truncated,
+                    title: None,
                 })
             })();
             let _ = tx.send(Reply::Search { serial, result });
@@ -404,6 +407,36 @@ impl LibraryPanel {
             }
         }
         fetched
+    }
+}
+
+/// The results pane's header: what is listed and how many. See the spec for the exact text.
+pub fn results_header(_tab: LibraryTab, _category: &str, _query: &str, _count: usize) -> String {
+    unimplemented!("m14-library-panel-layout")
+}
+
+impl LibraryPanel {
+    /// The header of the current listing (`results_header` with the category and query the
+    /// listing was made for); `None` before the first listing.
+    pub fn header(&self) -> Option<String> {
+        unimplemented!("m14-library-panel-layout")
+    }
+
+    /// The library's title from the newest listing, when known.
+    pub fn library_title(&self) -> Option<String> {
+        unimplemented!("m14-library-panel-layout")
+    }
+
+    /// Select the entry at `index` (`None` clears the selection) and, for a new selection,
+    /// start loading its details on a worker thread (`LibrarySource::details`).
+    pub fn select(&mut self, _ctx: &egui::Context, _index: Option<usize>) {
+        unimplemented!("m14-library-panel-layout")
+    }
+
+    /// The details of the selected entry once loaded; `None` while loading, when nothing is
+    /// selected, or when loading failed.
+    pub fn details(&self) -> Option<&crate::library_source::ItemDetails> {
+        unimplemented!("m14-library-panel-layout")
     }
 }
 
@@ -641,6 +674,10 @@ pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
         ui.label(status);
     }
 }
+
+/// The height of the category list and of the results (and the details pane): fixed, so the
+/// dialog's fit loop never sees them grow with their content.
+pub const LIBRARY_PANE_HEIGHT: f32 = 320.0;
 
 /// The title of the Library dialog window (its viewport id is `dialog_viewport_id` of it).
 pub const LIBRARY_TITLE: &str = "Library";

@@ -681,3 +681,40 @@ pub fn import_library_component(
         .ok_or_else(|| format!("{}: not a library entry", entry.title))?;
     editor.import_component_sourced(model, &component, &name, from)
 }
+
+/// What the Library window's details pane shows for an item besides the entry (title, tags and
+/// thumbnail come from the entry itself): its description and a few labeled values.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ItemDetails {
+    /// The item's description (may be empty).
+    pub description: String,
+    /// Label and value, in display order; see [`item_rows`].
+    pub rows: Vec<(String, String)>,
+}
+
+/// A length in meters as text: 1 m or more as meters with at most 2 decimals (`2.44 m`, `3 m`),
+/// less as millimeters with at most 1 decimal (`38.1 mm`, `600 mm`). No trailing zeros.
+pub fn format_length(_meters: f64) -> String {
+    unimplemented!("m14-library-panel-layout")
+}
+
+/// The labeled values of an item of `kind` from its version's attributes, in display order; see
+/// the spec for the rows of each kind. Attributes that are missing or of the wrong type are
+/// left out; never fails.
+pub fn item_rows(_kind: &Kind, _attributes: &BTreeMap<String, Value>) -> Vec<(String, String)> {
+    unimplemented!("m14-library-panel-layout")
+}
+
+impl LibrarySource {
+    /// The library's title from its handshake as stored in the cache; `None` when no handshake
+    /// has been stored yet. Sends no request.
+    pub fn title(&self) -> Option<String> {
+        unimplemented!("m14-library-panel-layout")
+    }
+
+    /// The details of `entry`: the description of its item and `item_rows` of the version the
+    /// entry names. `Err` is one line naming the entry's title.
+    pub fn details(&self, _entry: &LibraryEntry) -> Result<ItemDetails, String> {
+        unimplemented!("m14-library-panel-layout")
+    }
+}
