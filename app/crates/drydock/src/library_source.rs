@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use drydock_kernel::meta::Source;
@@ -663,6 +663,26 @@ impl ModelSource for LibrarySource {
             origin: Some(origin),
         })
     }
+}
+
+/// Make the textures of a component fetched from a library into library references. For each
+/// material of `component` whose texture has no `blob` and whose `path` is a file of the unpacked
+/// version, that is `folder` joined with a key of `version.files` (compared with `/` as the
+/// separator; the key is an image name ending `.png`, `.jpg` or `.jpeg`, and is not
+/// `thumb.png`), set `blob` to `TextureBlob::new(<that file's sha256>, <the key's last path
+/// segment>)`; `path` is kept (the file in this computer's cache). A material changed this way
+/// that has no `source` gets `from` (`Model::set_source`; one that has its own source keeps it).
+/// Any other texture (the user's own, outside `folder`, not in the file list) and every
+/// material without a texture is left alone. Returns the number of materials changed.
+/// Behaviour: `docs/specs/m14-library-component-textures.md`.
+pub fn mark_component_textures(
+    component: &mut Model,
+    folder: &Path,
+    version: &Version,
+    from: &Source,
+) -> usize {
+    let _ = (component, folder, version, from);
+    unimplemented!("m14-library-component-textures")
 }
 
 /// Fetch the component `entry` (through `fetch_component`) and import it as a new definition
