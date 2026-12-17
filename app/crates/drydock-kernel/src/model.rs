@@ -1631,6 +1631,14 @@ impl UndoStack {
         true
     }
 
+    /// Merge every step above the first `count` into one step with `label` (their records in
+    /// order; undoing it takes them all back). Does nothing when fewer than two steps lie above
+    /// `count`. The redo list is cleared and the stack's `state` changes when it merges.
+    pub fn merge_since(&mut self, count: usize, label: &str) {
+        let _ = (count, label);
+        unimplemented!("m14-library-multi-add")
+    }
+
     /// Undo the last edit; returns its label, or `None` when there is nothing to undo.
     pub fn undo(&mut self, model: &mut Model) -> Result<Option<String>, ModelError> {
         let Some(entry) = self.undo.pop() else {

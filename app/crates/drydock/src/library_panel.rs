@@ -140,6 +140,47 @@ pub enum Fetched {
     Stock { item: StockItem },
 }
 
+/// What a finished "add several" job hands back: every item that arrived, in the order they
+/// were listed, the ones that failed to fetch as `(title, one-line reason)`, and whether the
+/// user cancelled.
+#[derive(Clone, Debug, Default)]
+pub struct BatchResult {
+    pub items: Vec<Fetched>,
+    pub failed: Vec<(String, String)>,
+    pub cancelled: bool,
+}
+
+/// What [`apply_batch`] did: `added` new items, `skipped` already in the model (same source),
+/// and the ones that failed (fetch failures from the [`BatchResult`] first, then any the editor
+/// refused), as `(title, reason)`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BatchReport {
+    pub added: usize,
+    pub skipped: usize,
+    pub failed: Vec<(String, String)>,
+    pub cancelled: bool,
+}
+
+/// The one-line status for a batch. Parts joined by ", ": `Added N items` (`Added 1 item`;
+/// `Added nothing` when `added` is 0), then `N already in the model` when `skipped > 0`, then
+/// `N failed (Title one, Title two)` when any failed; `. Cancelled` is appended when
+/// `cancelled`. Example: `Added 2 items, 1 already in the model, 1 failed (Hollow)`.
+pub fn batch_summary(report: &BatchReport) -> String {
+    let _ = report;
+    unimplemented!("m14-library-multi-add")
+}
+
+/// Put a finished batch into the model: components as definitions WITHOUT starting placement
+/// (`Editor::add_component_sourced`), materials as `add_library_material` (never painted),
+/// stock as `add_library_stock`. Items whose source is already in the model (or repeated in
+/// the batch) are skipped, not duplicated. An item the editor refuses goes to `failed`; the
+/// rest still go in. Everything that went in is ONE undo step labelled `Add from Library`
+/// (none when nothing was added), and `editor.placing()` is unchanged.
+pub fn apply_batch(editor: &mut Editor, model: &mut Model, result: BatchResult) -> BatchReport {
+    let _ = (editor, model, result);
+    unimplemented!("m14-library-multi-add")
+}
+
 /// What a worker thread sends back (private: [`LibraryPanel::poll`] turns it into state).
 #[allow(dead_code)]
 enum Reply {
@@ -222,6 +263,65 @@ impl LibraryPanel {
     /// [`ThumbCache`]). Switching tabs does not clear it.
     pub fn thumbs(&self) -> &ThumbCache {
         &self.thumbs
+    }
+
+    /// Indices into `listing().entries` of the chosen items, ascending. Empty when none.
+    pub fn chosen(&self) -> Vec<usize> {
+        unimplemented!("m14-library-multi-add")
+    }
+
+    /// A click on result `index` with `modifiers` held. Plain: only `index` is chosen (and it
+    /// is `selected`, as `select` does once the layout task has merged). `modifiers.command`
+    /// or `modifiers.ctrl` (Ctrl, or Cmd on macOS): toggle `index` in the chosen set. `modifiers.shift`: choose
+    /// the whole range between the last plain or toggled click (the anchor) and `index`,
+    /// replacing the chosen set (with no anchor, as a plain click). Bad indices do nothing.
+    /// `selected` is the last clicked item while it is chosen, else the highest chosen one,
+    /// else `None`.
+    pub fn click(&mut self, ctx: &egui::Context, index: usize, modifiers: egui::Modifiers) {
+        let _ = (ctx, index, modifiers);
+        unimplemented!("m14-library-multi-add")
+    }
+
+    /// Choose every result of the current listing (the whole category when one is selected and
+    /// the search is blank).
+    pub fn select_all(&mut self, ctx: &egui::Context) {
+        let _ = ctx;
+        unimplemented!("m14-library-multi-add")
+    }
+
+    /// Clear the chosen set and `selected`.
+    pub fn select_none(&mut self, ctx: &egui::Context) {
+        let _ = ctx;
+        unimplemented!("m14-library-multi-add")
+    }
+
+    /// Start adding every chosen item (in index order) on one worker thread, one after the
+    /// other: components, materials and stock as "Add to Model" (never `apply`). False, and
+    /// nothing started, when nothing is chosen, a search, fetch or batch is running, or there
+    /// is no source. Clears `status` and `error`. While it runs `busy()` is true and
+    /// `batch_progress()` is `Some((done, total))`.
+    pub fn add_chosen(&mut self, ctx: &egui::Context) -> bool {
+        let _ = ctx;
+        unimplemented!("m14-library-multi-add")
+    }
+
+    /// `(finished, total)` of the running batch; `None` when none runs. `finished` counts the
+    /// items done or failed; the value stays `Some` until `poll` has seen the batch's final reply,
+    /// so the window can say `Adding {finished + 1} of {total}...`.
+    pub fn batch_progress(&self) -> Option<(usize, usize)> {
+        unimplemented!("m14-library-multi-add")
+    }
+
+    /// Ask the running batch to stop before its next item (the one being fetched finishes).
+    /// What arrived is still returned, with `cancelled` set. Does nothing without a batch.
+    pub fn cancel_batch(&mut self) {
+        unimplemented!("m14-library-multi-add")
+    }
+
+    /// The finished batch, once, after `poll` has seen its reply (the panel is not `busy()`
+    /// from then on). `None` before that.
+    pub fn take_batch(&mut self) -> Option<BatchResult> {
+        unimplemented!("m14-library-multi-add")
     }
 
     /// A search or a fetch is running, or finished but not yet taken by `poll`.

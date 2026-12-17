@@ -2093,6 +2093,30 @@ impl Editor {
         Ok(id)
     }
 
+    /// [`Editor::import_component_sourced`] without placing: the definition goes in (or is
+    /// reused when a definition of `model` already has the source `from`) but `placing()` is
+    /// left as it was. Returns the id and `true` when the definition is new. Same errors,
+    /// messages and undo step ("Import Component", the source joined into it) as
+    /// `import_component_sourced`; a reused definition adds no undo step.
+    pub fn add_component_sourced(
+        &mut self,
+        model: &mut Model,
+        source: &Model,
+        name: &str,
+        from: drydock_kernel::meta::Source,
+    ) -> Result<(DefinitionId, bool), String> {
+        let _ = (model, source, name, from);
+        unimplemented!("m14-library-multi-add")
+    }
+
+    /// Join every undo step pushed since the undo stack held `count` steps into one step
+    /// labelled `label` (no-op when at most one step was added since). Uses the new
+    /// `UndoStack::merge_since`.
+    pub fn merge_undo_since(&mut self, count: usize, label: &str) {
+        let _ = (count, label);
+        unimplemented!("m14-library-multi-add")
+    }
+
     /// Put a material that came from a library into `model`, as one undo step "Add Library
     /// Material", and make it the Paint Bucket's current material. When a material of `model`
     /// already has the source `from` (same library, item and version), nothing is added (no
