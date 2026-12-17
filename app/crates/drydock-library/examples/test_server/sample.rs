@@ -561,6 +561,18 @@ pub fn build(root: &str) -> FakeServer {
 
     add_material(
         &server,
+        BRASS,
+        "Brass",
+        "A plain golden brass.",
+        &["metal", "brass"],
+        "Metal",
+        [0.78, 0.6, 0.2, 1.0],
+        None,
+        None,
+        [200, 165, 60, 255],
+    );
+    add_material(
+        &server,
         BLUE_PAINT,
         "Blue paint",
         "A plain blue paint.",
@@ -621,6 +633,7 @@ pub fn build(root: &str) -> FakeServer {
         json!([6.0 * 12.0 * INCH, 8.0 * 12.0 * INCH, 10.0 * 12.0 * INCH]),
     );
     board.insert("grain".to_owned(), json!("length"));
+    board.insert("default_material".to_owned(), json!(PINE));
     add_item(
         &server,
         PINE_1X4,
@@ -646,6 +659,7 @@ pub fn build(root: &str) -> FakeServer {
         json!([8.0 * 12.0 * INCH, 4.0 * 12.0 * INCH]),
     );
     sheet.insert("grain".to_owned(), json!("length"));
+    sheet.insert("default_material".to_owned(), json!(BIRCH_PLY));
     add_item(
         &server,
         PLY_3_4,
