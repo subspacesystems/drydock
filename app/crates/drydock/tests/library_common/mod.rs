@@ -186,7 +186,11 @@ impl World {
     }
 }
 
-fn make_source(server: &Arc<FakeServer>, root: &Path, clock: &Arc<ManualClock>) -> LibrarySource {
+pub fn make_source(
+    server: &Arc<FakeServer>,
+    root: &Path,
+    clock: &Arc<ManualClock>,
+) -> LibrarySource {
     let cache = Cache::open(
         &root.join("cache"),
         LIB,
