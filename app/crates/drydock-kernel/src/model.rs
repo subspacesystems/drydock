@@ -1635,8 +1635,20 @@ impl UndoStack {
     /// order; undoing it takes them all back). Does nothing when fewer than two steps lie above
     /// `count`. The redo list is cleared and the stack's `state` changes when it merges.
     pub fn merge_since(&mut self, count: usize, label: &str) {
-        let _ = (count, label);
-        unimplemented!("m14-library-multi-add")
+        if self.undo.len().saturating_sub(count) < 2 {
+            return;
+        }
+        let mut edit = ModelEdit::new();
+        for entry in self.undo.drain(count..) {
+            edit.records.extend(entry.edit.records);
+        }
+        self.next_state = self.next_state.wrapping_add(1);
+        self.undo.push(UndoEntry {
+            state: self.next_state,
+            label: label.to_string(),
+            edit,
+        });
+        self.redo.clear();
     }
 
     /// Undo the last edit; returns its label, or `None` when there is nothing to undo.
