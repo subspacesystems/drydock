@@ -11,12 +11,13 @@
 //! Not registered in `lib.rs` yet: the worker adds `pub mod library_panel;` (after
 //! `library_source`, which `m14-library-source` adds).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 
-use drydock_kernel::meta::Source;
+use drydock_kernel::meta::{Source, SourceTarget};
 use drydock_kernel::model::Model;
 use drydock_kernel::stock_items::StockItem;
 use drydock_library::{CategoryTree, Kind};
@@ -148,6 +149,131 @@ pub enum Fetched {
     },
 }
 
+/// What a finished "add several" job hands back: every item that arrived, in the order they
+/// were listed, the ones that failed to fetch as `(title, one-line reason)`, and whether the
+/// user cancelled.
+#[derive(Clone, Debug, Default)]
+pub struct BatchResult {
+    pub items: Vec<Fetched>,
+    pub failed: Vec<(String, String)>,
+    pub cancelled: bool,
+}
+
+/// What [`apply_batch`] did: `added` new items, `skipped` already in the model (same source),
+/// and the ones that failed (fetch failures from the [`BatchResult`] first, then any the editor
+/// refused), as `(title, reason)`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BatchReport {
+    pub added: usize,
+    pub skipped: usize,
+    pub failed: Vec<(String, String)>,
+    pub cancelled: bool,
+}
+
+/// The one-line status for a batch. Parts joined by ", ": `Added N items` (`Added 1 item`;
+/// `Added nothing` when `added` is 0), then `N already in the model` when `skipped > 0`, then
+/// `N failed (Title one, Title two)` when any failed; `. Cancelled` is appended when
+/// `cancelled`. Example: `Added 2 items, 1 already in the model, 1 failed (Hollow)`.
+pub fn batch_summary(report: &BatchReport) -> String {
+    let mut parts = Vec::new();
+    parts.push(match report.added {
+        0 => "Added nothing".to_string(),
+        1 => "Added 1 item".to_string(),
+        n => format!("Added {n} items"),
+    });
+    if report.skipped > 0 {
+        parts.push(format!("{} already in the model", report.skipped));
+    }
+    if !report.failed.is_empty() {
+        let titles = report
+            .failed
+            .iter()
+            .map(|(title, _)| title.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        parts.push(format!("{} failed ({titles})", report.failed.len()));
+    }
+    let mut summary = parts.join(", ");
+    if report.cancelled {
+        summary.push_str(". Cancelled");
+    }
+    summary
+}
+
+/// Put a finished batch into the model: components as definitions WITHOUT starting placement
+/// (`Editor::add_component_sourced`), materials as `add_library_material` (never painted),
+/// stock as `add_library_stock`. Items whose source is already in the model (or repeated in
+/// the batch) are skipped, not duplicated. An item the editor refuses goes to `failed`; the
+/// rest still go in. Everything that went in is ONE undo step labelled `Add from Library`
+/// (none when nothing was added), and `editor.placing()` is unchanged.
+pub fn apply_batch(editor: &mut Editor, model: &mut Model, result: BatchResult) -> BatchReport {
+    let before = editor.undo_stack().undo_count();
+    let mut added = 0;
+    let mut skipped = 0;
+    let mut failed = result.failed;
+    for item in result.items {
+        match item {
+            Fetched::Component {
+                model: source_model,
+                name,
+                from,
+            } => {
+                let exists = model.sources().any(|(target, source)| {
+                    matches!(target, SourceTarget::Definition(_)) && source == &from
+                });
+                if exists {
+                    skipped += 1;
+                    continue;
+                }
+                match editor.add_component_sourced(model, &source_model, &name, from) {
+                    Ok((_, true)) => added += 1,
+                    Ok((_, false)) => skipped += 1,
+                    Err(message) => failed.push((name, message)),
+                }
+            }
+            Fetched::Material { material, .. } => {
+                let name = material.material.name.clone();
+                let from = material.source.clone();
+                let exists = model.sources().any(|(target, source)| {
+                    matches!(target, SourceTarget::Material(_)) && source == &from
+                });
+                if exists {
+                    skipped += 1;
+                    continue;
+                }
+                match editor.add_library_material(model, material.material, material.source) {
+                    Ok(_) => added += 1,
+                    Err(message) => failed.push((name, message)),
+                }
+            }
+            Fetched::Stock { item, .. } => {
+                let name = item.name.clone();
+                let exists = item.source.as_ref().is_some_and(|from| {
+                    model
+                        .stock_items()
+                        .any(|(_, other)| other.source.as_ref() == Some(from))
+                });
+                if exists {
+                    skipped += 1;
+                    continue;
+                }
+                match editor.add_library_stock(model, item) {
+                    Ok(_) => added += 1,
+                    Err(message) => failed.push((name, message)),
+                }
+            }
+        }
+    }
+    editor.merge_undo_since(before, "Add from Library");
+    editor.clear_message();
+    BatchReport {
+        added,
+        skipped,
+        failed,
+        cancelled: result.cancelled,
+    }
+}
+
 /// What a worker thread sends back (private: [`LibraryPanel::poll`] turns it into state).
 #[allow(dead_code)]
 enum Reply {
@@ -166,6 +292,13 @@ enum Reply {
         serial: u64,
         result: Result<ItemDetails, String>,
     },
+    BatchProgress {
+        done: usize,
+        total: usize,
+    },
+    BatchDone {
+        result: BatchResult,
+    },
 }
 
 /// The window's state. Everything that touches the library runs on a thread this starts.
@@ -180,6 +313,10 @@ pub struct LibraryPanel {
     pub category: String,
     /// Index into `listing().entries` of the selected row.
     pub selected: Option<usize>,
+    /// The chosen result indices, ascending.
+    chosen: BTreeSet<usize>,
+    /// The last plain or Ctrl-clicked index, for Shift-click ranges.
+    anchor: Option<usize>,
     /// The message after the last action (`Inserted Euro hinge 35 mm`); shown under the
     /// results. The app sets it from [`apply_fetched`].
     pub status: Option<String>,
@@ -201,6 +338,10 @@ pub struct LibraryPanel {
     reached: bool,
     /// The title of the item being fetched.
     fetching: Option<String>,
+    batch_progress: Option<(usize, usize)>,
+    batch_cancel: Option<Arc<AtomicBool>>,
+    batch_active: bool,
+    batch_result: Option<BatchResult>,
     tx: Sender<Reply>,
     rx: Receiver<Reply>,
     thumbs: ThumbCache,
@@ -217,6 +358,8 @@ impl LibraryPanel {
             query: String::new(),
             category: String::new(),
             selected: None,
+            chosen: BTreeSet::new(),
+            anchor: None,
             status: None,
             source,
             listing: None,
@@ -230,6 +373,10 @@ impl LibraryPanel {
             searching: false,
             reached: false,
             fetching: None,
+            batch_progress: None,
+            batch_cancel: None,
+            batch_active: false,
+            batch_result: None,
             tx,
             rx,
             thumbs: ThumbCache::new(),
@@ -252,9 +399,179 @@ impl LibraryPanel {
         &self.thumbs
     }
 
+    /// Indices into `listing().entries` of the chosen items, ascending. Empty when none.
+    pub fn chosen(&self) -> Vec<usize> {
+        self.chosen.iter().copied().collect()
+    }
+
+    /// A click on result `index` with `modifiers` held. Plain: only `index` is chosen (and it
+    /// is `selected`, as `select` does once the layout task has merged). `modifiers.command`
+    /// or `modifiers.ctrl` (Ctrl, or Cmd on macOS): toggle `index` in the chosen set. `modifiers.shift`: choose
+    /// the whole range between the last plain or toggled click (the anchor) and `index`,
+    /// replacing the chosen set (with no anchor, as a plain click). Bad indices do nothing.
+    /// `selected` is the last clicked item while it is chosen, else the highest chosen one,
+    /// else `None`.
+    pub fn click(&mut self, ctx: &egui::Context, index: usize, modifiers: egui::Modifiers) {
+        let Some(count) = self.listing.as_ref().map(|listing| listing.entries.len()) else {
+            return;
+        };
+        if index >= count {
+            return;
+        }
+        let was_multi = self.chosen.len() >= 2;
+        if modifiers.shift
+            && let Some(anchor) = self.anchor
+        {
+            let (lo, hi) = if anchor <= index {
+                (anchor, index)
+            } else {
+                (index, anchor)
+            };
+            self.chosen = (lo..=hi).collect();
+            self.settle_selection(ctx, Some(index), was_multi);
+            return;
+        }
+        if !modifiers.shift && (modifiers.command || modifiers.ctrl) {
+            if !self.chosen.remove(&index) {
+                self.chosen.insert(index);
+            }
+            self.anchor = Some(index);
+            self.settle_selection(ctx, Some(index), was_multi);
+            return;
+        }
+        self.chosen.clear();
+        self.chosen.insert(index);
+        self.anchor = Some(index);
+        self.settle_selection(ctx, Some(index), was_multi);
+    }
+
+    /// Choose every result of the current listing (the whole category when one is selected and
+    /// the search is blank).
+    pub fn select_all(&mut self, ctx: &egui::Context) {
+        let was_multi = self.chosen.len() >= 2;
+        let count = self
+            .listing
+            .as_ref()
+            .map_or(0, |listing| listing.entries.len());
+        self.chosen = (0..count).collect();
+        self.anchor = if count > 0 { Some(0) } else { None };
+        self.settle_selection(ctx, None, was_multi);
+    }
+
+    /// Clear the chosen set and `selected`.
+    pub fn select_none(&mut self, ctx: &egui::Context) {
+        self.chosen.clear();
+        self.anchor = None;
+        self.select(ctx, None);
+    }
+
+    fn settle_selection(&mut self, ctx: &egui::Context, clicked: Option<usize>, was_multi: bool) {
+        let selected = match clicked {
+            Some(index) if self.chosen.contains(&index) => Some(index),
+            _ => self.chosen.iter().next_back().copied(),
+        };
+        let old = self.selected;
+        if self.chosen.len() >= 2 {
+            self.details = None;
+            self.details_serial += 1;
+            self.selected = selected;
+        } else if selected != old || was_multi {
+            if selected == old && selected.is_some() {
+                self.selected = None;
+            }
+            self.select(ctx, selected);
+        }
+    }
+
+    /// Start adding every chosen item (in index order) on one worker thread, one after the
+    /// other: components, materials and stock as "Add to Model" (never `apply`). False, and
+    /// nothing started, when nothing is chosen, a search, fetch or batch is running, or there
+    /// is no source. Clears `status` and `error`. While it runs `busy()` is true and
+    /// `batch_progress()` is `Some((done, total))`.
+    pub fn add_chosen(&mut self, ctx: &egui::Context) -> bool {
+        if self.busy() {
+            return false;
+        }
+        let Some(source) = self.source.clone() else {
+            return false;
+        };
+        let Some(listing) = self.listing.as_ref() else {
+            return false;
+        };
+        let entries: Vec<LibraryEntry> = self
+            .chosen
+            .iter()
+            .filter_map(|&index| listing.entries.get(index).cloned())
+            .collect();
+        if entries.is_empty() {
+            return false;
+        }
+        let total = entries.len();
+        self.status = None;
+        self.error = None;
+        self.batch_result = None;
+        self.batch_progress = Some((0, total));
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.batch_cancel = Some(cancel.clone());
+        self.batch_active = true;
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        let kind = self.tab.kind();
+        std::thread::spawn(move || {
+            let mut items = Vec::new();
+            let mut failed = Vec::new();
+            let mut cancelled = false;
+            for (done, entry) in entries.into_iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) {
+                    cancelled = true;
+                    break;
+                }
+                let title = entry.title.clone();
+                match fetch_one(source.as_ref(), &kind, &entry, false) {
+                    Ok(item) => items.push(item),
+                    Err(reason) => failed.push((title, one_line_reason(&reason))),
+                }
+                let _ = tx.send(Reply::BatchProgress {
+                    done: done + 1,
+                    total,
+                });
+                request_library_repaint(&ctx);
+            }
+            let result = BatchResult {
+                items,
+                failed,
+                cancelled,
+            };
+            let _ = tx.send(Reply::BatchDone { result });
+            request_library_repaint(&ctx);
+        });
+        true
+    }
+
+    /// `(finished, total)` of the running batch; `None` when none runs. `finished` counts the
+    /// items done or failed; the value stays `Some` until `poll` has seen the batch's final reply,
+    /// so the window can say `Adding {finished + 1} of {total}...`.
+    pub fn batch_progress(&self) -> Option<(usize, usize)> {
+        self.batch_progress
+    }
+
+    /// Ask the running batch to stop before its next item (the one being fetched finishes).
+    /// What arrived is still returned, with `cancelled` set. Does nothing without a batch.
+    pub fn cancel_batch(&mut self) {
+        if let Some(cancel) = &self.batch_cancel {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// The finished batch, once, after `poll` has seen its reply (the panel is not `busy()`
+    /// from then on). `None` before that.
+    pub fn take_batch(&mut self) -> Option<BatchResult> {
+        self.batch_result.take()
+    }
+
     /// A search or a fetch is running, or finished but not yet taken by `poll`.
     pub fn busy(&self) -> bool {
-        self.searching || self.fetching.is_some()
+        self.searching || self.fetching.is_some() || self.batch_active
     }
 
     /// The newest finished search's result; kept while the next one runs, `None` before the
@@ -282,6 +599,8 @@ impl LibraryPanel {
         self.thumbs.retry_failed();
         self.reached = false;
         self.selected = None;
+        self.chosen.clear();
+        self.anchor = None;
         self.details = None;
         self.details_serial += 1;
         self.status = None;
@@ -350,7 +669,7 @@ impl LibraryPanel {
     /// Does nothing when `index` is out of range or a fetch is already running. Clears
     /// `status` and `error`.
     pub fn fetch(&mut self, ctx: &egui::Context, index: usize, apply: bool) {
-        if self.fetching.is_some() {
+        if self.fetching.is_some() || self.batch_active {
             return;
         }
         let Some(entry) = self
@@ -371,41 +690,7 @@ impl LibraryPanel {
         let ctx = ctx.clone();
         let kind = self.tab.kind();
         std::thread::spawn(move || {
-            let result: Result<Fetched, String> = match kind {
-                Kind::Component => {
-                    let source_entry = SourceEntry {
-                        id: entry_id(&entry.item, entry.version),
-                        title: entry.title.clone(),
-                        format: Some(SourceFormat::Native),
-                    };
-                    match fetch_component(source.as_ref(), &source_entry) {
-                        Ok((model, _)) => match source.source_of(&source_entry) {
-                            Some(from) => Ok(Fetched::Component {
-                                model: Box::new(model),
-                                name: entry.title.clone(),
-                                from,
-                            }),
-                            None => Err("Library: bad entry id".to_string()),
-                        },
-                        Err(error) => Err(error),
-                    }
-                }
-                Kind::Material => source
-                    .fetch_material(&entry)
-                    .map(|material| Fetched::Material { material, apply }),
-                Kind::Stock => {
-                    source
-                        .fetch_stock_with_material(&entry)
-                        .map(|stock| Fetched::Stock {
-                            item: stock.item,
-                            material: stock.material,
-                        })
-                }
-                Kind::Other(_) => Err(format!(
-                    "Library: {} is not an item this window can use",
-                    entry.title
-                )),
-            };
+            let result = fetch_one(source.as_ref(), &kind, &entry, apply);
             let _ = tx.send(Reply::Fetch {
                 result: Box::new(result),
             });
@@ -473,9 +758,70 @@ impl LibraryPanel {
                         self.details = Some(details);
                     }
                 }
+                Reply::BatchProgress { done, total } => {
+                    if self.batch_active {
+                        self.batch_progress = Some((done, total));
+                    }
+                }
+                Reply::BatchDone { result } => {
+                    self.batch_active = false;
+                    self.batch_progress = None;
+                    self.batch_cancel = None;
+                    self.batch_result = Some(result);
+                }
             }
         }
         fetched
+    }
+}
+
+fn fetch_one(
+    source: &LibrarySource,
+    kind: &Kind,
+    entry: &LibraryEntry,
+    apply: bool,
+) -> Result<Fetched, String> {
+    match kind {
+        Kind::Component => {
+            let source_entry = SourceEntry {
+                id: entry_id(&entry.item, entry.version),
+                title: entry.title.clone(),
+                format: Some(SourceFormat::Native),
+            };
+            match fetch_component(source, &source_entry) {
+                Ok((model, _)) => match source.source_of(&source_entry) {
+                    Some(from) => Ok(Fetched::Component {
+                        model: Box::new(model),
+                        name: entry.title.clone(),
+                        from,
+                    }),
+                    None => Err("Library: bad entry id".to_string()),
+                },
+                Err(error) => Err(error),
+            }
+        }
+        Kind::Material => source
+            .fetch_material(entry)
+            .map(|material| Fetched::Material { material, apply }),
+        Kind::Stock => source
+            .fetch_stock_with_material(entry)
+            .map(|stock| Fetched::Stock {
+                item: stock.item,
+                material: stock.material,
+            }),
+        Kind::Other(_) => Err(format!(
+            "Library: {} is not an item this window can use",
+            entry.title
+        )),
+    }
+}
+
+fn one_line_reason(reason: &str) -> String {
+    let joined = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+    if joined.is_empty() {
+        "Unknown error".to_string()
+    } else {
+        joined
     }
 }
 
@@ -670,7 +1016,7 @@ pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
         if ui.button("Search").clicked() {
             submit = true;
         }
-        if panel.busy() {
+        if panel.searching || panel.fetching.is_some() {
             ui.add(egui::Spinner::new());
             match &panel.fetching {
                 Some(title) => {
@@ -696,6 +1042,8 @@ pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
         .unwrap_or_default();
     let category = panel.category.clone();
     let selected = panel.selected;
+    let chosen = panel.chosen();
+    let chosen_count = chosen.len();
     let header = panel.header();
     let listing_flags = panel
         .listing()
@@ -742,9 +1090,17 @@ pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
                 });
         });
         pane(ui, results_width, |ui| {
-            if let Some(header) = &header {
-                ui.label(egui::RichText::new(header).strong());
-            }
+            ui.horizontal(|ui| {
+                if let Some(header) = &header {
+                    ui.label(egui::RichText::new(header).strong());
+                }
+                if ui.button("Select all").clicked() {
+                    panel.select_all(ui.ctx());
+                }
+                if ui.button("Select none").clicked() {
+                    panel.select_none(ui.ctx());
+                }
+            });
             ui.separator();
             egui::ScrollArea::vertical()
                 .id_salt("library_entries")
@@ -769,7 +1125,7 @@ pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
                     }
                     ui.horizontal_wrapped(|ui| {
                         for (index, entry) in entries.iter().enumerate() {
-                            card(ui, panel, index, entry, selected == Some(index));
+                            card(ui, panel, index, entry, chosen.contains(&index));
                         }
                     });
                 });
@@ -781,54 +1137,79 @@ pub fn library_ui(ui: &mut egui::Ui, panel: &mut LibraryPanel) {
                 .id_salt("library_details")
                 .max_height(LIBRARY_PANE_HEIGHT)
                 .auto_shrink([false, false])
-                .show(ui, |ui| match &selected_entry {
-                    None => {
-                        ui.label("Select an item to see its details.");
-                    }
-                    Some(entry) => {
-                        details_pane(ui, panel, entry, details.as_ref());
+                .show(ui, |ui| {
+                    if chosen_count >= 2 {
+                        ui.label(format!("{chosen_count} selected"));
+                    } else {
+                        match &selected_entry {
+                            None => {
+                                ui.label("Select an item to see its details.");
+                            }
+                            Some(entry) => {
+                                details_pane(ui, panel, entry, details.as_ref());
+                            }
+                        }
                     }
                 });
-            let enabled = panel.selected.is_some() && !panel.busy();
-            ui.horizontal(|ui| match tab {
-                LibraryTab::Components => {
-                    if ui
-                        .add_enabled(enabled, egui::Button::new("Insert"))
-                        .clicked()
-                        && let Some(index) = panel.selected
-                    {
-                        panel.fetch(ui.ctx(), index, false);
-                    }
+            if chosen_count >= 2 {
+                let label = format!("Add {chosen_count} to Model");
+                if ui
+                    .add_enabled(!panel.busy(), egui::Button::new(label))
+                    .clicked()
+                {
+                    panel.add_chosen(ui.ctx());
                 }
-                LibraryTab::Materials => {
-                    if ui
-                        .add_enabled(enabled, egui::Button::new("Apply"))
-                        .clicked()
-                        && let Some(index) = panel.selected
-                    {
-                        panel.fetch(ui.ctx(), index, true);
+            } else {
+                let enabled = panel.selected.is_some() && !panel.busy();
+                ui.horizontal(|ui| match tab {
+                    LibraryTab::Components => {
+                        if ui
+                            .add_enabled(enabled, egui::Button::new("Insert"))
+                            .clicked()
+                            && let Some(index) = panel.selected
+                        {
+                            panel.fetch(ui.ctx(), index, false);
+                        }
                     }
-                    if ui
-                        .add_enabled(enabled, egui::Button::new("Add to Model"))
-                        .clicked()
-                        && let Some(index) = panel.selected
-                    {
-                        panel.fetch(ui.ctx(), index, false);
+                    LibraryTab::Materials => {
+                        if ui
+                            .add_enabled(enabled, egui::Button::new("Apply"))
+                            .clicked()
+                            && let Some(index) = panel.selected
+                        {
+                            panel.fetch(ui.ctx(), index, true);
+                        }
+                        if ui
+                            .add_enabled(enabled, egui::Button::new("Add to Model"))
+                            .clicked()
+                            && let Some(index) = panel.selected
+                        {
+                            panel.fetch(ui.ctx(), index, false);
+                        }
                     }
-                }
-                LibraryTab::Stock => {
-                    if ui
-                        .add_enabled(enabled, egui::Button::new("Add to Model"))
-                        .clicked()
-                        && let Some(index) = panel.selected
-                    {
-                        panel.fetch(ui.ctx(), index, false);
+                    LibraryTab::Stock => {
+                        if ui
+                            .add_enabled(enabled, egui::Button::new("Add to Model"))
+                            .clicked()
+                            && let Some(index) = panel.selected
+                        {
+                            panel.fetch(ui.ctx(), index, false);
+                        }
                     }
-                }
-            });
+                });
+            }
         });
     });
 
+    if let Some((finished, total)) = panel.batch_progress() {
+        ui.horizontal(|ui| {
+            ui.add(egui::Spinner::new());
+            ui.label(format!("Adding {} of {}...", finished + 1, total));
+            if ui.button("Cancel").clicked() {
+                panel.cancel_batch();
+            }
+        });
+    }
     if let Some(status) = &panel.status {
         ui.label(status);
     }
@@ -912,7 +1293,8 @@ fn card(
         .galley(text_rect.min, galley, color);
 
     if response.clicked() || response.double_clicked() {
-        panel.select(ui.ctx(), Some(index));
+        let modifiers = ui.input(|i| i.modifiers);
+        panel.click(ui.ctx(), index, modifiers);
     }
     if response.double_clicked() && panel.tab == LibraryTab::Components {
         panel.fetch(ui.ctx(), index, false);
