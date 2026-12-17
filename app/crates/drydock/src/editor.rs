@@ -2189,6 +2189,101 @@ impl Editor {
         Ok(id)
     }
 
+    /// [`Editor::add_library_stock`] with the stock item's default material: `material` (when
+    /// `Some`) is added as `add_library_material` adds it (reusing a model material with an
+    /// equal source) and becomes the new stock item's `material`, all in ONE undo step (one
+    /// `undo` removes the stock item and any material this call added). When a stock item of
+    /// `model` already has the item's source, nothing is added or changed. If the material is
+    /// refused, nothing is changed and `Err` is returned (the caller then adds the stock item
+    /// alone). Behaviour: `docs/specs/m14-library-stock-material.md`.
+    pub fn add_library_stock_with_material(
+        &mut self,
+        model: &mut Model,
+        item: drydock_kernel::stock_items::StockItem,
+        material: Option<(Material, drydock_kernel::meta::Source)>,
+    ) -> Result<drydock_kernel::stock_items::StockId, String> {
+        let Some(from) = item.source.clone() else {
+            return Err(self.fail("Can't add that stock item"));
+        };
+        if !source_is_good(&from) {
+            return Err(self.fail("Can't add that stock item"));
+        }
+        if let Some((id, _)) = model
+            .stock_items()
+            .find(|(_, other)| other.source.as_ref() == Some(&from))
+        {
+            self.message = None;
+            return Ok(id);
+        }
+        let Some((material, material_from)) = material else {
+            return self.add_library_stock(model, item);
+        };
+        if !source_is_good(&material_from) {
+            return Err(self.fail("Can't add that material"));
+        }
+        let existing = model.sources().find_map(|(target, source)| {
+            if source == &material_from
+                && let SourceTarget::Material(id) = target
+                && model.material(id).is_some()
+            {
+                return Some(id);
+            }
+            None
+        });
+        if let Some(id) = existing {
+            let mut item = item;
+            item.material = Some(id);
+            let mut log = ModelEdit::new();
+            return match model.add_stock_item(item, &mut log) {
+                Ok(stock_id) => {
+                    self.undo.push("Add Stock", log);
+                    self.material = Some(id);
+                    self.message = None;
+                    Ok(stock_id)
+                }
+                Err(_) => Err(self.fail("Can't add that stock item")),
+            };
+        }
+        if !drydock_kernel::stock_items::stock_item_is_good(&item) {
+            return Err(self.fail("Can't add that stock item"));
+        }
+        let good_color = material
+            .color
+            .iter()
+            .all(|c| c.is_finite() && (0.0..=1.0).contains(c));
+        if !good_color {
+            return Err(self.fail("Can't add that material"));
+        }
+        let mut material = material;
+        material.name = paint::unique_material_name(model, &material.name);
+        let mut log = ModelEdit::new();
+        let id = model.add_material(material, &mut log);
+        if log.is_empty() {
+            return Err(self.fail("Can't add that material"));
+        }
+        let mut item = item;
+        if model
+            .set_source(SourceTarget::Material(id), Some(material_from), &mut log)
+            .is_err()
+        {
+            let _ = model.apply_edit(&log.inverse());
+            return Err(self.fail("Can't add that material"));
+        }
+        item.material = Some(id);
+        match model.add_stock_item(item, &mut log) {
+            Ok(stock_id) => {
+                self.undo.push("Add Stock", log);
+                self.material = Some(id);
+                self.message = None;
+                Ok(stock_id)
+            }
+            Err(_) => {
+                let _ = model.apply_edit(&log.inverse());
+                Err(self.fail("Can't add that stock item"))
+            }
+        }
+    }
+
     /// Put a stock item that came from a library into `model` as one undo step "Add Stock".
     /// `item.source` must be `Some` and good, else `Err`. When a stock item of `model` already
     /// has an equal source, nothing is added (no undo step) and its id is returned. Otherwise

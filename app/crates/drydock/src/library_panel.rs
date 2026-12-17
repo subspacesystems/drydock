@@ -25,7 +25,9 @@ use crate::dialog::{
     DialogWindow, dialog_viewport_id, dialog_window, field_label, focus_when_window_active,
 };
 use crate::editor::Editor;
-use crate::library_source::{LibraryEntry, LibraryMaterial, LibrarySource, entry_id};
+use crate::library_source::{
+    DefaultMaterial, LibraryEntry, LibraryMaterial, LibrarySource, entry_id,
+};
 use crate::library_thumbs::ThumbCache;
 use crate::model_source::{SourceEntry, SourceFormat, fetch_component};
 
@@ -136,8 +138,11 @@ pub enum Fetched {
         material: LibraryMaterial,
         apply: bool,
     },
-    /// A stock item (its `source` is set).
-    Stock { item: StockItem },
+    /// A stock item (its `source` is set) and what became of its default material.
+    Stock {
+        item: StockItem,
+        material: DefaultMaterial,
+    },
 }
 
 /// What a finished "add several" job hands back: every item that arrived, in the order they
@@ -451,9 +456,14 @@ impl LibraryPanel {
                 Kind::Material => source
                     .fetch_material(&entry)
                     .map(|material| Fetched::Material { material, apply }),
-                Kind::Stock => source
-                    .fetch_stock(&entry)
-                    .map(|item| Fetched::Stock { item }),
+                Kind::Stock => {
+                    source
+                        .fetch_stock_with_material(&entry)
+                        .map(|stock| Fetched::Stock {
+                            item: stock.item,
+                            material: stock.material,
+                        })
+                }
                 Kind::Other(_) => Err(format!(
                     "Library: {} is not an item this window can use",
                     entry.title
@@ -537,10 +547,35 @@ pub fn apply_fetched(
                 Ok(format!("Added {name}"))
             }
         }
-        Fetched::Stock { item } => {
+        Fetched::Stock { item, material } => {
             let name = item.name.clone();
-            editor.add_library_stock(model, item)?;
-            Ok(format!("Added {name} to the model's stock"))
+            match material {
+                DefaultMaterial::None => {
+                    editor.add_library_stock(model, item)?;
+                    Ok(format!("Added {name} to the model's stock"))
+                }
+                DefaultMaterial::Skipped(reason) => {
+                    editor.add_library_stock(model, item)?;
+                    Ok(format!(
+                        "Added {name} to the model's stock without a material: {reason}"
+                    ))
+                }
+                DefaultMaterial::Ready(material) => {
+                    let material_name = material.material.name.clone();
+                    let pair = (material.material, material.source);
+                    match editor.add_library_stock_with_material(model, item.clone(), Some(pair)) {
+                        Ok(_) => Ok(format!(
+                            "Added {name} to the model's stock, made of {material_name}"
+                        )),
+                        Err(error) => {
+                            editor.add_library_stock(model, item)?;
+                            Ok(format!(
+                                "Added {name} to the model's stock without a material: {error}"
+                            ))
+                        }
+                    }
+                }
+            }
         }
     }
 }
