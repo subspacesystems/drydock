@@ -160,6 +160,25 @@ pub fn plane_for_normal(n: DVec3) -> DrawPlane {
     }
 }
 
+/// The material of `model` that a library material (`material` from `from`) becomes instead of
+/// being added: one whose source equals `from` (even if it was edited since), else
+/// `drydock_kernel::copy::reusable_material(model, material, Some(from))`. Used by
+/// `Editor::add_library_material`, `Editor::add_library_stock_with_material` and the Library
+/// window's "Add N to Model". Behaviour: `docs/specs/m14-library-material-reuse.md`.
+pub fn existing_library_material(
+    model: &Model,
+    material: &Material,
+    from: &drydock_kernel::meta::Source,
+) -> Option<MaterialId> {
+    if let Some((id, _)) = model
+        .materials()
+        .find(|(id, _)| model.source(SourceTarget::Material(*id)) == Some(from))
+    {
+        return Some(id);
+    }
+    copy::reusable_material(model, material, Some(from))
+}
+
 fn is_shape(tool: Tool) -> bool {
     matches!(
         tool,
@@ -2158,14 +2177,7 @@ impl Editor {
         if !source_is_good(&from) {
             return Err(self.fail("Can't add that material"));
         }
-        let existing = model.sources().find_map(|(target, source)| {
-            if source == &from
-                && let SourceTarget::Material(id) = target
-            {
-                return Some(id);
-            }
-            None
-        });
+        let existing = existing_library_material(model, &material, &from);
         if let Some(id) = existing
             && model.material(id).is_some()
         {
@@ -2245,15 +2257,7 @@ impl Editor {
         if !source_is_good(&material_from) {
             return Err(self.fail("Can't add that material"));
         }
-        let existing = model.sources().find_map(|(target, source)| {
-            if source == &material_from
-                && let SourceTarget::Material(id) = target
-                && model.material(id).is_some()
-            {
-                return Some(id);
-            }
-            None
-        });
+        let existing = existing_library_material(model, &material, &material_from);
         if let Some(id) = existing {
             let mut item = item;
             item.material = Some(id);

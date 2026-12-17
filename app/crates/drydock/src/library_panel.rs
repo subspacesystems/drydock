@@ -26,7 +26,7 @@ use eframe::egui;
 use crate::dialog::{
     DialogWindow, dialog_viewport_id, dialog_window, field_label, focus_when_window_active,
 };
-use crate::editor::Editor;
+use crate::editor::{Editor, existing_library_material};
 use crate::library_source::{
     DefaultMaterial, ItemDetails, LibraryEntry, LibraryMaterial, LibrarySource, entry_id,
 };
@@ -233,11 +233,8 @@ pub fn apply_batch(editor: &mut Editor, model: &mut Model, result: BatchResult) 
             }
             Fetched::Material { material, .. } => {
                 let name = material.material.name.clone();
-                let from = material.source.clone();
-                let exists = model.sources().any(|(target, source)| {
-                    matches!(target, SourceTarget::Material(_)) && source == &from
-                });
-                if exists {
+                if existing_library_material(model, &material.material, &material.source).is_some()
+                {
                     skipped += 1;
                     continue;
                 }
