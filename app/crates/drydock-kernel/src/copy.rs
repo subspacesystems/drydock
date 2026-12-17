@@ -233,8 +233,31 @@ pub fn same_library_look(
     b: &Material,
     b_source: Option<&Source>,
 ) -> bool {
-    let _ = (a, a_source, b, b_source);
-    unimplemented!("m14-library-material-reuse")
+    let (Some(a_source), Some(b_source)) = (a_source, b_source) else {
+        return false;
+    };
+    if a_source.library != b_source.library {
+        return false;
+    }
+    let (Some(a_texture), Some(b_texture)) = (&a.texture, &b.texture) else {
+        return false;
+    };
+    let (Some(a_blob), Some(b_blob)) = (&a_texture.blob, &b_texture.blob) else {
+        return false;
+    };
+    if a_blob.sha256 != b_blob.sha256 {
+        return false;
+    }
+    if (a_texture.size.x - b_texture.size.x).abs() > 1e-6
+        || (a_texture.size.y - b_texture.size.y).abs() > 1e-6
+    {
+        return false;
+    }
+    let tolerance = 0.5_f32 / 255.0;
+    a.color
+        .iter()
+        .zip(b.color.iter())
+        .all(|(x, y)| (x - y).abs() <= tolerance)
 }
 
 /// The material of `model` that `material` (with `source`) becomes when it is copied, pasted,
@@ -246,8 +269,15 @@ pub fn reusable_material(
     material: &Material,
     source: Option<&Source>,
 ) -> Option<MaterialId> {
-    let _ = (model, material, source);
-    unimplemented!("m14-library-material-reuse")
+    if let Some((id, _)) = model.materials().find(|(id, other)| {
+        material_matches(other, material) && model.source(SourceTarget::Material(*id)) == source
+    }) {
+        return Some(id);
+    }
+    model.materials().find_map(|(id, other)| {
+        let other_source = model.source(SourceTarget::Material(id));
+        same_library_look(other, other_source, material, source).then_some(id)
+    })
 }
 
 fn map_materials(
@@ -264,10 +294,7 @@ fn map_materials(
             && model.source(SourceTarget::Material(id)) == source
         {
             id
-        } else if let Some((target, _)) = model.materials().find(|(other_id, other)| {
-            material_matches(other, material)
-                && model.source(SourceTarget::Material(*other_id)) == source
-        }) {
+        } else if let Some(target) = reusable_material(model, material, source) {
             target
         } else {
             let mut material = material.clone();

@@ -170,8 +170,13 @@ pub fn existing_library_material(
     material: &Material,
     from: &drydock_kernel::meta::Source,
 ) -> Option<MaterialId> {
-    let _ = (model, material, from);
-    unimplemented!("m14-library-material-reuse")
+    if let Some((id, _)) = model
+        .materials()
+        .find(|(id, _)| model.source(SourceTarget::Material(*id)) == Some(from))
+    {
+        return Some(id);
+    }
+    copy::reusable_material(model, material, Some(from))
 }
 
 fn is_shape(tool: Tool) -> bool {
@@ -2172,14 +2177,7 @@ impl Editor {
         if !source_is_good(&from) {
             return Err(self.fail("Can't add that material"));
         }
-        let existing = model.sources().find_map(|(target, source)| {
-            if source == &from
-                && let SourceTarget::Material(id) = target
-            {
-                return Some(id);
-            }
-            None
-        });
+        let existing = existing_library_material(model, &material, &from);
         if let Some(id) = existing
             && model.material(id).is_some()
         {
@@ -2259,15 +2257,7 @@ impl Editor {
         if !source_is_good(&material_from) {
             return Err(self.fail("Can't add that material"));
         }
-        let existing = model.sources().find_map(|(target, source)| {
-            if source == &material_from
-                && let SourceTarget::Material(id) = target
-                && model.material(id).is_some()
-            {
-                return Some(id);
-            }
-            None
-        });
+        let existing = existing_library_material(model, &material, &material_from);
         if let Some(id) = existing {
             let mut item = item;
             item.material = Some(id);
