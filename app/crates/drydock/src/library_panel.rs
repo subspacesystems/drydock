@@ -31,7 +31,7 @@ use crate::library_source::{
     DefaultMaterial, ItemDetails, LibraryEntry, LibraryMaterial, LibrarySource, entry_id,
 };
 use crate::library_thumbs::ThumbCache;
-use crate::model_source::{SourceEntry, SourceFormat, fetch_component};
+use crate::model_source::{SourceEntry, SourceFormat};
 
 /// The three kinds of item the window browses, in the order of its tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -664,8 +664,9 @@ impl LibraryPanel {
     }
 
     /// Start fetching `listing().entries[index]` on a worker thread: a component through
-    /// `fetch_component`, a material through `fetch_material` (`apply` says whether the
-    /// selection is painted), a stock item through `fetch_stock` (`apply` is ignored).
+    /// `fetch_marked_component` (its textures become library references), a material through
+    /// `fetch_material` (`apply` says whether the selection is painted), a stock item through
+    /// `fetch_stock` (`apply` is ignored).
     /// Does nothing when `index` is out of range or a fetch is already running. Clears
     /// `status` and `error`.
     pub fn fetch(&mut self, ctx: &egui::Context, index: usize, apply: bool) {
@@ -788,17 +789,13 @@ fn fetch_one(
                 title: entry.title.clone(),
                 format: Some(SourceFormat::Native),
             };
-            match fetch_component(source, &source_entry) {
-                Ok((model, _)) => match source.source_of(&source_entry) {
-                    Some(from) => Ok(Fetched::Component {
-                        model: Box::new(model),
-                        name: entry.title.clone(),
-                        from,
-                    }),
-                    None => Err("Library: bad entry id".to_string()),
-                },
-                Err(error) => Err(error),
-            }
+            source
+                .fetch_marked_component(&source_entry)
+                .map(|(model, _, from)| Fetched::Component {
+                    model: Box::new(model),
+                    name: entry.title.clone(),
+                    from,
+                })
         }
         Kind::Material => source
             .fetch_material(entry)

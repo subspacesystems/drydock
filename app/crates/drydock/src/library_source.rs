@@ -687,6 +687,24 @@ impl LibrarySource {
         let folder = self.component_folder(&item, &version);
         Ok((version, folder))
     }
+
+    /// Fetch the component `entry` (through `fetch_component`) and mark its textures as library
+    /// references (`mark_component_textures`), so the model is ready for
+    /// `Editor::import_component_sourced` or `Editor::add_component_sourced`. Returns the model,
+    /// the definition name and the `source` record naming the entry. `Err` as for
+    /// `fetch_component`, [`LibrarySource::source_of`] and `component_version`.
+    pub fn fetch_marked_component(
+        &self,
+        entry: &SourceEntry,
+    ) -> Result<(Model, String, Source), String> {
+        let (mut component, name) = crate::model_source::fetch_component(self, entry)?;
+        let from = self
+            .source_of(entry)
+            .ok_or_else(|| format!("{}: not a library entry", entry.title))?;
+        let (version, folder) = self.component_version(entry)?;
+        mark_component_textures(&mut component, &folder, &version, &from);
+        Ok((component, name, from))
+    }
 }
 
 impl ModelSource for LibrarySource {
@@ -819,12 +837,7 @@ pub fn import_library_component(
     source: &LibrarySource,
     entry: &SourceEntry,
 ) -> Result<DefinitionId, String> {
-    let (mut component, name) = crate::model_source::fetch_component(source, entry)?;
-    let from = source
-        .source_of(entry)
-        .ok_or_else(|| format!("{}: not a library entry", entry.title))?;
-    let (version, folder) = source.component_version(entry)?;
-    mark_component_textures(&mut component, &folder, &version, &from);
+    let (component, name, from) = source.fetch_marked_component(entry)?;
     editor.import_component_sourced(model, &component, &name, from)
 }
 
