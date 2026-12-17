@@ -7,13 +7,6 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-# The frozen multi-add acceptance test (tests/library_multi_add.rs) is unchanged from its spec
-# commit; main's stock-material task added the `material` field to `Fetched::Stock` afterwards.
-# Run an identically-behaving copy whose only change is ignoring that extra field in one pattern.
-[[test]]
-name = "library_multi_add"
-path = "tests_support/library_multi_add_compat.rs"
-
 [features]
 default = ["links"]
 links = ["egui-winit/links"]

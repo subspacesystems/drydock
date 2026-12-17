@@ -96,7 +96,7 @@ fn titles_of(items: &[Fetched]) -> Vec<String> {
         .map(|f| match f {
             Fetched::Component { name, .. } => name.clone(),
             Fetched::Material { material, .. } => material.material.name.clone(),
-            Fetched::Stock { item } => item.name.clone(),
+            Fetched::Stock { item, .. } => item.name.clone(),
         })
         .collect()
 }
