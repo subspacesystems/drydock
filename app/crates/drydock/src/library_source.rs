@@ -145,6 +145,26 @@ pub fn parse_entry_id(id: &str) -> Option<(String, u32)> {
     Some((item.to_string(), version))
 }
 
+/// What became of a stock item's `default_material` when the stock item was fetched.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DefaultMaterial {
+    /// The stock item names no default material.
+    None,
+    /// The material item was fetched and is good (its texture is already in the files folder).
+    Ready(Box<LibraryMaterial>),
+    /// The default material could not be used; the text is one line saying why (it starts
+    /// with the material item's id or title). The stock item is still usable without it.
+    Skipped(String),
+}
+
+/// A stock item read from a library item with what became of its default material.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LibraryStock {
+    /// As `fetch_stock` returns it (`material` is `None`; the editor sets it).
+    pub item: StockItem,
+    pub material: DefaultMaterial,
+}
+
 /// A material read from a library item, ready for `Editor::add_library_material`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LibraryMaterial {
@@ -562,6 +582,16 @@ impl LibrarySource {
             return Err(format!("{}: the stock item is not good", entry.title));
         }
         Ok(item)
+    }
+
+    /// [`LibrarySource::fetch_stock`], then the stock item's optional `default_material`
+    /// attribute (an item id of a material in this library). Behaviour:
+    /// `docs/specs/m14-library-stock-material.md`. `Err` only when the stock item itself is
+    /// bad (as `fetch_stock`); a default material that is missing, of another kind, bad or
+    /// unreachable gives `DefaultMaterial::Skipped`.
+    pub fn fetch_stock_with_material(&self, entry: &LibraryEntry) -> Result<LibraryStock, String> {
+        let _ = entry;
+        unimplemented!("m14-library-stock-material")
     }
 
     fn read_version(

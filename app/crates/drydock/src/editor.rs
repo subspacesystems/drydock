@@ -2165,6 +2165,23 @@ impl Editor {
         Ok(id)
     }
 
+    /// [`Editor::add_library_stock`] with the stock item's default material: `material` (when
+    /// `Some`) is added as `add_library_material` adds it (reusing a model material with an
+    /// equal source) and becomes the new stock item's `material`, all in ONE undo step (one
+    /// `undo` removes the stock item and any material this call added). When a stock item of
+    /// `model` already has the item's source, nothing is added or changed. If the material is
+    /// refused, nothing is changed and `Err` is returned (the caller then adds the stock item
+    /// alone). Behaviour: `docs/specs/m14-library-stock-material.md`.
+    pub fn add_library_stock_with_material(
+        &mut self,
+        model: &mut Model,
+        item: drydock_kernel::stock_items::StockItem,
+        material: Option<(Material, drydock_kernel::meta::Source)>,
+    ) -> Result<drydock_kernel::stock_items::StockId, String> {
+        let _ = (model, item, material);
+        unimplemented!("m14-library-stock-material")
+    }
+
     /// Put a stock item that came from a library into `model` as one undo step "Add Stock".
     /// `item.source` must be `Some` and good, else `Err`. When a stock item of `model` already
     /// has an equal source, nothing is added (no undo step) and its id is returned. Otherwise
