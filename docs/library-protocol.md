@@ -195,7 +195,13 @@ The example is test data for developers, not a published library. It holds these
 | `component/furniture/legs/round-leg` | component | `Furniture/Legs` |
 | `component/furniture/legs/square-leg` | component | `Furniture/Legs` |
 | `component/hardware/hinges/butt-hinge` | component | `Hardware/Hinges` |
-| `material/wood/walnut` | material | `Wood` |
+| `material/metal/brass` | material | `Metal` |
 | `material/paint/blue` | material | `Paint` |
+| `material/wood/birch-ply` | material | `Wood` |
+| `material/wood/pine` | material | `Wood` |
+| `material/wood/walnut` | material | `Wood` |
 | `stock/us/lumber/1x4-pine` | stock | `Lumber` |
 | `stock/us/sheet/ply-3-4` | stock | `Sheet goods` |
+
+The stock items name a default material with `default_material`, and the legs and the hinge carry
+a material in their model file.
