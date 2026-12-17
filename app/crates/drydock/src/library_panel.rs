@@ -448,11 +448,34 @@ pub fn apply_fetched(
             }
         }
         Fetched::Stock { item, material } => {
-            // m14-library-stock-material: use `material` (see the spec).
-            let _ = material;
             let name = item.name.clone();
-            editor.add_library_stock(model, item)?;
-            Ok(format!("Added {name} to the model's stock"))
+            match material {
+                DefaultMaterial::None => {
+                    editor.add_library_stock(model, item)?;
+                    Ok(format!("Added {name} to the model's stock"))
+                }
+                DefaultMaterial::Skipped(reason) => {
+                    editor.add_library_stock(model, item)?;
+                    Ok(format!(
+                        "Added {name} to the model's stock without a material: {reason}"
+                    ))
+                }
+                DefaultMaterial::Ready(material) => {
+                    let material_name = material.material.name.clone();
+                    let pair = (material.material, material.source);
+                    match editor.add_library_stock_with_material(model, item.clone(), Some(pair)) {
+                        Ok(_) => Ok(format!(
+                            "Added {name} to the model's stock, made of {material_name}"
+                        )),
+                        Err(error) => {
+                            editor.add_library_stock(model, item)?;
+                            Ok(format!(
+                                "Added {name} to the model's stock without a material: {error}"
+                            ))
+                        }
+                    }
+                }
+            }
         }
     }
 }
