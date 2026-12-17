@@ -77,7 +77,7 @@ pub fn temp_dir(label: &str) -> PathBuf {
     dir
 }
 
-fn item(
+pub fn item(
     id_text: &str,
     kind: Kind,
     title: &str,
@@ -103,7 +103,7 @@ fn item(
     }
 }
 
-fn version(
+pub fn version(
     id_text: &str,
     number: VersionNumber,
     kind: Kind,
