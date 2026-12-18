@@ -505,8 +505,18 @@ mod real_window {
                 .filter_map(|s| s.parse::<u32>().ok())
                 .collect::<Vec<_>>()
         };
+        // A click that lands before the window takes input is lost (seen under a loaded
+        // oracle): click the title again every two seconds while no pop-up shows.
+        let mut polls = 0;
         wait_for("the View pop-up", || {
-            !menu_windows("drydock-menu-View").is_empty()
+            if !menu_windows("drydock-menu-View").is_empty() {
+                return true;
+            }
+            polls += 1;
+            if polls % 20 == 0 {
+                click(mx + 110, my + 14);
+            }
+            false
         });
         std::thread::sleep(Duration::from_millis(200));
         let view = menu_windows("drydock-menu-View")[0];
