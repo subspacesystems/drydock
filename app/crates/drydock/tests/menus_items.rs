@@ -22,6 +22,7 @@ type Seen = Rc<RefCell<Vec<Action>>>;
 fn menus(state: MenuState<'static>, seen: &Seen) -> Harness<'static> {
     let seen = seen.clone();
     Harness::new_ui(move |ui| {
+        drydock::shortcuts::set_os(ui.ctx(), drydock::look::Os::Linux);
         if let Some(action) = menu_bar(ui, &state) {
             seen.borrow_mut().push(action);
         }
@@ -68,6 +69,7 @@ fn menu_item_is_found_by_its_label_and_clicks() {
     let clicked = Rc::new(RefCell::new(0));
     let c = clicked.clone();
     let mut h = Harness::new_ui(move |ui| {
+        drydock::shortcuts::set_os(ui.ctx(), drydock::look::Os::Linux);
         if menu_item(ui, None, "Frobnicate", "Ctrl+F", false).clicked() {
             *c.borrow_mut() += 1;
         }
@@ -86,6 +88,7 @@ fn menu_item_is_found_by_its_label_and_clicks() {
 #[test]
 fn menu_item_reports_selected() {
     let mut h = Harness::new_ui(|ui| {
+        drydock::shortcuts::set_os(ui.ctx(), drydock::look::Os::Linux);
         menu_item(ui, Some(Icon::Tool(Tool::Line)), "On", "", true);
         menu_item(ui, Some(Icon::Tool(Tool::Move)), "Off", "", false);
     });
@@ -194,6 +197,7 @@ fn toolbars_submenu_has_no_missing_glyph_and_opens() {
     let l = layout.clone();
     let state = MenuState::default();
     let mut h = Harness::new_ui(move |ui| {
+        drydock::shortcuts::set_os(ui.ctx(), drydock::look::Os::Linux);
         menu_bar_with_toolbars(ui, &state, &mut l.borrow_mut());
     });
     open(&mut h, "View");

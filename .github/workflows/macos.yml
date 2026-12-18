@@ -71,4 +71,5 @@ jobs:
                grab && (/^$/ || /^note:/ || n==8) {emit(); next}
                grab {msg=msg "%0A" $0; n++}
                END {if (grab) emit()}' "$RUNNER_TEMP/test.log"
+          grep -A8 'panicked at' "$RUNNER_TEMP/test.log" || true
           grep -E '^test .* FAILED$|^error' "$RUNNER_TEMP/test.log" | head -40 || true

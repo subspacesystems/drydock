@@ -38,7 +38,7 @@ if [ -n "$data" ]; then
   case $data in @*) data=$(tr -d '\n ' < "${data#@}");; esac
   echo "data $data" >> "$LOG"
 fi
-if [ -z "$hdr" ] || [ "$(stat -c %a "$hdr")" != 600 ] || ! grep -qxF "Authorization: token $EXPECT_TOKEN" "$hdr"; then
+if [ -z "$hdr" ] || [ "$(stat -c %a "$hdr" 2>/dev/null || stat -f %Lp "$hdr")" != 600 ] || ! grep -qxF "Authorization: token $EXPECT_TOKEN" "$hdr"; then
   echo "badauth $method $path" >> "$LOG"
   [ -n "$outfile" ] && : > "$outfile"
   printf 401

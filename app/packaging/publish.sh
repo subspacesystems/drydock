@@ -18,6 +18,13 @@ EOF
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 app_dir=$(cd "$script_dir/.." && pwd)
 
+absolute_path() {
+    case $1 in
+        /*) printf '%s\n' "$1" ;;
+        *) printf '%s\n' "$PWD/$1" ;;
+    esac
+}
+
 version=
 version_set=0
 out=
@@ -156,7 +163,7 @@ api=$host/api/v1/repos/$repo
 if [ -z "$out" ]; then
     out=$app_dir/dist
 fi
-out=$(realpath -m "$out")
+out=$(absolute_path "$out")
 
 version_files=(drydock-$version-setup.exe INSTALL.txt SHA256SUMS)
 channel_files=(manifest manifest.sig)

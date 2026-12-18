@@ -4,7 +4,7 @@
 //! The release script `packaging/release.sh` and `packaging/INSTALL.md`
 //! (`docs/specs/m8-release.md`), and the signing command `packaging/sign-azure.sh`. The scripts
 //! run against stub `cargo`, `makensis`, signer, `az` and `java` programs that log their
-//! arguments, so these tests need only bash and coreutils (`sha256sum`), not a Windows toolchain.
+//! arguments, so these tests need only bash and coreutils (`sha256sum`, or `shasum` on a Mac), not a Windows toolchain.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -182,6 +182,20 @@ fn text(o: &Output) -> String {
 
 fn ok(o: &Output) {
     assert!(o.status.success(), "script failed: {}", text(o));
+}
+
+/// `sha256sum -c SHA256SUMS` in `out`; macOS has `shasum -a 256` instead.
+fn check_sums(out: &Path) -> Output {
+    let (tool, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
+        ("shasum", &["-a", "256", "-c", "SHA256SUMS"])
+    } else {
+        ("sha256sum", &["-c", "SHA256SUMS"])
+    };
+    Command::new(tool)
+        .args(args)
+        .current_dir(out)
+        .output()
+        .unwrap()
 }
 
 fn checksum_names(out: &Path) -> Vec<String> {
@@ -466,12 +480,7 @@ fn writes_installer_install_notes_and_checksums() {
         checksum_names(&out),
         ["INSTALL.txt", "drydock-1.2.3-setup.exe"]
     );
-    let check = Command::new("sha256sum")
-        .arg("-c")
-        .arg("SHA256SUMS")
-        .current_dir(&out)
-        .output()
-        .unwrap();
+    let check = check_sums(&out);
     assert!(check.status.success(), "sha256sum -c: {}", text(&check));
 }
 
@@ -607,12 +616,7 @@ fn signs_the_program_uninstaller_and_installer_when_a_signing_command_is_configu
         std::fs::read_to_string(out.join("drydock-1.2.3-setup.exe")).unwrap(),
         "stub-installer 1.2.3-signed"
     );
-    let check = Command::new("sha256sum")
-        .arg("-c")
-        .arg("SHA256SUMS")
-        .current_dir(&out)
-        .output()
-        .unwrap();
+    let check = check_sums(&out);
     assert!(
         check.status.success(),
         "checksums are of the signed installer: {}",

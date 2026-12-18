@@ -31,6 +31,7 @@ fn menus(state: MenuState<'static>, seen: &Seen) -> Harness<'static> {
     Harness::builder()
         .with_size(egui::vec2(1000.0, 800.0))
         .build_ui(move |ui| {
+            drydock::shortcuts::set_os(ui.ctx(), drydock::look::Os::Linux);
             if let Some(action) = menu_bar(ui, &state) {
                 seen.borrow_mut().push(action);
             }
@@ -42,6 +43,7 @@ fn menus_with_toolbars(state: MenuState<'static>) -> Harness<'static> {
     Harness::builder()
         .with_size(egui::vec2(1000.0, 800.0))
         .build_ui(move |ui| {
+            drydock::shortcuts::set_os(ui.ctx(), drydock::look::Os::Linux);
             menu_bar_with_toolbars(ui, &state, &mut layout.borrow_mut());
         })
 }
@@ -240,6 +242,7 @@ fn check_harness(checked: bool) -> Harness<'static> {
     let mut h = Harness::builder()
         .with_size(egui::vec2(300.0, 100.0))
         .build_ui(move |ui| {
+            drydock::shortcuts::set_os(ui.ctx(), drydock::look::Os::Linux);
             ui.set_width(200.0);
             menu_check_item(ui, "Shown", checked);
         });
@@ -307,6 +310,7 @@ fn the_current_tool_frames_its_icon_instead_of_highlighting_the_row() {
         let mut h = Harness::builder()
             .with_size(egui::vec2(300.0, 100.0))
             .build_ui(move |ui| {
+                drydock::shortcuts::set_os(ui.ctx(), drydock::look::Os::Linux);
                 ui.set_width(200.0);
                 menu_item(ui, Some(Icon::Tool(Tool::Line)), "Line", "L", selected);
             });

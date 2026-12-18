@@ -60,6 +60,14 @@ fi
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 app_dir=$(cd "$script_dir/.." && pwd)
+
+sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$@"
+    else
+        shasum -a 256 "$@"
+    fi
+}
 tag=v$version
 installer=drydock-$version-setup.exe
 base=https://github.com/$repo/releases
@@ -73,7 +81,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/drydock-sign.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 gh release download "$tag" --repo "$repo" --dir "$work" --pattern "$installer" --pattern SHA256SUMS
-(cd "$work" && grep -F "  $installer" SHA256SUMS | sha256sum -c -)
+(cd "$work" && grep -F "  $installer" SHA256SUMS | sha256 -c -)
 
 (
     cd "$app_dir"
