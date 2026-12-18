@@ -428,7 +428,12 @@ fn the_mac_edit_menu_shows_command_symbols() {
 
 #[test]
 fn the_linux_menus_still_show_ctrl() {
-    for os in [None, Some(Os::Linux), Some(Os::Windows)] {
+    // With no pinned OS the menus follow the machine: Ctrl everywhere but on a Mac.
+    let mut systems = vec![Some(Os::Linux), Some(Os::Windows)];
+    if !cfg!(target_os = "macos") {
+        systems.push(None);
+    }
+    for os in systems {
         let seen = Seen::default();
         let mut h = menu_harness(os, &seen);
         open(&mut h, "File");

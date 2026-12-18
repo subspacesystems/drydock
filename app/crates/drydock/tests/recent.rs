@@ -221,7 +221,7 @@ fn empty_override_is_ignored() {
     assert_ne!(dir, PathBuf::from(""));
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 #[test]
 fn the_old_override_is_not_read() {
     let var = env(&[("MODELER_CONFIG_DIR", "/tmp/old"), ("HOME", "/home/u")]);
@@ -236,7 +236,7 @@ fn the_old_override_is_not_read() {
     );
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 #[test]
 fn config_dir_uses_xdg_then_home() {
     assert_eq!(

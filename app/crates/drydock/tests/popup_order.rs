@@ -352,6 +352,9 @@ fn without_wayland_everything_closes_in_one_frame() {
     if wayland_session() {
         return; // the platform check would say Wayland whatever the test forces
     }
+    if !drydock::popup::popup_supported() {
+        return; // macOS keeps menus inside the window: no pop-up viewports to close
+    }
     let mut rig = Rig::view_with_toolbars(false);
     let from = rig.log.len();
     rig.step(click(pos2(400.0, 450.0)));
