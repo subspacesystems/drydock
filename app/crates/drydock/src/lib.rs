@@ -55,6 +55,7 @@ pub mod recent;
 pub mod screenshots;
 pub mod shading;
 pub mod shadows_panel;
+pub mod shortcuts;
 pub mod solid_ui;
 pub mod start;
 pub mod stock_ui;

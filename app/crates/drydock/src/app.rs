@@ -33,7 +33,7 @@ use drydock::icons::{self, Icon};
 use drydock::input::{self, Button, Modifiers, Tool};
 use drydock::library_panel::{self, LibraryPanel, apply_batch, apply_fetched, batch_summary};
 use drydock::library_source::{LibrarySource, choose_library};
-use drydock::look;
+use drydock::look::{self, Os};
 use drydock::materials_panel::{MaterialAction, MaterialsPanel, materials_panel};
 use drydock::mesh_export::{
     self, ExportDialog, ExportFormat, ExportOptions, ExportOutcome, StlLayout,
@@ -57,6 +57,7 @@ use drydock::prompts::{self, UnsavedChoice};
 use drydock::recent::{RecentFiles, recent_file};
 use drydock::shading;
 use drydock::shadows_panel::{self, ShadowsEvent};
+use drydock::shortcuts;
 use drydock::solid_ui::{MarkTracker, mark_primitives, marked_scene, repair_message};
 use drydock::start::Fresh;
 use drydock::stock_ui::{self, StockDialog, StockEvent};
@@ -259,11 +260,8 @@ pub struct App {
     customize_open: bool,
     /// The Customize window's selected toolbar and typed name.
     customize: CustomizeState,
-    /// Ctrl/Cmd is held down.
-    ctrl_down: bool,
-    /// Ctrl/Cmd went down as a lone modifier (no key or button since), so releasing it
-    /// toggles Move's copy mode.
-    ctrl_lone: bool,
+    /// Tracks a lone tap of the tool modifier to toggle Move's copy mode.
+    move_copy_modifier: shortcuts::LoneModifier,
 }
 
 impl App {
@@ -379,8 +377,7 @@ impl App {
             toolbar_rects: Vec::new(),
             customize_open: false,
             customize: CustomizeState::default(),
-            ctrl_down: false,
-            ctrl_lone: false,
+            move_copy_modifier: shortcuts::LoneModifier::default(),
         };
         app.view.bed = app.print_settings.bed;
         app.view.bed_visible = app.print_settings.show_bed;
@@ -1888,46 +1885,15 @@ impl App {
         }
     }
 
-    fn track_move_copy_modifier(&mut self, events: &[Event], typing: bool) {
-        for event in events {
-            match event {
-                Event::ModifiersChanged(modifiers) => {
-                    let down = modifiers.command;
-                    if down && !self.ctrl_down {
-                        self.ctrl_down = true;
-                        self.ctrl_lone = !typing
-                            && self
-                                .editor
-                                .as_ref()
-                                .is_some_and(|editor| editor.tool() == Tool::Move);
-                    } else if !down && self.ctrl_down {
-                        let toggle = self.ctrl_lone && !typing;
-                        self.ctrl_down = false;
-                        self.ctrl_lone = false;
-                        if toggle
-                            && let Some(editor) = &mut self.editor
-                            && editor.tool() == Tool::Move
-                        {
-                            let on = editor.move_copy();
-                            editor.set_move_copy(!on);
-                        }
-                    }
-                }
-                Event::Key {
-                    key, pressed: true, ..
-                } => {
-                    if !matches!(
-                        key,
-                        egui::Key::ControlLeft
-                            | egui::Key::ControlRight
-                            | egui::Key::SuperLeft
-                            | egui::Key::SuperRight
-                    ) {
-                        self.ctrl_lone = false;
-                    }
-                }
-                Event::PointerButton { pressed: true, .. } => self.ctrl_lone = false,
-                _ => {}
+    fn track_move_copy_modifier(&mut self, os: Os, events: &[Event], typing: bool) {
+        let tool = self.editor.as_ref().map(Editor::tool).unwrap_or_default();
+        let toggles = self.move_copy_modifier.feed(os, events, typing, tool);
+        for _ in 0..toggles {
+            if let Some(editor) = &mut self.editor
+                && editor.tool() == Tool::Move
+            {
+                let on = editor.move_copy();
+                editor.set_move_copy(!on);
             }
         }
     }
@@ -1935,7 +1901,8 @@ impl App {
     /// Keyboard shortcuts and dropped files (window-wide).
     fn global_input(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         let (events, dropped) = ctx.input(|i| (i.events.clone(), i.raw.dropped_files.clone()));
-        self.track_move_copy_modifier(&events, ctx.egui_wants_keyboard_input());
+        let os = shortcuts::os(ctx);
+        self.track_move_copy_modifier(os, &events, ctx.egui_wants_keyboard_input());
         if let Some(path) = dropped.into_iter().find_map(|file| {
             let path = file.path();
             (!path.as_os_str().is_empty()).then(|| path.to_path_buf())
@@ -1955,7 +1922,7 @@ impl App {
                 self.apply(action, ctx, frame);
             }
         }
-        let mods = ctx.input(|i| to_modifiers(i.modifiers));
+        let mods = ctx.input(|i| shortcuts::shortcut_modifiers(os, i.modifiers));
         if !mods.ctrl && !mods.alt {
             for text in events.iter().filter_map(|event| match event {
                 Event::Text(text) => Some(text.clone()),
@@ -1975,7 +1942,7 @@ impl App {
                 ..
             } = event
             {
-                let mods = to_modifiers(modifiers);
+                let mods = shortcuts::shortcut_modifiers(os, modifiers);
                 let action = input::key(key.name(), mods);
                 let Some(action) = action else {
                     continue;
@@ -2019,14 +1986,15 @@ impl App {
             )
         };
         let local = |p: Pos2| DVec2::new(f64::from(p.x - rect.left()), f64::from(p.y - rect.top()));
-        let (mods, press_origin, events) = ui.input(|i| {
-            (
-                to_modifiers(i.modifiers),
-                i.pointer.press_origin(),
-                i.events.clone(),
-            )
-        });
         let tool = self.editor.as_ref().map(Editor::tool);
+        let os = shortcuts::os(ctx);
+        let (mods, press_origin, events) = ui.input(|i| {
+            let mods = match tool {
+                Some(tool) => shortcuts::tool_modifiers(os, tool, i.modifiers),
+                None => shortcuts::shortcut_modifiers(os, i.modifiers),
+            };
+            (mods, i.pointer.press_origin(), i.events.clone())
+        });
         let armed = self
             .editor
             .as_ref()
@@ -2670,7 +2638,8 @@ impl App {
                     ui.label(file_name(&model.path));
                 }
                 (None, None) => {
-                    ui.label("No model - Ctrl+O to open");
+                    let shortcut = shortcuts::shortcut_text(shortcuts::os(ui.ctx()), "Ctrl+O");
+                    ui.label(format!("No model - {shortcut} to open"));
                 }
             }
             if let Some(model) = &self.model {
@@ -2825,7 +2794,11 @@ impl App {
                 });
                 if self.view.tool == Tool::Move {
                     ui.separator();
-                    chrome::status_hint(ui, "Ctrl: copy");
+                    let hint = format!(
+                        "{}: copy",
+                        shortcuts::tool_modifier_name(shortcuts::os(ui.ctx()))
+                    );
+                    chrome::status_hint(ui, &hint);
                 }
                 if self.view.tool == Tool::FollowMe
                     && let Some(hint) = self.editor.as_ref().and_then(Editor::follow_hint)
@@ -4321,15 +4294,6 @@ fn clipboard_text(count: usize, verb: &str) -> String {
         format!("Drydock: 1 item {verb}")
     } else {
         format!("Drydock: {count} items {verb}")
-    }
-}
-
-fn to_modifiers(m: egui::Modifiers) -> Modifiers {
-    Modifiers {
-        shift: m.shift,
-        // Ctrl on Linux and Windows, Cmd on macOS.
-        ctrl: m.command,
-        alt: m.alt,
     }
 }
 
