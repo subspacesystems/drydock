@@ -533,6 +533,7 @@ From #55 (Tyrel, 2026-12-07): phases 1 and 2. Nobody on the project has a Mac, s
 | `m15-mac-ci` | GitHub Actions macOS job: build both targets, run the workspace tests on arm64, report the wgpu adapter, skip GPU-only tests (with reasons) when there is no Metal adapter | `m15-mac-compile` |
 | `m15-mac-screenshots` | The macOS job saves PNGs of the main window and the main dialogs and uploads them as an artifact | `m15-mac-ci` |
 | `m15-mac-paths` | Config, recent files and caches under `~/Library/Application Support/Drydock` (and `~/Library/Caches/Drydock`) on macOS, through the existing paths helper | `m15-mac-compile` |
+| `m15-winpaths-tidy` | Fold `winpaths_impl.rs` back into `winpaths.rs` and drop the `#[path]` attribute; no behaviour change | `m15-mac-paths` |
 | `m15-mac-shortcuts` | ⌘ instead of Ctrl on macOS through egui's `command` modifier wherever Ctrl is hard-coded; menus and tooltips show ⌘ | `m15-mac-compile` |
 | `m15-mac-app-menu` | The macOS app menu: About Drydock, Settings, Hide, Quit (⌘Q), each doing the same as the in-window menu item | `m15-mac-shortcuts` |
 
