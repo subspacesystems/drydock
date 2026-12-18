@@ -42,6 +42,10 @@ winit = { version = "0.30", default-features = false, features = ["wayland-csd-a
 [target.'cfg(windows)'.dependencies]
 winit = { version = "0.30", default-features = false }
 
+# macOS only: the same winit egui-winit uses; no Linux features (docs/specs/m15-mac-compile.md).
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = { version = "0.30", default-features = false }
+
 [build-dependencies]
 drydock-guide.workspace = true
 winresource.workspace = true

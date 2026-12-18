@@ -41,3 +41,10 @@ pub fn config_dir_on(os: Os, var: impl Fn(&str) -> Option<OsString>) -> Option<P
         }
     }
 }
+
+/// The app's cache folder on `os` (for the library cache and other data that can be rebuilt),
+/// from the environment variables read through `var`. Rules: `docs/specs/m15-mac-paths.md`.
+pub fn cache_dir_on(os: Os, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let _ = (os, var);
+    unimplemented!("m15-mac-paths")
+}

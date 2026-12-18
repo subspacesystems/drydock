@@ -212,20 +212,19 @@ fn windows_with_nothing_set_has_no_folder() {
 }
 
 #[test]
-fn linux_and_mac_use_xdg_then_home() {
-    for os in [Os::Linux, Os::Mac] {
-        let xdg = [("XDG_CONFIG_HOME", "/xdg"), ("HOME", "/home/a")];
-        assert_eq!(
-            config_dir_on(os, env(&xdg)),
-            Some(PathBuf::from("/xdg/drydock"))
-        );
-        let relative = [("XDG_CONFIG_HOME", "rel"), ("HOME", "/home/a")];
-        assert_eq!(
-            config_dir_on(os, env(&relative)),
-            Some(PathBuf::from("/home/a/.config/drydock"))
-        );
-        assert_eq!(config_dir_on(os, env(&[])), None);
-    }
+fn linux_uses_xdg_then_home() {
+    let os = Os::Linux;
+    let xdg = [("XDG_CONFIG_HOME", "/xdg"), ("HOME", "/home/a")];
+    assert_eq!(
+        config_dir_on(os, env(&xdg)),
+        Some(PathBuf::from("/xdg/drydock"))
+    );
+    let relative = [("XDG_CONFIG_HOME", "rel"), ("HOME", "/home/a")];
+    assert_eq!(
+        config_dir_on(os, env(&relative)),
+        Some(PathBuf::from("/home/a/.config/drydock"))
+    );
+    assert_eq!(config_dir_on(os, env(&[])), None);
 }
 
 #[test]
