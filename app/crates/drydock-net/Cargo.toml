@@ -1,0 +1,36 @@
+[package]
+name = "drydock-net"
+description = "HTTP transport shared by the updater and the library client: the Transport trait, WinHTTP on Windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[target.'cfg(not(windows))'.dependencies]
+# Ring (Apache-2.0 AND ISC) instead of aws-lc-rs, and no webpki-roots: ADR-010.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+# The system trust store, loaded directly. ureq's platform-verifier feature would also pull
+# rustls-platform-verifier, whose wasm32-only webpki-root-certs has a licence we cannot use.
+rustls-native-certs = "0.8"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }
+
+[dev-dependencies]
+# A TLS server with a throwaway self-signed certificate, to check that verification is on.
+# Both with the ring provider only (aws-lc-rs is not allowed, ADR-010).
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Networking_WinHttp"] }
+
+# WinHTTP needs unsafe calls (docs/adr/009-winhttp-unsafe.md): this crate cannot inherit the
+# workspace's `forbid`, so it repeats the workspace lints with `deny`; only `winhttp.rs` allows it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"

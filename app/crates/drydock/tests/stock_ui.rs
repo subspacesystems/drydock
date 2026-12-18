@@ -113,7 +113,7 @@ fn the_tools_menu_has_stock_and_it_asks_the_app() {
 
 #[test]
 fn new_forms_start_with_defaults() {
-    let board = StockForm::new_board();
+    let board = StockForm::new_board(Unit::Millimeter);
     assert!(!board.sheet);
     assert_eq!(board.editing, None);
     assert_eq!((board.name.as_str(), board.nominal.as_str()), ("", ""));
@@ -122,11 +122,76 @@ fn new_forms_start_with_defaults() {
     assert_eq!(board.grain, Grain::Length);
     assert_eq!((board.material, board.source.clone()), (None, None));
 
-    let sheet = StockForm::new_sheet();
+    let sheet = StockForm::new_sheet(Unit::Millimeter);
     assert!(sheet.sheet);
     assert_eq!(sheet.thickness, 0.019);
     assert_eq!(sheet.width, DEFAULT_SHEET_SIZE.x);
     assert_eq!(sheet.length, DEFAULT_SHEET_SIZE.y);
+}
+
+#[test]
+fn new_forms_start_at_round_sizes_in_the_model_units() {
+    for unit in [Unit::Inch, Unit::Foot] {
+        let board = StockForm::new_board(unit);
+        assert_eq!(
+            (board.thickness, board.width),
+            (0.01905, 0.0889),
+            "{unit:?}"
+        );
+        assert!(!board.sheet);
+        let sheet = StockForm::new_sheet(unit);
+        assert_eq!(sheet.thickness, 0.01905, "{unit:?}");
+        assert_eq!(sheet.width, DEFAULT_SHEET_SIZE.x);
+        assert_eq!(sheet.length, DEFAULT_SHEET_SIZE.y);
+        assert!(sheet.sheet);
+    }
+    for unit in [Unit::Millimeter, Unit::Centimeter, Unit::Meter] {
+        let board = StockForm::new_board(unit);
+        assert_eq!((board.thickness, board.width), (0.019, 0.089), "{unit:?}");
+        assert_eq!(StockForm::new_sheet(unit).thickness, 0.019, "{unit:?}");
+    }
+}
+
+#[test]
+fn an_inch_board_from_the_defaults_has_exact_volume() {
+    // 30 in of 3/4 x 3-1/2 in: 78.75 cubic inches, 0.21875 board feet (144 in3 per bf is 1/12 ft x 1 ft x 1 ft).
+    let board = StockForm::new_board(Unit::Inch);
+    let inch = 0.0254;
+    let volume_in3 = board.thickness * board.width * (30.0 * inch) / (inch * inch * inch);
+    assert!((volume_in3 - 78.75).abs() < 1e-9, "{volume_in3}");
+}
+
+#[test]
+fn the_add_buttons_use_the_model_unit() {
+    let mut model = Model::new();
+    model
+        .set_length_format(
+            LengthFormat::Decimal {
+                unit: Unit::Inch,
+                decimals: 2,
+            },
+            &mut ModelEdit::new(),
+        )
+        .unwrap();
+    let dialog = Rc::new(RefCell::new(StockDialog::default()));
+    let shared = dialog.clone();
+    let mut h = Harness::builder()
+        .with_size(eframe::egui::vec2(800.0, 600.0))
+        .build_ui(move |ui| {
+            stock_ui(ui, &mut shared.borrow_mut(), &model);
+        });
+    h.run();
+    h.get_by_label("Add Board...").click();
+    h.run();
+    let form = dialog.borrow().form.clone().unwrap();
+    assert_eq!((form.thickness, form.width), (0.01905, 0.0889));
+    dialog.borrow_mut().form = None;
+    h.run();
+    h.get_by_label("Add Sheet...").click();
+    h.run();
+    let form = dialog.borrow().form.clone().unwrap();
+    assert!(form.sheet);
+    assert_eq!(form.thickness, 0.01905);
 }
 
 #[test]
@@ -137,7 +202,7 @@ fn the_form_makes_items_and_edit_reads_them_back() {
         model.add_material(Material::new("Oak", [0.6, 0.4, 0.2, 1.0]), &mut edit)
     };
     let mut item = StockItem::board("  Oak 1x4 ", 0.019, 0.089);
-    let mut form = StockForm::new_board();
+    let mut form = StockForm::new_board(Unit::Millimeter);
     form.name = "  Oak 1x4 ".into();
     form.nominal = "1x4".into();
     form.lengths = vec![2.4, 1.8, 2.4];
@@ -172,7 +237,7 @@ fn the_form_makes_items_and_edit_reads_them_back() {
 
 #[test]
 fn the_form_says_what_is_wrong() {
-    let mut form = StockForm::new_board();
+    let mut form = StockForm::new_board(Unit::Millimeter);
     assert_eq!(form.problem(), Some("Enter a name."));
     assert_eq!(form.item(), None);
     form.name = " \t ".into();
@@ -199,7 +264,7 @@ fn the_form_says_what_is_wrong() {
     assert_eq!(form.item(), None);
 
     // A sheet's lengths list is not looked at; its length is.
-    let mut sheet = StockForm::new_sheet();
+    let mut sheet = StockForm::new_sheet(Unit::Millimeter);
     sheet.name = "Ply".into();
     sheet.lengths = vec![0.0; 100];
     assert_eq!(sheet.problem(), None);

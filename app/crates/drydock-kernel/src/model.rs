@@ -57,40 +57,107 @@ pub struct Material {
     pub color: [f32; 4],
     /// The texture image, if any.
     pub texture: Option<Texture>,
-    /// How the material is bought: as boards or as sheets of a size.
-    pub stock: Stock,
 }
 
-/// The default sheet size the editor offers: 4 ft by 8 ft, in meters.
+/// The default sheet size the Stock window's new sheet items start at: 4 ft by 8 ft, in meters.
 pub const DEFAULT_SHEET_SIZE: DVec2 = DVec2::new(1.2192, 2.4384);
-
-/// How a material is bought, for the cut list and materials list.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Stock {
-    /// Lumber sold by length: counted in board feet.
-    #[default]
-    Board,
-    /// Panels of one size: counted in sheets.
-    Sheet {
-        /// Width and length of one sheet in meters; both finite and > 0.
-        size: DVec2,
-    },
-}
 
 /// A material's texture image and its size in the model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Texture {
-    /// Image file, as a path relative to the model file.
+    /// Image file. For a texture of the user's own (no `blob`): the image's path, relative to
+    /// the model file in the native format. For a library texture (`blob` set): where this
+    /// computer has the image, or empty when it doesn't (yet); never saved
+    /// (`docs/specs/m14-library-texture-ref.md`).
     pub path: String,
     /// Width and height in meters that one copy of the image covers; both finite and > 0.
     pub size: DVec2,
+    /// The library blob this texture is, for a library material's texture; `None` for a
+    /// texture of the user's own.
+    pub blob: Option<TextureBlob>,
 }
 
 impl Texture {
+    /// A texture of the user's own: the image at `path`, no library blob.
     pub fn new(path: &str, size: DVec2) -> Texture {
         Texture {
             path: path.to_string(),
             size,
+            blob: None,
+        }
+    }
+
+    /// A library texture this computer doesn't have a file for yet (`path` empty).
+    pub fn library(blob: TextureBlob, size: DVec2) -> Texture {
+        Texture {
+            path: String::new(),
+            size,
+            blob: Some(blob),
+        }
+    }
+
+    /// The image file on this computer, if there is one: `None` when `path` is empty.
+    pub fn local_file(&self) -> Option<&str> {
+        (!self.path.is_empty()).then_some(self.path.as_str())
+    }
+}
+
+/// The longest texture file name a library texture may carry, in bytes.
+pub const MAX_TEXTURE_FILE: usize = 256;
+
+/// A library texture: the blob the library serves its image as
+/// (`docs/specs/m14-library-texture-ref.md`). The library and item it came from are the
+/// material's `source` (`crate::meta::SourceTarget::Material`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextureBlob {
+    /// SHA-256 of the image file's bytes: exactly 64 lowercase hex digits.
+    pub sha256: String,
+    /// The image's file name (`oak.png`, `textures/grain.jpg`): its extension names the image
+    /// type. Not empty, at most `MAX_TEXTURE_FILE` bytes, no control characters.
+    pub file: String,
+}
+
+impl TextureBlob {
+    pub fn new(sha256: &str, file: &str) -> TextureBlob {
+        TextureBlob {
+            sha256: sha256.to_string(),
+            file: file.to_string(),
+        }
+    }
+
+    /// Whether `sha256` is 64 lowercase hex digits and `file` is not empty, at most
+    /// `MAX_TEXTURE_FILE` bytes and free of control characters.
+    pub fn is_good(&self) -> bool {
+        self.sha256.len() == 64
+            && self
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && !self.file.is_empty()
+            && self.file.len() <= MAX_TEXTURE_FILE
+            && !self.file.chars().any(char::is_control)
+    }
+}
+
+impl Material {
+    /// Called with the edited material (`self`) and the material before the edit: keeps the
+    /// library texture of `before` when the edit left the image alone
+    /// (`docs/specs/m14-library-texture-ref.md`, "Editing a library material").
+    pub fn keep_library_texture(&mut self, before: &Material) {
+        let Some(before_texture) = before.texture.as_ref() else {
+            return;
+        };
+        let Some(blob) = before_texture.blob.as_ref() else {
+            return;
+        };
+        match self.texture.as_mut() {
+            Some(texture) if texture.blob.is_none() && texture.path == before_texture.path => {
+                texture.blob = Some(blob.clone());
+            }
+            None if before_texture.path.is_empty() => {
+                self.texture = before.texture.clone();
+            }
+            _ => {}
         }
     }
 }
@@ -109,17 +176,8 @@ pub(crate) fn texture_size_is_good(material: &Material) -> bool {
             && texture.size.x > 0.0
             && texture.size.y.is_finite()
             && texture.size.y > 0.0
+            && texture.blob.as_ref().is_none_or(TextureBlob::is_good)
     })
-}
-
-/// Whether the material's sheet size (if it is sheet stock) is finite and positive on both axes.
-pub(crate) fn stock_is_good(material: &Material) -> bool {
-    match material.stock {
-        Stock::Board => true,
-        Stock::Sheet { size } => {
-            size.x.is_finite() && size.x > 0.0 && size.y.is_finite() && size.y > 0.0
-        }
-    }
 }
 
 impl Material {
@@ -129,7 +187,6 @@ impl Material {
             name: name.to_string(),
             color,
             texture: None,
-            stock: Stock::Board,
         }
     }
 }
@@ -404,8 +461,6 @@ pub enum ModelError {
     BadGuide,
     /// A material's texture size has a non-finite or non-positive entry.
     BadTexture,
-    /// A sheet size that isn't finite and > 0 on both axes.
-    BadStock,
     /// A face's texture map has a non-finite entry.
     BadTextureMap,
     /// A geolocation or shadow setting is non-finite or out of range
@@ -439,13 +494,15 @@ pub enum ModelError {
     /// lengths (`stock_items::stock_item_is_good`).
     BadStockItem,
     /// A `RemoveStock` record while a definition is still made from the item; a `SetStock`
-    /// that changes the kind or a size of an item a board or panel is made from
-    /// (`docs/specs/m14-board-kernel.md`).
+    /// that changes the kind (board or sheet) of an item a board or panel is made from
+    /// (`docs/specs/m14-board-restock.md`).
     StockInUse(StockId),
     /// Board or panel values that don't fit their stock item: the wrong kind of item, a
     /// length that isn't finite and > 0, or a rip, planed thickness or panel size bigger than
     /// the stock (`docs/specs/m14-board-kernel.md`). Also a `SetBoard` record for a
-    /// definition not made from the values' stock item.
+    /// definition not made from the values' stock item, and a `SetStock` that leaves some
+    /// board's or panel's values not fitting the item (end cuts that would meet on a wider or
+    /// thicker board; `docs/specs/m14-board-restock.md`).
     BadBoard,
     /// The definition has no board or panel values.
     NotBoard(DefinitionId),
@@ -1248,9 +1305,6 @@ impl Model {
                 if !texture_size_is_good(material) {
                     return Err(ModelError::BadTexture);
                 }
-                if !stock_is_good(material) {
-                    return Err(ModelError::BadStock);
-                }
                 if self.materials.contains_key(id) {
                     return Err(ModelError::IdInUse);
                 }
@@ -1278,9 +1332,6 @@ impl Model {
             ModelRecord::SetMaterial { id, from, to } => {
                 if !texture_size_is_good(to) {
                     return Err(ModelError::BadTexture);
-                }
-                if !stock_is_good(to) {
-                    return Err(ModelError::BadStock);
                 }
                 let stored = self
                     .materials
@@ -1552,6 +1603,44 @@ impl UndoStack {
     pub fn push(&mut self, label: &str, edit: ModelEdit) {
         if edit.is_empty() {
             return;
+        }
+        self.next_state = self.next_state.wrapping_add(1);
+        self.undo.push(UndoEntry {
+            state: self.next_state,
+            label: label.to_string(),
+            edit,
+        });
+        self.redo.clear();
+    }
+
+    /// Add the records of `edit`, already applied, to the newest undo step, so one undo takes
+    /// both back. False, and nothing recorded, when there is no undo step. An empty `edit`
+    /// changes nothing and gives true. Otherwise the redo list is cleared and the stack's
+    /// `state` changes (to a value no earlier state had).
+    pub fn extend_last(&mut self, edit: ModelEdit) -> bool {
+        let Some(entry) = self.undo.last_mut() else {
+            return false;
+        };
+        if edit.is_empty() {
+            return true;
+        }
+        self.next_state = self.next_state.wrapping_add(1);
+        entry.state = self.next_state;
+        entry.edit.records.extend(edit.records);
+        self.redo.clear();
+        true
+    }
+
+    /// Merge every step above the first `count` into one step with `label` (their records in
+    /// order; undoing it takes them all back). Does nothing when fewer than two steps lie above
+    /// `count`. The redo list is cleared and the stack's `state` changes when it merges.
+    pub fn merge_since(&mut self, count: usize, label: &str) {
+        if self.undo.len().saturating_sub(count) < 2 {
+            return;
+        }
+        let mut edit = ModelEdit::new();
+        for entry in self.undo.drain(count..) {
+            edit.records.extend(entry.edit.records);
         }
         self.next_state = self.next_state.wrapping_add(1);
         self.undo.push(UndoEntry {

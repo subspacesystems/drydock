@@ -80,19 +80,17 @@ impl World {
         let mut log = ModelEdit::new();
         let red = self.model.add_material(
             Material {
-                stock: Default::default(),
                 name: "red".into(),
-                color: [1.0, 0.0, 0.0, 1.0],
                 texture: None,
+                ..Material::new("", [1.0, 0.0, 0.0, 1.0])
             },
             &mut log,
         );
         let blue = self.model.add_material(
             Material {
-                stock: Default::default(),
                 name: "blue".into(),
-                color: [0.0, 0.0, 1.0, 1.0],
                 texture: None,
+                ..Material::new("", [0.0, 0.0, 1.0, 1.0])
             },
             &mut log,
         );

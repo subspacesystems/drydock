@@ -5,6 +5,7 @@
 //! offscreen-rendered scene. Behaviour: `docs/specs/m0-app.md`.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -30,6 +31,8 @@ use drydock::guide_help::{self, SystemBrowser};
 use drydock::hints::hint_label;
 use drydock::icons::{self, Icon};
 use drydock::input::{self, Button, Modifiers, Tool};
+use drydock::library_panel::{self, LibraryPanel, apply_batch, apply_fetched, batch_summary};
+use drydock::library_source::{LibrarySource, choose_library};
 use drydock::look;
 use drydock::materials_panel::{MaterialAction, MaterialsPanel, materials_panel};
 use drydock::mesh_export::{
@@ -60,6 +63,7 @@ use drydock::stock_ui::{self, StockDialog, StockEvent};
 use drydock::sun_windows::SunWindows;
 use drydock::tags_panel::{TagAction, TagsPanel, default_tag_name, tags_panel};
 use drydock::text_tool::{TextDialog, TextOptions, TextOutcome};
+use drydock::texture_fetch::{TextureJob, missing_textures, set_texture_files};
 use drydock::texture_handles;
 use drydock::texture_panel::{TextureForm, texture_position_section};
 use drydock::toolbars::{self, CustomizeState, Edge, Placement, ToolbarEvent, ToolbarLayout};
@@ -78,6 +82,7 @@ use drydock_kernel::sun::ShadowSettings;
 use drydock_kernel::tools::plane::DrawPlane;
 use drydock_kernel::tools::scale;
 use drydock_kernel::topology::FaceId;
+use drydock_library::cache::{Cache, CacheConfig, CachedClient, SystemClock};
 use drydock_render::{GpuScene, Renderer, Style, Viewport};
 use drydock_update::Version;
 use drydock_view::Projection;
@@ -139,6 +144,8 @@ pub struct App {
     /// The Tools > Cut List window.
     cut_list: CutListDialog,
     stock: StockDialog,
+    /// The Tools > Library window.
+    library: LibraryPanel,
     /// The Tools > Print Setup window is showing.
     print_setup_open: bool,
     /// The print bed, outline and overhang angle kept between runs.
@@ -183,6 +190,14 @@ pub struct App {
     /// The clearance field's text, in millimeters.
     clearance_text: String,
     loading: Option<Loading>,
+    /// The running library-texture fetch, if any.
+    texture_job: Option<TextureJob>,
+    /// A fetch was asked for while one ran; start it when that finishes.
+    texture_fetch_pending: bool,
+    /// The library-textures status-bar note, `None` when there is nothing to say.
+    texture_note: Option<String>,
+    /// A paste placed geometry; the next document refresh starts a texture fetch.
+    paste_textures: bool,
     error: Option<String>,
     /// "Saved <file name>" until the next open or save.
     saved: Option<String>,
@@ -298,6 +313,7 @@ impl App {
             model_info_open: false,
             cut_list: CutListDialog::default(),
             stock: StockDialog::default(),
+            library: LibraryPanel::new(None),
             print_setup_open: false,
             print_settings,
             print_setup_file,
@@ -322,6 +338,10 @@ impl App {
             fit_note: None,
             clearance_text: fit_check::format_mm(drydock_dae::DEFAULT_CLEARANCE_M),
             loading: None,
+            texture_job: None,
+            texture_fetch_pending: false,
+            texture_note: None,
+            paste_textures: false,
             error: None,
             saved: None,
             warnings: Vec::new(),
@@ -399,6 +419,7 @@ impl App {
         });
         self.error = None;
         self.saved = None;
+        self.texture_note = None;
         self.loading = Some(Loading {
             path,
             result: receiver,
@@ -418,6 +439,7 @@ impl App {
         });
         self.error = None;
         self.saved = None;
+        self.texture_note = None;
         self.loading = Some(Loading {
             path,
             result: receiver,
@@ -442,6 +464,62 @@ impl App {
         }
     }
 
+    /// Start fetching the model's missing library textures, or wait for the running job.
+    fn start_texture_fetch(&mut self, ctx: &egui::Context) {
+        if self.texture_job.is_some() {
+            self.texture_fetch_pending = true;
+            return;
+        }
+        self.texture_fetch_pending = false;
+        let missing = self
+            .model
+            .as_ref()
+            .and_then(|document| document.kernel.as_ref())
+            .map(missing_textures)
+            .unwrap_or_default();
+        if missing.is_empty() {
+            return;
+        }
+        let libraries = self.library_sources();
+        self.texture_job = Some(TextureJob::start(ctx, libraries, missing));
+    }
+
+    /// The known library sources for a fetch, making the panel's source on first use.
+    fn library_sources(&mut self) -> Vec<Arc<LibrarySource>> {
+        if let Some(source) = self.library.source() {
+            return vec![source];
+        }
+        let Some(source) = make_library_source() else {
+            return Vec::new();
+        };
+        let source = Arc::new(source);
+        let open = self.library.open;
+        self.library = LibraryPanel::new(Some(source.clone()));
+        self.library.open = open;
+        vec![source]
+    }
+
+    /// Take a finished texture job's result and re-upload the scene when files arrived.
+    fn poll_texture_job(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        let fetched = self.texture_job.as_mut().and_then(TextureJob::poll);
+        let Some(fetched) = fetched else {
+            return;
+        };
+        self.texture_job = None;
+        self.texture_note = fetched.note.clone();
+        let changed = self
+            .model
+            .as_mut()
+            .and_then(|document| document.kernel.as_mut())
+            .is_some_and(|model| set_texture_files(model, &fetched.found) > 0);
+        if changed {
+            self.refresh_document(ctx, frame);
+        }
+        if self.texture_fetch_pending {
+            self.start_texture_fetch(ctx);
+        }
+    }
+
     fn show_document(&mut self, ctx: &egui::Context, frame: &eframe::Frame, document: Document) {
         let loaded_path = (!document.untitled).then(|| document.path.clone());
         self.fit = None;
@@ -460,12 +538,14 @@ impl App {
         let title = document.title();
         self.model = Some(document);
         self.solid_marks.clear();
+        self.texture_note = None;
         self.show_scene(frame);
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         if let Some(path) = loaded_path {
             self.remember_recent(&path);
         }
         self.dirty = true;
+        self.start_texture_fetch(ctx);
     }
 
     /// Add `path` to the recent files and store the list; a failed save is ignored.
@@ -560,6 +640,9 @@ impl App {
         self.show_scene(frame);
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         self.dirty = true;
+        if std::mem::take(&mut self.paste_textures) {
+            self.start_texture_fetch(ctx);
+        }
     }
 
     /// Rebuild the scene when the editor's open path changed without a model edit.
@@ -622,6 +705,7 @@ impl App {
         self.loading = None;
         self.error = None;
         self.saved = None;
+        self.texture_note = None;
         self.confirm = None;
         self.after_save = None;
         self.model = Some(fresh.document);
@@ -1321,6 +1405,70 @@ impl App {
         }
     }
 
+    /// The Library window, its finished worker replies and the items they fetched.
+    fn library_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        if self.library.open && self.model.is_none() {
+            self.library.open = false;
+        }
+        library_panel::library_window(ctx, &mut self.library);
+        let fetched = self.library.poll();
+        let batch = self.library.take_batch();
+        let reached = self.library.take_reached();
+        let mut changed = false;
+        if !fetched.is_empty()
+            && let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
+            && let Some(model) = document.kernel.as_mut()
+        {
+            for item in fetched {
+                match apply_fetched(editor, model, item) {
+                    Ok(message) => {
+                        self.library.status = Some(message);
+                        changed = true;
+                    }
+                    Err(message) => self.library.set_error(&message),
+                }
+            }
+        }
+        if let Some(result) = batch
+            && let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
+            && let Some(model) = document.kernel.as_mut()
+        {
+            let report = apply_batch(editor, model, result);
+            self.library.status = Some(batch_summary(&report));
+            if !report.failed.is_empty() {
+                let message = report
+                    .failed
+                    .iter()
+                    .map(|(title, reason)| format!("{title}: {reason}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                self.library.set_error(&message);
+            }
+            if report.added > 0 {
+                changed = true;
+            }
+        }
+        if changed {
+            self.refresh_document(ctx, frame);
+            self.start_texture_fetch(ctx);
+        }
+        if reached && let Some(source) = self.library.source() {
+            let library_id = source.library().to_string();
+            let has_missing = self
+                .model
+                .as_ref()
+                .and_then(|document| document.kernel.as_ref())
+                .is_some_and(|model| {
+                    missing_textures(model)
+                        .iter()
+                        .any(|item| item.library == library_id)
+                });
+            if has_missing {
+                self.start_texture_fetch(ctx);
+            }
+        }
+    }
+
     /// Ask for a file name for the cut list's CSV, in the model's folder.
     fn open_csv_save_dialog(&mut self) {
         let Some(document) = &self.model else {
@@ -1378,16 +1526,22 @@ impl App {
             return;
         };
         let mut picked = editor.board_stock(model);
+        let mut orientation = editor.board_orientation();
         let mut changed = false;
+        let mut orientation_changed = false;
         egui::Window::new("Board")
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0))
             .show(ctx, |ui| {
                 changed = board_tool::board_options_ui(ui, &mut picked, model);
+                orientation_changed = board_tool::board_orientation_ui(ui, &mut orientation);
             });
         if changed {
             editor.set_board_stock(picked);
+        }
+        if orientation_changed {
+            editor.set_board_orientation(orientation);
         }
     }
 
@@ -1502,6 +1656,18 @@ impl App {
 
     fn apply(&mut self, action: input::Action, ctx: &egui::Context, frame: &eframe::Frame) {
         self.export_note = None;
+        if matches!(
+            &action,
+            input::Action::New
+                | input::Action::Open
+                | input::Action::Import
+                | input::Action::ExportMesh(_)
+                | input::Action::Save
+                | input::Action::SaveAs
+                | input::Action::OpenRecent(_)
+        ) {
+            self.texture_note = None;
+        }
         if let Some(updates) = &mut self.updates {
             updates.clear_status();
         }
@@ -1577,6 +1743,17 @@ impl App {
             Effect::PrintSetup => self.print_setup_open = true,
             Effect::CutList => self.cut_list.open = self.model.is_some(),
             Effect::Stock => self.stock.open = self.model.is_some(),
+            Effect::Library => {
+                if self.model.is_none() {
+                    return;
+                }
+                self.library.open = true;
+                if self.library.listing().is_none() && !self.library.busy() {
+                    self.library = LibraryPanel::new(make_library_source().map(Arc::new));
+                    self.library.open = true;
+                    self.library.search(ctx);
+                }
+            }
             Effect::Text3dDialog => {
                 if self.model.is_some() {
                     let dialog = self
@@ -2099,7 +2276,12 @@ impl App {
         let Some(model) = document.kernel.as_mut() else {
             return false;
         };
-        editor.click(model, view, cursor, mods, count)
+        let pasting = editor.pasting();
+        let changed = editor.click(model, view, cursor, mods, count);
+        if changed && pasting && !editor.pasting() {
+            self.paste_textures = true;
+        }
+        changed
     }
 
     fn texture_handles_showing(&self) -> bool {
@@ -2532,6 +2714,10 @@ impl App {
                 ui.separator();
                 ui.label(message);
             }
+            if let Some(note) = &self.texture_note {
+                ui.separator();
+                ui.label(note);
+            }
             if let Some(note) = &self.export_note {
                 ui.separator();
                 ui.label(note);
@@ -2639,13 +2825,13 @@ impl App {
                 });
                 if self.view.tool == Tool::Move {
                     ui.separator();
-                    ui.label("Ctrl: copy");
+                    chrome::status_hint(ui, "Ctrl: copy");
                 }
                 if self.view.tool == Tool::FollowMe
                     && let Some(hint) = self.editor.as_ref().and_then(Editor::follow_hint)
                 {
                     ui.separator();
-                    ui.label(hint);
+                    chrome::status_hint(ui, hint);
                 }
                 if self.view.tool == Tool::Board
                     && let Some(hint) = self
@@ -2659,7 +2845,7 @@ impl App {
                         .and_then(|(editor, model)| editor.board_hint(model))
                 {
                     ui.separator();
-                    ui.label(hint);
+                    chrome::status_hint(ui, hint);
                 }
                 if self.view.tool == Tool::Panel
                     && let Some(hint) = self
@@ -2673,7 +2859,7 @@ impl App {
                         .and_then(|(editor, model)| editor.panel_hint(model))
                 {
                     ui.separator();
-                    ui.label(hint);
+                    chrome::status_hint(ui, hint);
                 }
             });
         });
@@ -3390,6 +3576,7 @@ impl eframe::App for App {
             }
         }
         self.poll_loading(&ctx, frame);
+        self.poll_texture_job(&ctx, frame);
         self.sync_print_report();
 
         let mut menu_action = None;
@@ -3506,6 +3693,7 @@ impl eframe::App for App {
         self.print_setup_window(&ctx, frame);
         self.cut_list_window(&ctx);
         self.stock_window(&ctx, frame);
+        self.library_window(&ctx, frame);
         self.board_options_window(&ctx);
         self.panel_options_window(&ctx);
         chrome::about_window(&ctx, &mut self.about_open);
@@ -3874,6 +4062,55 @@ fn update_ui_for_new() -> Option<UpdateUi> {
         startup_delay: Duration::from_secs(20),
         interval: Duration::from_secs(24 * 60 * 60),
     }))
+}
+
+/// The transport for the library: the native one for the official library, or one that may use
+/// plain `http://` when `DRYDOCK_LIBRARY_URL` names a test library.
+fn library_transport(allow_http: bool) -> Arc<dyn drydock_net::Transport> {
+    if allow_http {
+        Arc::new(drydock_net::NativeTransport::new().allowing_http())
+    } else {
+        Arc::new(drydock_net::NativeTransport::new())
+    }
+}
+
+/// The library over its on-disk cache, or `None` when there is no place to keep it.
+fn make_library_source() -> Option<LibrarySource> {
+    let root = library_panel::library_root(
+        cfg!(windows),
+        std::env::var("XDG_CACHE_HOME").ok().as_deref(),
+        std::env::var("HOME").ok().as_deref(),
+        std::env::var("LOCALAPPDATA").ok().as_deref(),
+    )?;
+    std::fs::create_dir_all(root.join("cache")).ok()?;
+    std::fs::create_dir_all(root.join("files")).ok()?;
+    let env_url = std::env::var("DRYDOCK_LIBRARY_URL").ok();
+    let choice = choose_library(env_url.as_deref());
+    if let Some(env_url) = &env_url {
+        eprintln!(
+            "DRYDOCK_LIBRARY_URL={env_url:?}: using library {} at {}",
+            choice.id, choice.url
+        );
+    }
+    let cache = Cache::open(
+        &root.join("cache"),
+        &choice.id,
+        CacheConfig::default(),
+        Arc::new(SystemClock),
+    )
+    .ok()?;
+    let client = CachedClient::new(
+        library_transport(choice.allow_http),
+        &choice.url,
+        chrome::VERSION,
+        cache,
+    );
+    Some(LibrarySource::new(
+        Arc::new(client),
+        &choice.id,
+        chrome::VERSION,
+        root.join("files"),
+    ))
 }
 
 fn update_transport() -> std::sync::Arc<dyn drydock_update::Transport> {

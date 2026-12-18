@@ -24,6 +24,7 @@ use drydock_kernel::erase::erase;
 use drydock_kernel::explode::explode;
 use drydock_kernel::faceoffset::{self, FaceOffsetError};
 use drydock_kernel::infer::{self, Inference, Probe, Snap};
+use drydock_kernel::meta::{SourceTarget, source_is_good};
 use drydock_kernel::model::{
     BodyId, DefinitionId, DefinitionInfo, Instance, InstanceId, Material, MaterialId, Model,
     ModelEdit, UndoStack,
@@ -157,6 +158,25 @@ pub fn plane_for_normal(n: DVec3) -> DrawPlane {
         let v = n.cross(u);
         DrawPlane { u, v }
     }
+}
+
+/// The material of `model` that a library material (`material` from `from`) becomes instead of
+/// being added: one whose source equals `from` (even if it was edited since), else
+/// `drydock_kernel::copy::reusable_material(model, material, Some(from))`. Used by
+/// `Editor::add_library_material`, `Editor::add_library_stock_with_material` and the Library
+/// window's "Add N to Model". Behaviour: `docs/specs/m14-library-material-reuse.md`.
+pub fn existing_library_material(
+    model: &Model,
+    material: &Material,
+    from: &drydock_kernel::meta::Source,
+) -> Option<MaterialId> {
+    if let Some((id, _)) = model
+        .materials()
+        .find(|(id, _)| model.source(SourceTarget::Material(*id)) == Some(from))
+    {
+        return Some(id);
+    }
+    copy::reusable_material(model, material, Some(from))
 }
 
 fn is_shape(tool: Tool) -> bool {
@@ -640,7 +660,7 @@ impl Editor {
             parallel: view.camera.projection == Projection::Parallel,
             project: &project,
             radius: SNAP_RADIUS_PX,
-            anchor: self.line.anchor(),
+            anchor: self.inference_anchor(),
             axes,
             centers: &centers,
             lock: self.lock_body(),
@@ -1312,7 +1332,7 @@ impl Editor {
                     } else {
                         self.plane_lock = Some(i);
                     }
-                } else if self.tool == Tool::Line && i < AXES.len() {
+                } else if matches!(self.tool, Tool::Line | Tool::Board) && i < AXES.len() {
                     if self.arrow_lock == Some(i) {
                         self.arrow_lock = None;
                     } else {
@@ -1656,7 +1676,12 @@ impl Editor {
                 else {
                     return Vec::new();
                 };
-                let Some(matrix) = board_tool::board_transform(start, toward, normal) else {
+                let Some(matrix) = board_tool::board_transform_oriented(
+                    start,
+                    toward,
+                    normal,
+                    self.board.orientation,
+                ) else {
                     return Vec::new();
                 };
                 box_edges(Bounds {
@@ -1775,6 +1800,16 @@ impl Editor {
     /// next boards, and a model without it falls back as in `board_stock`.
     pub fn set_board_stock(&mut self, stock: Option<StockId>) {
         self.board.stock = stock;
+    }
+
+    /// Board: Flat or On edge, for the next boards.
+    pub fn board_orientation(&self) -> board_tool::BoardOrientation {
+        self.board.orientation
+    }
+
+    /// Board: pick Flat or On edge (the options window does this); it stays for the next boards.
+    pub fn set_board_orientation(&mut self, orientation: board_tool::BoardOrientation) {
+        self.board.orientation = orientation;
     }
 
     /// Board: the start point once clicked, in world coordinates.
@@ -2009,6 +2044,306 @@ impl Editor {
             };
         self.place_definition(model, id);
         Ok(id)
+    }
+
+    /// [`Editor::import_component`], and in the same undo step (the label stays "Import
+    /// Component") the new definition's source is set to `from`. A `from` that
+    /// `drydock_kernel::meta::source_is_good` refuses is `Err("Can't import <name>: bad
+    /// library source")` (name as `import_failure_message` trims it), also kept as the message,
+    /// before anything changes. Every other error is `import_component`'s, with nothing
+    /// changed. Uses `UndoStack::extend_last`. Behaviour: `docs/specs/m14-library-source.md`.
+    pub fn import_component_sourced(
+        &mut self,
+        model: &mut Model,
+        source: &Model,
+        name: &str,
+        from: drydock_kernel::meta::Source,
+    ) -> Result<DefinitionId, String> {
+        let (id, _) = self.add_component_sourced(model, source, name, from)?;
+        self.place_definition(model, id);
+        Ok(id)
+    }
+
+    /// [`Editor::import_component_sourced`] without placing: the definition goes in (or is
+    /// reused when a definition of `model` already has the source `from`) but `placing()` is
+    /// left as it was. Returns the id and `true` when the definition is new. Same errors,
+    /// messages and undo step ("Import Component", the source joined into it) as
+    /// `import_component_sourced`; a reused definition adds no undo step.
+    pub fn add_component_sourced(
+        &mut self,
+        model: &mut Model,
+        source: &Model,
+        name: &str,
+        from: drydock_kernel::meta::Source,
+    ) -> Result<(DefinitionId, bool), String> {
+        let trimmed = name.trim();
+        let display = if trimmed.is_empty() {
+            "Component"
+        } else {
+            trimmed
+        };
+        if !source_is_good(&from) {
+            let message = format!("Can't import {display}: bad library source");
+            self.message = Some(message.clone());
+            return Err(message);
+        }
+        let existing = model.sources().find_map(|(target, source)| {
+            if source == &from
+                && let SourceTarget::Definition(id) = target
+            {
+                return Some(id);
+            }
+            None
+        });
+        if let Some(id) = existing
+            && let Some(info) = model.definition(id)
+            && !info.group
+        {
+            self.message = None;
+            return Ok((id, false));
+        }
+        let has_group_root = source.root().instances().any(|(_, instance)| {
+            source
+                .definition(instance.definition)
+                .is_some_and(|info| info.group)
+        });
+        let flattened = if has_group_root {
+            let mut flat = source.clone();
+            loop {
+                let group_instance = flat.root().instances().find_map(|(id, instance)| {
+                    let info = flat.definition(instance.definition)?;
+                    info.group.then_some(id)
+                });
+                let Some(instance) = group_instance else {
+                    break;
+                };
+                let mut local = UndoStack::new();
+                if explode(&mut flat, BodyId::Root, instance, &mut local, "Flatten").is_err() {
+                    break;
+                }
+            }
+            Some(flat)
+        } else {
+            None
+        };
+        let import_source = flattened.as_ref().unwrap_or(source);
+        let id = match copy::import_library_item(
+            model,
+            import_source,
+            name,
+            &mut self.undo,
+            "Import Component",
+        ) {
+            Ok(id) => id,
+            Err(copy::CopyError::Empty) => {
+                let message = "Nothing to import".to_string();
+                self.message = Some(message.clone());
+                return Err(message);
+            }
+            Err(error) => {
+                let message = crate::model_source::import_failure_message(name, &error);
+                self.message = Some(message.clone());
+                return Err(message);
+            }
+        };
+        let mut log = ModelEdit::new();
+        let _ = model.set_source(SourceTarget::Definition(id), Some(from), &mut log);
+        let _ = self.undo.extend_last(log);
+        self.message = None;
+        Ok((id, true))
+    }
+
+    /// Join every undo step pushed since the undo stack held `count` steps into one step
+    /// labelled `label` (no-op when at most one step was added since). Uses the new
+    /// `UndoStack::merge_since`.
+    pub fn merge_undo_since(&mut self, count: usize, label: &str) {
+        self.undo.merge_since(count, label);
+    }
+
+    /// Put a material that came from a library into `model`, as one undo step "Add Library
+    /// Material", and make it the Paint Bucket's current material. When a material of `model`
+    /// already has the source `from` (same library, item and version), nothing is added (no
+    /// undo step) and that material becomes the current one. Otherwise `material` is added under
+    /// a unique name (as `create_material` does) and gets the source `from` in the same step.
+    /// Returns the material's id. `Err` is a one-line message (also kept as the editor's
+    /// message) with nothing changed, when `from` is not a good source or the kernel refuses the
+    /// material. Behaviour: `docs/specs/m14-library-source.md`.
+    pub fn add_library_material(
+        &mut self,
+        model: &mut Model,
+        material: Material,
+        from: drydock_kernel::meta::Source,
+    ) -> Result<MaterialId, String> {
+        if !source_is_good(&from) {
+            return Err(self.fail("Can't add that material"));
+        }
+        let existing = existing_library_material(model, &material, &from);
+        if let Some(id) = existing
+            && model.material(id).is_some()
+        {
+            self.material = Some(id);
+            self.message = None;
+            return Ok(id);
+        }
+        let id =
+            match paint::create_material(model, material, &mut self.undo, "Add Library Material") {
+                Ok(id) => id,
+                Err(_) => return Err(self.fail("Can't add that material")),
+            };
+        let mut log = ModelEdit::new();
+        let _ = model.set_source(SourceTarget::Material(id), Some(from), &mut log);
+        let _ = self.undo.extend_last(log);
+        self.material = Some(id);
+        self.message = None;
+        Ok(id)
+    }
+
+    /// [`Editor::add_library_material`], then paint the material on the front side of every
+    /// selected face and on every selected group or component (`paint::paint` with
+    /// `Side::Front`, one undo step "Paint", pushed after the add step). The selection stays.
+    /// With nothing to paint (an empty selection, or only edges) the material is still added
+    /// and made current, and the result is `Ok`. Returns the material's id; `Err` as for
+    /// `add_library_material`. Behaviour: `docs/specs/m14-library-source.md`.
+    pub fn apply_library_material(
+        &mut self,
+        model: &mut Model,
+        material: Material,
+        from: drydock_kernel::meta::Source,
+    ) -> Result<MaterialId, String> {
+        let id = self.add_library_material(model, material, from)?;
+        let targets = self.selection.clone();
+        let body = self.body(model);
+        let _ = paint::paint(
+            model,
+            body,
+            &targets,
+            Side::Front,
+            Some(id),
+            &mut self.undo,
+            "Paint",
+        );
+        Ok(id)
+    }
+
+    /// [`Editor::add_library_stock`] with the stock item's default material: `material` (when
+    /// `Some`) is added as `add_library_material` adds it (reusing a model material with an
+    /// equal source) and becomes the new stock item's `material`, all in ONE undo step (one
+    /// `undo` removes the stock item and any material this call added). When a stock item of
+    /// `model` already has the item's source, nothing is added or changed. If the material is
+    /// refused, nothing is changed and `Err` is returned (the caller then adds the stock item
+    /// alone). Behaviour: `docs/specs/m14-library-stock-material.md`.
+    pub fn add_library_stock_with_material(
+        &mut self,
+        model: &mut Model,
+        item: drydock_kernel::stock_items::StockItem,
+        material: Option<(Material, drydock_kernel::meta::Source)>,
+    ) -> Result<drydock_kernel::stock_items::StockId, String> {
+        let Some(from) = item.source.clone() else {
+            return Err(self.fail("Can't add that stock item"));
+        };
+        if !source_is_good(&from) {
+            return Err(self.fail("Can't add that stock item"));
+        }
+        if let Some((id, _)) = model
+            .stock_items()
+            .find(|(_, other)| other.source.as_ref() == Some(&from))
+        {
+            self.message = None;
+            return Ok(id);
+        }
+        let Some((material, material_from)) = material else {
+            return self.add_library_stock(model, item);
+        };
+        if !source_is_good(&material_from) {
+            return Err(self.fail("Can't add that material"));
+        }
+        let existing = existing_library_material(model, &material, &material_from);
+        if let Some(id) = existing {
+            let mut item = item;
+            item.material = Some(id);
+            let mut log = ModelEdit::new();
+            return match model.add_stock_item(item, &mut log) {
+                Ok(stock_id) => {
+                    self.undo.push("Add Stock", log);
+                    self.material = Some(id);
+                    self.message = None;
+                    Ok(stock_id)
+                }
+                Err(_) => Err(self.fail("Can't add that stock item")),
+            };
+        }
+        if !drydock_kernel::stock_items::stock_item_is_good(&item) {
+            return Err(self.fail("Can't add that stock item"));
+        }
+        let good_color = material
+            .color
+            .iter()
+            .all(|c| c.is_finite() && (0.0..=1.0).contains(c));
+        if !good_color {
+            return Err(self.fail("Can't add that material"));
+        }
+        let mut material = material;
+        material.name = paint::unique_material_name(model, &material.name);
+        let mut log = ModelEdit::new();
+        let id = model.add_material(material, &mut log);
+        if log.is_empty() {
+            return Err(self.fail("Can't add that material"));
+        }
+        let mut item = item;
+        if model
+            .set_source(SourceTarget::Material(id), Some(material_from), &mut log)
+            .is_err()
+        {
+            let _ = model.apply_edit(&log.inverse());
+            return Err(self.fail("Can't add that material"));
+        }
+        item.material = Some(id);
+        match model.add_stock_item(item, &mut log) {
+            Ok(stock_id) => {
+                self.undo.push("Add Stock", log);
+                self.material = Some(id);
+                self.message = None;
+                Ok(stock_id)
+            }
+            Err(_) => {
+                let _ = model.apply_edit(&log.inverse());
+                Err(self.fail("Can't add that stock item"))
+            }
+        }
+    }
+
+    /// Put a stock item that came from a library into `model` as one undo step "Add Stock".
+    /// `item.source` must be `Some` and good, else `Err`. When a stock item of `model` already
+    /// has an equal source, nothing is added (no undo step) and its id is returned. Otherwise
+    /// the item is added as `add_stock_item` does. `Err` is a one-line message (also kept as the
+    /// editor's message) with nothing changed. Behaviour: `docs/specs/m14-library-source.md`.
+    pub fn add_library_stock(
+        &mut self,
+        model: &mut Model,
+        item: drydock_kernel::stock_items::StockItem,
+    ) -> Result<drydock_kernel::stock_items::StockId, String> {
+        let Some(from) = item.source.clone() else {
+            return Err(self.fail("Can't add that stock item"));
+        };
+        if !source_is_good(&from) {
+            return Err(self.fail("Can't add that stock item"));
+        }
+        if let Some((id, _)) = model
+            .stock_items()
+            .find(|(_, other)| other.source.as_ref() == Some(&from))
+        {
+            self.message = None;
+            return Ok(id);
+        }
+        let mut log = ModelEdit::new();
+        match model.add_stock_item(item, &mut log) {
+            Ok(id) => {
+                self.undo.push("Add Stock", log);
+                self.message = None;
+                Ok(id)
+            }
+            Err(_) => Err(self.fail("Can't add that stock item")),
+        }
     }
 
     /// Add everything in `source`'s root (the groups of an imported mesh file) to the root of
@@ -2919,7 +3254,15 @@ impl Editor {
     /// Replace material `id` as one undo step "Edit Material". True when accepted (also
     /// when nothing changed); false with a message when refused.
     /// Behaviour: `docs/specs/m4-app-materials.md`.
-    pub fn edit_material(&mut self, model: &mut Model, id: MaterialId, material: Material) -> bool {
+    pub fn edit_material(
+        &mut self,
+        model: &mut Model,
+        id: MaterialId,
+        mut material: Material,
+    ) -> bool {
+        if let Some(before) = model.material(id).cloned() {
+            material.keep_library_texture(&before);
+        }
         match paint::edit_material(model, id, material, &mut self.undo, "Edit Material") {
             Ok(()) => {
                 self.message = None;
@@ -3865,6 +4208,11 @@ impl Editor {
         })
     }
 
+    fn fail(&mut self, message: &str) -> String {
+        self.message = Some(message.to_string());
+        message.to_string()
+    }
+
     /// The Paint Bucket's current material (`None` = the default material).
     pub fn material(&self) -> Option<MaterialId> {
         self.material
@@ -4006,6 +4354,10 @@ impl Editor {
         self.message.as_deref()
     }
 
+    pub(crate) fn clear_message(&mut self) {
+        self.message = None;
+    }
+
     /// Add one board from `start` to `end`, made from `stock`, as one undo step; `false` and
     /// no change when the line has no length or the model refuses the board.
     fn add_board_between(
@@ -4016,7 +4368,9 @@ impl Editor {
         end: DVec3,
         normal: Option<DVec3>,
     ) -> bool {
-        let Some(transform) = board_tool::board_transform(start, end, normal) else {
+        let Some(transform) =
+            board_tool::board_transform_oriented(start, end, normal, self.board.orientation)
+        else {
             return false;
         };
         let params = PartParams::Board(BoardParams::new(stock, (end - start).length()));
@@ -4027,6 +4381,8 @@ impl Editor {
                 self.undo.push(board_tool::LABEL, edit);
                 self.selection = vec![Entity::Instance(instance)];
                 self.board.reset();
+                self.arrow_lock = None;
+                self.shift_lock = None;
                 self.message = None;
                 true
             }
@@ -4099,8 +4455,18 @@ impl Editor {
             self.message = Some(board_tool::NO_STOCK_TEXT.to_string());
             return false;
         };
-        let Some(inf) = self.infer_at(model, view, cursor) else {
-            return false;
+        let inf = match self.infer_at(model, view, cursor) {
+            Some(inf) => inf,
+            None if self.board.start.is_none() => {
+                let (origin, dir) = self.body_ray(view, cursor);
+                let point = origin + dir * (-origin.dot(dir));
+                Inference {
+                    point,
+                    snap: Snap::Along,
+                    axis: None,
+                }
+            }
+            None => return false,
         };
         self.hint = Some(inf);
         match self.board.start {
@@ -4575,6 +4941,13 @@ impl Editor {
 
         self.message = Some("Click a face first".to_string());
         false
+    }
+
+    fn inference_anchor(&self) -> Option<DVec3> {
+        match self.tool {
+            Tool::Board => self.board.start.map(|(start, _)| start),
+            _ => self.line.anchor(),
+        }
     }
 
     fn shape_anchor(&self) -> Option<DVec3> {
@@ -5326,7 +5699,7 @@ impl Editor {
         if self.shift_lock.is_some() {
             return;
         }
-        let Some(anchor) = self.line.anchor() else {
+        let Some(anchor) = self.inference_anchor() else {
             return;
         };
         let Some(hint) = self.hint else {
@@ -5355,7 +5728,13 @@ impl Editor {
     }
 
     fn infer_at(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Inference> {
-        self.infer_with(model, view, cursor, self.line.anchor(), self.lock_body())
+        self.infer_with(
+            model,
+            view,
+            cursor,
+            self.inference_anchor(),
+            self.lock_body(),
+        )
     }
 
     fn pick_at(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Entity> {

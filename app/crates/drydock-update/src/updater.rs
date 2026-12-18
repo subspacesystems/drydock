@@ -14,9 +14,10 @@ use crate::{Channel, Manifest, Transport, TransportError, Version, verify, verif
 /// The user's choice (the setting in `m13-update-ui`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Check at startup (after a delay) and then daily; download in the background.
+    /// Check at startup (after a delay) and then daily, and report Available. Nothing is
+    /// downloaded until the user asks ([`Updater::download`]).
     Auto,
-    /// Check the same way and report Available; download only when asked ([`Updater::download`]).
+    /// The same as [`Mode::Auto`], kept so older callers compile; it has no behaviour of its own.
     NotifyOnly,
     /// No network at all from the schedule. A manual check still works.
     Off,
@@ -323,6 +324,7 @@ impl Updater {
         let updater = Arc::clone(self);
         let cancel = Arc::clone(&self.cancel);
         let handle = thread::spawn(move || {
+            updater.cleanup_downloads(None);
             let mut deadline = Instant::now() + updater.config.startup_delay;
             loop {
                 let now = Instant::now();
@@ -330,11 +332,6 @@ impl Updater {
                     let mode = updater.mode();
                     if mode != Mode::Off {
                         updater.check(false);
-                    }
-                    if updater.mode() == Mode::Auto
-                        && matches!(updater.state(), State::Available(_))
-                    {
-                        updater.download(false);
                     }
                     deadline = Instant::now() + updater.config.interval;
                     continue;

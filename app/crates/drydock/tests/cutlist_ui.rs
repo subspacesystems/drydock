@@ -12,6 +12,7 @@ use drydock::cutlist_ui::{CutListEvent, CutListTable, MaterialsRow, cut_list_ui}
 use drydock::input::Action;
 use drydock::look;
 use drydock::viewstate::{Effect, ViewState};
+use eframe::egui;
 use eframe::egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -45,31 +46,50 @@ fn table() -> CutListTable {
         parts_header: [
             "Qty",
             "Name",
+            "Stock",
             "Length (in)",
             "Width (in)",
             "Thickness (in)",
             "Material",
+            "Ends",
         ]
         .map(String::from)
         .to_vec(),
         parts: vec![
-            ["2", "Side", "30", "5.5", "0.75", "Oak"]
+            ["2", "Side", "", "30", "5.5", "0.75", "Oak", ""]
                 .map(String::from)
                 .to_vec(),
-            ["1", "Top", "48", "24", "0.75", "Birch ply"]
+            ["1", "Top", "", "48", "24", "0.75", "Birch ply", ""]
                 .map(String::from)
                 .to_vec(),
         ],
-        materials_header: ["Material", "Thickness (in)", "Amount", "Unit"]
-            .map(String::from)
-            .to_vec(),
+        parts_oversize: vec![false, false],
+        parts_warning: None,
+        materials_header: [
+            "Material",
+            "Stock",
+            "Thickness (in)",
+            "Sheet size (in)",
+            "Amount",
+            "Unit",
+        ]
+        .map(String::from)
+        .to_vec(),
         materials: vec![
             MaterialsRow {
-                cells: ["Oak", "", "1.72", "board feet"].map(String::from),
+                cells: ["Oak", "", "", "", "1.72", "board feet"].map(String::from),
                 warning: false,
             },
             MaterialsRow {
-                cells: ["Birch ply", "0.75", "", "Too large for the sheet: Back"].map(String::from),
+                cells: [
+                    "Birch ply",
+                    "3/4 Birch ply",
+                    "0.75",
+                    "96 x 48",
+                    "",
+                    "Too large for the sheet: Back",
+                ]
+                .map(String::from),
                 warning: true,
             },
         ],
@@ -109,14 +129,21 @@ fn the_window_shows_both_tables() {
     for header in [
         "Qty",
         "Name",
+        "Stock",
         "Length (in)",
         "Width (in)",
         "Thickness (in)",
         "Material",
+        "Ends",
+        "Sheet size (in)",
+        "Amount",
+        "Unit",
     ] {
         h.get_by_label(header);
     }
     h.get_by_label("Side");
+    h.get_by_label("3/4 Birch ply");
+    h.get_by_label("96 x 48");
     h.get_by_label("Birch ply");
     h.get_by_label("30");
     h.get_by_label("1.72");
@@ -165,4 +192,144 @@ fn an_empty_cut_list_says_so() {
     h.state_mut().table.materials.clear();
     h.run();
     h.get_by_label("No parts");
+}
+
+fn stocked_table() -> CutListTable {
+    let mut t = table();
+    t.parts.push(
+        [
+            "1",
+            "Block",
+            "2x4 SPF",
+            "30",
+            "3",
+            "2",
+            "",
+            "45\u{b0} miter one end",
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    t.parts_oversize = vec![false, false, true];
+    t.parts_warning = Some("Bigger than its stock: Block".to_string());
+    t
+}
+
+#[test]
+fn stock_and_end_cuts_are_cells_of_the_parts_table() {
+    let mut h = harness(true, false);
+    h.state_mut().table = stocked_table();
+    h.run();
+    h.get_by_label("2x4 SPF");
+    h.get_by_label("45\u{b0} miter one end");
+}
+
+#[test]
+fn an_oversize_row_gets_a_warning_line_under_the_parts_table() {
+    let mut h = harness(true, false);
+    h.state_mut().table = stocked_table();
+    h.run();
+    h.get_by_label("Bigger than its stock: Block");
+}
+
+#[test]
+fn no_warning_line_without_oversize_rows() {
+    let h = harness(true, false);
+    assert!(h.query_by_label_contains("Bigger than its stock").is_none());
+}
+
+// m14-cutlist-width: every column is reachable, by width or by scrolling sideways.
+
+const LONG_ENDS: &str = "30\u{b0} miter one end; 45\u{b0} miter other end";
+
+fn sized_harness(width: f32) -> Harness<'static, State> {
+    let mut t = table();
+    t.parts.push(
+        [
+            "1",
+            "Mitered rail",
+            "1x4 Oak",
+            "30",
+            "3.5",
+            "0.75",
+            "Oak",
+            LONG_ENDS,
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    t.parts_oversize = vec![false, false, false];
+    let mut h = Harness::builder().with_size([width, 400.0]).build_ui_state(
+        |ui, s: &mut State| {
+            let event = cut_list_ui(ui, &mut s.selection_only, s.can_select, &s.table);
+            if event != CutListEvent::None {
+                s.events.push(event);
+            }
+        },
+        State {
+            selection_only: false,
+            can_select: true,
+            table: t,
+            events: vec![],
+        },
+    );
+    h.ctx.set_fonts(look::font_definitions());
+    h.run();
+    h
+}
+
+#[test]
+fn the_ends_column_is_in_view_when_the_window_is_wide() {
+    let h = sized_harness(1600.0);
+    let rect = h.get_by_label(LONG_ENDS).rect();
+    assert!(
+        rect.min.x >= 0.0 && rect.max.x <= 1600.0,
+        "Ends text at {rect:?} is outside a 1600-wide window"
+    );
+}
+
+#[test]
+fn the_ends_column_is_reachable_by_scrolling_sideways_when_the_window_is_narrow() {
+    let mut h = sized_harness(400.0);
+    // The table is wider than the window, so the Ends text starts out beyond its right edge.
+    assert!(
+        h.get_by_label(LONG_ENDS).rect().max.x > 400.0,
+        "the test table must be wider than a 400-point window"
+    );
+    h.hover_at(egui::pos2(100.0, 250.0));
+    h.run();
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(-3000.0, 0.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+    });
+    h.run_steps(30);
+    let rect = h.get_by_label(LONG_ENDS).rect();
+    assert!(
+        rect.max.x <= 400.5,
+        "after scrolling right the Ends text still ends at {} (window 400)",
+        rect.max.x
+    );
+}
+
+#[test]
+fn the_first_column_stays_reachable_after_scrolling_back() {
+    let mut h = sized_harness(400.0);
+    h.hover_at(egui::pos2(100.0, 250.0));
+    h.run();
+    for dx in [-3000.0, 3000.0] {
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(dx, 0.0),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+        });
+        h.run_steps(30);
+    }
+    let rect = h.get_by_label("Mitered rail").rect();
+    assert!(
+        rect.min.x >= 0.0,
+        "Name column at {rect:?} stayed off-screen"
+    );
 }

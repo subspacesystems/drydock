@@ -572,6 +572,37 @@ fn build_cap(
     )
 }
 
+/// True when every point of every loop of both faces lies within `1e-9 x max(1, largest
+/// absolute coordinate among those points)` of one common plane (`geom::fit_plane` of all
+/// their points). Sweep sides come from exact geometry, so two of them are either coplanar
+/// up to rounding or not coplanar at all: this keeps `faces::same_plane`'s loose tolerance
+/// (`1 - 1e-9` in the dot product, `LINEAR_TOL` in the offset) from merging sides that are
+/// only nearly coplanar. Such a merge would leave a face that is not flat and a solid whose
+/// volume is off, or with open edges.
+fn truly_coplanar(ctx: &Context, a: FaceId, b: FaceId) -> bool {
+    let mut points = Vec::new();
+    for f in [a, b] {
+        let Some(face) = ctx.face(f) else {
+            return false;
+        };
+        points.extend(ctx.loop_points(&face.outer));
+        for loop_ in &face.inner {
+            points.extend(ctx.loop_points(loop_));
+        }
+    }
+    let Some(plane) = geom::fit_plane(&points) else {
+        return false;
+    };
+    let scale = points
+        .iter()
+        .flat_map(|p| [p.x, p.y, p.z])
+        .fold(0.0f64, |m, c| m.max(c.abs()))
+        .max(1.0);
+    points
+        .iter()
+        .all(|p| plane.signed_distance(*p).abs() <= 1e-9 * scale)
+}
+
 fn merge_sides(
     ctx: &mut Context,
     log: &mut crate::topology::Edit,
@@ -594,7 +625,10 @@ fn merge_sides(
         let (Some(a), Some(b)) = (ctx.face_plane(faces[0]), ctx.face_plane(faces[1])) else {
             continue;
         };
-        if a.normal.dot(b.normal) > 0.0 && faces::same_plane(&a, &b) {
+        if a.normal.dot(b.normal) > 0.0
+            && faces::same_plane(&a, &b)
+            && truly_coplanar(ctx, faces[0], faces[1])
+        {
             let _ = ctx.erase_edge(e, log);
         }
     }
