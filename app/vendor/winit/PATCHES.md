@@ -45,6 +45,8 @@ child window instead (and is unsupported on Wayland), so it is not reused for th
   as `WindowAttributesExtWindows::with_owner_window` does; an explicit owner wins.
 - `src/platform_impl/linux/x11/window.rs` (`UnownedWindow::new`): `WM_TRANSIENT_FOR` is set to
   the parent X window id, and a still-default `Normal` window type becomes `Dialog`.
+- macOS: `with_transient_parent` is accepted and ignored — the field exists on every platform's
+  `WindowAttributes`, but the macOS backend never reads it, so `egui-winit` calls it unchanged.
 
 ## Pop-up windows
 

@@ -195,7 +195,8 @@ impl StubPicker {
 /// Where requests go.
 #[derive(Clone, Debug)]
 pub enum Backend {
-    /// The system's picker (portal on Linux, the common item dialog on Windows).
+    /// The system's picker (portal on Linux, the common item dialog on Windows, the native open
+    /// and save panels through `rfd` on macOS).
     System,
     /// The app's own dialogs: [`Picker::start`] returns [`Started::Builtin`].
     Builtin,
@@ -239,26 +240,22 @@ pub fn lists_file_chooser(introspection: &str) -> bool {
 /// dialog; the native open and save panels through `rfd`), and `probe` is not called. Linux:
 /// whatever `probe` says (see [`system_picker_available`]). `probe` runs at most once.
 pub fn system_picker_available_on(os: crate::look::Os, probe: impl FnOnce() -> bool) -> bool {
-    let _ = (os, probe);
-    unimplemented!("m15-mac-compile")
+    match os {
+        crate::look::Os::Windows | crate::look::Os::Mac => true,
+        crate::look::Os::Linux => probe(),
+    }
 }
 
-/// Whether the system picker can be used here. Windows: always true. Linux: runs that
+/// Whether the system picker can be used here. Windows: always true (the common item dialog).
+/// macOS: always true (the native open and save panels through `rfd`). Linux: runs that
 /// `gdbus introspect` (about 2 seconds at most, like `portal::read_scheme`) and checks it with
-/// [`lists_file_chooser`]; false when `gdbus` is missing or fails. Other systems: false.
+/// [`lists_file_chooser`]; false when `gdbus` is missing or fails.
 pub fn system_picker_available() -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        true
-    }
     #[cfg(target_os = "linux")]
-    {
-        system_picker_available_linux()
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        false
-    }
+    let probe = system_picker_available_linux;
+    #[cfg(not(target_os = "linux"))]
+    let probe = || false;
+    system_picker_available_on(crate::look::Os::current(), probe)
 }
 
 #[cfg(target_os = "linux")]
