@@ -824,6 +824,9 @@ const ROOT_CLOSE_TIME: &str = "drydock_root_close_time";
 /// caused the loss from reopening it).
 const MENU_CLOSED: &str = "drydock_menu_closed";
 
+/// The menu opened by hovering another title, so the click that follows can keep it open.
+const HOVER_OPENED: &str = "drydock_hover_opened_menu";
+
 /// The root viewport's inner rectangle (a pop-up's own `inner_rect` is its window's).
 const ROOT_INNER: &str = "drydock_root_inner";
 
@@ -1300,13 +1303,26 @@ fn top_menu<R>(ui: &mut Ui, label: &str, add_contents: impl FnOnce(&mut Ui) -> R
 
     if response.clicked() {
         let now = ctx.input(|input| input.time);
-        let recently_closed = ctx.data(|data| {
-            data.get_temp::<(String, f64)>(Id::new(MENU_CLOSED))
-                .is_some_and(|(closed, at)| closed == label && now - at < 0.3)
+        let hover_opened = ctx.data_mut(|data| {
+            let id = Id::new(HOVER_OPENED);
+            let opened = data.get_temp::<String>(id);
+            data.remove_temp::<String>(id);
+            opened
         });
+        let hover_opened_here = hover_opened.as_deref() == Some(label);
+        let recently_closed = if hover_opened_here {
+            false
+        } else {
+            ctx.data(|data| {
+                data.get_temp::<(String, f64)>(Id::new(MENU_CLOSED))
+                    .is_some_and(|(closed, at)| closed == label && now - at < 0.3)
+            })
+        };
         if is_open {
-            set_open_menu(&ctx, None);
-            clear_submenu(&ctx);
+            if !hover_opened_here {
+                set_open_menu(&ctx, None);
+                clear_submenu(&ctx);
+            }
         } else if !recently_closed {
             set_open_menu(&ctx, Some(label));
             clear_submenu(&ctx);
@@ -1327,6 +1343,7 @@ fn top_menu<R>(ui: &mut Ui, label: &str, add_contents: impl FnOnce(&mut Ui) -> R
     {
         set_open_menu(&ctx, Some(label));
         clear_submenu(&ctx);
+        ctx.data_mut(|data| data.insert_temp(Id::new(HOVER_OPENED), label.to_owned()));
     }
 
     let frame = ctx.cumulative_frame_nr_for(eframe::egui::ViewportId::ROOT);
@@ -1696,10 +1713,15 @@ fn menu_bar_inner(
                     }
                 }
             }
-            ui.separator();
-            if menu_item(ui, None, "Exit", "", false).clicked() {
-                chosen = Some(Action::Exit);
-                ui.close();
+            if crate::app_menu::show_in_window(
+                crate::app_menu::installed(ui.ctx()),
+                crate::app_menu::AppMenuItem::Quit,
+            ) {
+                ui.separator();
+                if menu_item(ui, None, "Exit", "", false).clicked() {
+                    chosen = Some(Action::Exit);
+                    ui.close();
+                }
             }
         });
         top_menu(ui, "Edit", |ui| {
@@ -2004,7 +2026,11 @@ fn menu_bar_inner(
                     ui.close();
                 }
             }
-            if menu_item(ui, None, "About Drydock...", "", false).clicked() {
+            if crate::app_menu::show_in_window(
+                crate::app_menu::installed(ui.ctx()),
+                crate::app_menu::AppMenuItem::About,
+            ) && menu_item(ui, None, "About Drydock...", "", false).clicked()
+            {
                 chosen = Some(Action::About);
                 ui.close();
             }
