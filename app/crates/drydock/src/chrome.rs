@@ -642,12 +642,13 @@ pub fn menu_item(
 ) -> Response {
     let font_id = TextStyle::Body.resolve(ui.style());
     let text_color = ui.visuals().text_color();
+    let shortcut = crate::shortcuts::shortcut_text(crate::shortcuts::os(ui.ctx()), shortcut);
     let label_galley = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font_id.clone(), text_color);
     let shortcut_galley = (!shortcut.is_empty()).then(|| {
         ui.painter()
-            .layout_no_wrap(shortcut.to_owned(), font_id.clone(), text_color)
+            .layout_no_wrap(shortcut.clone(), font_id.clone(), text_color)
     });
     let shortcut_width = shortcut_galley
         .as_ref()
@@ -714,7 +715,7 @@ pub fn menu_item(
         );
         ui.place(
             rect,
-            Label::new(RichText::new(shortcut).font(font_id)).selectable(false),
+            Label::new(RichText::new(&shortcut).font(font_id)).selectable(false),
         );
     }
     response
