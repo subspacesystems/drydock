@@ -1,0 +1,74 @@
+# Builds Drydock for both Apple targets, tests it natively on an Apple silicon runner and reports
+# the graphics adapter wgpu finds there. It is separate from ci.yml so macOS minutes are only spent
+# on pushes to main and manual runs, never on pull requests.
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain (app/rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: app
+      - name: fetch
+        run: cargo fetch --locked
+      - name: build (arm64)
+        run: cargo build --locked -p drydock --target aarch64-apple-darwin
+      - name: build (x86_64)
+        run: cargo build --locked -p drydock --target x86_64-apple-darwin
+      - name: GPU report
+        id: gpu
+        run: cargo run --locked -p drydock-render --example adapters
+      # Tests that need a graphics adapter are listed in app/packaging/macos/gpu-tests.txt. The
+      # job skips them only when the report finds no usable Metal adapter, and says so in the log
+      # and the summary; Linux never skips them.
+      - name: test
+        env:
+          HAS_GPU: ${{ steps.gpu.outputs.gpu }}
+        run: |
+          set -o pipefail
+          packaging/macos/ci-test.sh 2>&1 | tee "$RUNNER_TEMP/test.log"
+      # Job logs need a GitHub sign-in to read; annotations don't. Each failing test's panic
+      # message becomes an annotation on the run.
+      - name: Failed tests as annotations
+        if: failure()
+        shell: bash
+        run: |
+          # At most 10, each message once (a proptest repeats its panic while shrinking). awk
+          # stops at 10 itself: cutting it off with head would fail the step under pipefail.
+          awk 'function emit() {
+                 key = msg; gsub(/\([0-9]+\)/, "", key)
+                 if (!(key in seen) && shown < 10) {print "::error title=test failure::" msg; shown++}
+                 seen[key] = 1; grab = 0
+               }
+               /panicked at/ {if (grab) emit(); msg=$0; n=0; grab=1; next}
+               grab && (/^$/ || /^note:/ || n==8) {emit(); next}
+               grab {msg=msg "%0A" $0; n++}
+               END {if (grab) emit()}' "$RUNNER_TEMP/test.log"
+          grep -E '^test .* FAILED$|^error' "$RUNNER_TEMP/test.log" | head -40 || true
