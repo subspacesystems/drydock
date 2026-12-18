@@ -824,7 +824,8 @@ const ROOT_CLOSE_TIME: &str = "drydock_root_close_time";
 /// caused the loss from reopening it).
 const MENU_CLOSED: &str = "drydock_menu_closed";
 
-/// The menu opened by hovering another title, so the click that follows can keep it open.
+/// The menu opened by hovering another title (label, time), so the click that follows can keep
+/// it open.
 const HOVER_OPENED: &str = "drydock_hover_opened_menu";
 
 /// The root viewport's inner rectangle (a pop-up's own `inner_rect` is its window's).
@@ -1305,19 +1306,17 @@ fn top_menu<R>(ui: &mut Ui, label: &str, add_contents: impl FnOnce(&mut Ui) -> R
         let now = ctx.input(|input| input.time);
         let hover_opened = ctx.data_mut(|data| {
             let id = Id::new(HOVER_OPENED);
-            let opened = data.get_temp::<String>(id);
-            data.remove_temp::<String>(id);
+            let opened = data.get_temp::<(String, f64)>(id);
+            data.remove_temp::<(String, f64)>(id);
             opened
         });
-        let hover_opened_here = hover_opened.as_deref() == Some(label);
-        let recently_closed = if hover_opened_here {
-            false
-        } else {
-            ctx.data(|data| {
+        let hover_opened_here =
+            hover_opened.is_some_and(|(opened, at)| opened == label && now - at < 0.3);
+        let recently_closed = !hover_opened_here
+            && ctx.data(|data| {
                 data.get_temp::<(String, f64)>(Id::new(MENU_CLOSED))
                     .is_some_and(|(closed, at)| closed == label && now - at < 0.3)
-            })
-        };
+            });
         if is_open {
             if !hover_opened_here {
                 set_open_menu(&ctx, None);
@@ -1327,6 +1326,31 @@ fn top_menu<R>(ui: &mut Ui, label: &str, add_contents: impl FnOnce(&mut Ui) -> R
             set_open_menu(&ctx, Some(label));
             clear_submenu(&ctx);
         }
+    }
+
+    if is_open && ctx.input(|input| input.pointer.primary_pressed()) {
+        let now = ctx.input(|input| input.time);
+        ctx.data_mut(|data| {
+            let id = Id::new(HOVER_OPENED);
+            if let Some((opened, at)) = data.get_temp::<(String, f64)>(id) {
+                if opened == label && now - at < 0.3 {
+                    data.insert_temp(id, (opened, now));
+                } else {
+                    data.remove_temp::<(String, f64)>(id);
+                }
+            }
+        });
+    }
+    if !is_open && !response.clicked() {
+        ctx.data_mut(|data| {
+            let id = Id::new(HOVER_OPENED);
+            if data
+                .get_temp::<(String, f64)>(id)
+                .is_some_and(|(opened, _)| opened == label)
+            {
+                data.remove_temp::<(String, f64)>(id);
+            }
+        });
     }
 
     let hovered = response.hovered()
@@ -1343,7 +1367,10 @@ fn top_menu<R>(ui: &mut Ui, label: &str, add_contents: impl FnOnce(&mut Ui) -> R
     {
         set_open_menu(&ctx, Some(label));
         clear_submenu(&ctx);
-        ctx.data_mut(|data| data.insert_temp(Id::new(HOVER_OPENED), label.to_owned()));
+        let now = ctx.input(|input| input.time);
+        ctx.data_mut(|data| {
+            data.insert_temp(Id::new(HOVER_OPENED), (label.to_owned(), now));
+        });
     }
 
     let frame = ctx.cumulative_frame_nr_for(eframe::egui::ViewportId::ROOT);
