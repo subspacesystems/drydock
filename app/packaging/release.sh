@@ -18,6 +18,21 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 packaging_dir=$script_dir
 app_dir=$(cd "$script_dir/.." && pwd)
 
+absolute_path() {
+    case $1 in
+        /*) printf '%s\n' "$1" ;;
+        *) printf '%s\n' "$PWD/$1" ;;
+    esac
+}
+
+sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$@"
+    else
+        shasum -a 256 "$@"
+    fi
+}
+
 version=
 version_set=0
 out=
@@ -182,7 +197,7 @@ if [ -n "$sign_command" ]; then
         echo "signing command not found or not executable: $sign_command" >&2
         exit 1
     fi
-    sign_command=$(realpath "$sign_command")
+    sign_command=$(absolute_path "$sign_command")
 else
     echo "signing skipped: no DRYDOCK_SIGN_COMMAND configured"
 fi
@@ -192,7 +207,7 @@ if [ -z "$out" ]; then
 fi
 
 if [ "$dry_run" = 1 ]; then
-    out=$(realpath -m "$out")
+    out=$(absolute_path "$out")
 else
     mkdir -p "$out"
     out=$(cd "$out" && pwd)
@@ -252,7 +267,7 @@ if [ "$dry_run" = 1 ]; then
     fi
     print_cmd "$cargo" build --release --locked --target x86_64-pc-windows-gnu -p drydock
     if [ -z "$guide" ]; then
-        docs_guide=$(realpath -m "$app_dir/../docs/guide")
+        docs_guide=$(cd "$app_dir/.." && pwd)/docs/guide
         print_cmd "$cargo" run --release --locked -p drydock-guide -- "$docs_guide" "$stage/guide"
     fi
     if [ -n "$sign_command" ]; then
@@ -321,5 +336,5 @@ cp "$packaging_dir/INSTALL.md" "$out/INSTALL.txt"
 
 (
     cd "$out"
-    sha256sum INSTALL.txt "drydock-$version-setup.exe" > SHA256SUMS
+    sha256 INSTALL.txt "drydock-$version-setup.exe" > SHA256SUMS
 )
