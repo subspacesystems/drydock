@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 3b99109868f1d80fc6a2f1cf61899f76509529659ee6a4347969bd7f141fe089 # shrinks to view_kind = 2, parallel = false, first = 1, ops = [Click(0.0, 329.51449810647193, 1), Click(0.0, 363.9265997463812, 1), Click(515.3090827959004, 203.75902811306833, 1), Click(214.946541290089, 397.58577954156107, 1), Click(544.112559465623, 33.13541036013881, 1), Click(694.8839278020016, 412.27857104314205, 1), Click(0.0, 0.0, 1), Click(0.0, 33.10920142981905, 1), Click(75.99452620928169, 452.8960110564099, 1), Click(250.9432833552374, 581.9892579790976, 1)]
