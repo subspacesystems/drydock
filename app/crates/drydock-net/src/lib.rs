@@ -13,9 +13,9 @@ mod transport;
 mod winhttp;
 
 pub use net::{
-    BodyBudget, CHUNK_BYTES, CONNECT_TIMEOUT_MS, GET_TOTAL_TIMEOUT, HttpsUrl, RECEIVE_TIMEOUT_MS,
-    RESOLVE_TIMEOUT_MS, SEND_TIMEOUT_MS, USER_AGENT, check_status, error_from_win32, header_block,
-    parse_https_url,
+    BodyBudget, CHUNK_BYTES, CONNECT_TIMEOUT_MS, GET_TOTAL_TIMEOUT, HttpsUrl, ParsedUrl,
+    RECEIVE_TIMEOUT_MS, RESOLVE_TIMEOUT_MS, SEND_TIMEOUT_MS, USER_AGENT, check_status,
+    error_from_win32, header_block, parse_https_url, parse_url, redirect_allowed,
 };
 #[cfg(not(windows))]
 pub use tls::{Timeouts, TlsTransport};

@@ -60,6 +60,7 @@ const MENU_ITEMS: &[(&str, &str)] = &[
     ("Tools", "Print Setup"),
     ("Tools", "Cut List"),
     ("Tools", "Stock"),
+    ("Tools", "Library"),
     ("Help", "User Guide"),
     ("Help", "Check for Updates"),
     ("Help", "About Drydock"),

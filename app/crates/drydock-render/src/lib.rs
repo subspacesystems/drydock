@@ -6,6 +6,8 @@
 //! Behaviour: `docs/specs/m0-render.md`. The app shows the texture inside its egui
 //! viewport; tests use [`render_headless`], which runs on Mesa lavapipe without a GPU.
 
+pub mod gpu_report;
+
 use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;

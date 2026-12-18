@@ -38,7 +38,8 @@ fn build_scene(model: &km::Model, edit: Option<EditState<'_>>) -> FlatScene {
             texture: material
                 .texture
                 .as_ref()
-                .map(|texture| std::path::PathBuf::from(&texture.path)),
+                .and_then(|texture| texture.local_file())
+                .map(std::path::PathBuf::from),
             opacity: material.color[3],
             unlit: false,
         });
@@ -202,7 +203,7 @@ impl Draw<'_> {
         &mut self,
         body_id: km::BodyId,
         world: DMat4,
-        inherited: Option<usize>,
+        inherited: Option<km::MaterialId>,
         depth: usize,
         on_path: bool,
     ) {
@@ -229,8 +230,8 @@ impl Draw<'_> {
                     let materials = body.face_materials(id);
                     let outer = geometry.loop_points(&face.outer);
                     let normal = polygon_normal(&outer);
-                    let front = self.material(materials.front).or(inherited);
-                    let back = self.material(materials.back).or(inherited);
+                    let front = self.material(materials.front.or(inherited));
+                    let back = self.material(materials.back.or(inherited));
                     let side =
                         |material: Option<usize>, stored: Option<TextureMap>, normal: DVec3| {
                             let size = material.and_then(|index| self.texture_sizes[index])?;
@@ -262,7 +263,12 @@ impl Draw<'_> {
                 edges.push((a.position, b.position));
             }
 
-            let instances: Vec<(km::InstanceId, km::DefinitionId, DMat4, Option<usize>)> = self
+            let instances: Vec<(
+                km::InstanceId,
+                km::DefinitionId,
+                DMat4,
+                Option<km::MaterialId>,
+            )> = self
                 .model
                 .visible_instances(body_id)
                 .map(|(id, instance)| {
@@ -270,7 +276,7 @@ impl Draw<'_> {
                         id,
                         instance.definition,
                         instance.transform,
-                        self.material(instance.material).or(inherited),
+                        self.model.effective_material(instance, inherited),
                     )
                 })
                 .collect();

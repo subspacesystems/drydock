@@ -15,6 +15,8 @@ pub const ROBOTO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/Roboto-Medium.t
 pub const ROBOTO_MONO: &[u8] = include_bytes!("../assets/fonts/RobotoMono-Regular.ttf");
 /// Roboto Mono Medium 3.000 (static instance, wght 500).
 pub const ROBOTO_MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/RobotoMono-Medium.ttf");
+/// Original three-glyph fallback for the Mac shortcut symbols ⌘, ⇧ and ⌥, which Roboto lacks.
+const SHORTCUT_SYMBOLS: &[u8] = include_bytes!("../assets/fonts/ShortcutSymbols.ttf");
 
 /// The colour scheme to draw with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -508,7 +510,22 @@ pub fn set_fallback_theme(ctx: &egui::Context, theme: Theme) {
 /// a theme change in the OS applies at once. When the OS reports neither, the app draws in
 /// `theme_from(None)` (Dark) via egui's fallback theme.
 pub fn apply(ctx: &egui::Context) {
-    ctx.set_fonts(font_definitions());
+    let mut fonts = font_definitions();
+    fonts.font_data.insert(
+        "ShortcutSymbols".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(SHORTCUT_SYMBOLS)),
+    );
+    for family in [
+        FontFamily::Proportional,
+        FontFamily::Monospace,
+        medium(),
+        mono_medium(),
+    ] {
+        if let Some(names) = fonts.families.get_mut(&family) {
+            names.push("ShortcutSymbols".to_owned());
+        }
+    }
+    ctx.set_fonts(fonts);
     let mut light = style(Theme::Light);
     let dark = style(Theme::Dark);
     light.visuals.text_options = dark.visuals.text_options;
@@ -526,6 +543,8 @@ pub fn apply(ctx: &egui::Context) {
         };
     });
     ctx.set_theme(egui::ThemePreference::System);
-    ctx.run_ui(egui::RawInput::default(), |_| {})
-        .drop_without_applying_deltas();
+    if ctx.cumulative_pass_nr() == 0 && ctx.input(|i| i.raw.screen_rect.is_none()) {
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .drop_without_applying_deltas();
+    }
 }

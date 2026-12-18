@@ -72,12 +72,6 @@ fn row(
     }
 }
 
-fn material_with(model: &mut Model, name: &str, stock: Stock) -> MaterialId {
-    let mut m = Material::new(name, [0.5, 0.5, 0.5, 1.0]);
-    m.stock = stock;
-    model.add_material(m, &mut ModelEdit::new())
-}
-
 // ---- oversize ----
 
 #[test]
@@ -341,23 +335,17 @@ fn removing_a_stock_item_leaves_its_parts_without_stock() {
     assert_eq!((got[0].stock, got[0].oversize), (None, false));
 }
 
-// ---- materials list ----
+// ---- materials list (by stock item, `docs/specs/m14-material-no-stock-type.md`) ----
 
 #[test]
-fn board_stock_counts_board_feet_even_when_the_material_says_sheet() {
+fn board_stock_counts_board_feet_by_material() {
     let mut model = Model::new();
-    let ply = material_with(
-        &mut model,
-        "Ply",
-        Stock::Sheet {
-            size: DEFAULT_SHEET_SIZE,
-        },
-    );
+    let pine = material(&mut model, "Pine");
     let s = add(&mut model, two_by_four());
     // 4 x (30 x 3.5 x 1.5 in) = 630 in^3 = 4.375 board feet.
     let list = materials_list(
         &model,
-        &[row("leg", Some(ply), Some(s), inches(30.0, 3.5, 1.5), 4)],
+        &[row("leg", Some(pine), Some(s), inches(30.0, 3.5, 1.5), 4)],
     );
     assert_eq!(list.len(), 1);
     let MaterialLine::Boards {
@@ -368,14 +356,14 @@ fn board_stock_counts_board_feet_even_when_the_material_says_sheet() {
     else {
         panic!("{:?}", list[0]);
     };
-    assert_eq!(*material, Some(ply));
+    assert_eq!(*material, Some(pine));
     assert!((board_feet - 4.375).abs() < 1e-9, "{board_feet}");
 }
 
 #[test]
-fn sheet_stock_counts_sheets_even_when_the_material_says_board() {
+fn sheet_stock_counts_sheets_of_that_item() {
     let mut model = Model::new();
-    let oak = material_with(&mut model, "Oak", Stock::Board);
+    let oak = material(&mut model, "Oak");
     let s = add(&mut model, sheet("Small", 0.5, 1.0));
     // 3 x (0.9 x 0.45 m) = 1.215 m^2 over 0.5 m^2: 3 sheets.
     let list = materials_list(
@@ -384,7 +372,7 @@ fn sheet_stock_counts_sheets_even_when_the_material_says_board() {
     );
     assert_eq!(list.len(), 1);
     let MaterialLine::Sheets {
-        material,
+        stock,
         sheet_size,
         thickness,
         sheets,
@@ -394,7 +382,7 @@ fn sheet_stock_counts_sheets_even_when_the_material_says_board() {
     else {
         panic!("{:?}", list[0]);
     };
-    assert_eq!(*material, Some(oak));
+    assert_eq!(*stock, s);
     assert_eq!(*sheet_size, DVec2::new(1.0, 0.5), "longer side first");
     assert_eq!(*thickness, 0.01);
     assert_eq!(*sheets, 3);
@@ -411,7 +399,7 @@ fn sheet_stock_without_a_material_still_counts_sheets() {
     );
     assert_eq!(list.len(), 1);
     let MaterialLine::Sheets {
-        material,
+        stock,
         sheet_size,
         sheets,
         ..
@@ -419,91 +407,9 @@ fn sheet_stock_without_a_material_still_counts_sheets() {
     else {
         panic!("{:?}", list[0]);
     };
-    assert_eq!(*material, None);
+    assert_eq!(*stock, s);
     assert_eq!(*sheet_size, DVec2::new(96.0 * IN, 48.0 * IN));
     assert_eq!(*sheets, 2);
-}
-
-#[test]
-fn sheet_lines_split_by_sheet_size_and_merge_equal_sizes() {
-    let mut model = Model::new();
-    // The material's own sheet is 4 x 8 ft given width first.
-    let ply = material_with(
-        &mut model,
-        "Ply",
-        Stock::Sheet {
-            size: DEFAULT_SHEET_SIZE,
-        },
-    );
-    let full = add(&mut model, sheet("Full", 2.4384, 1.2192));
-    let square = add(&mut model, sheet("Square", 1.524, 1.524));
-    let list = materials_list(
-        &model,
-        &[
-            row("a", Some(ply), Some(full), v(1.0, 0.5, 0.01), 1),
-            row("b", Some(ply), None, v(1.0, 0.5, 0.01), 1),
-            row("c", Some(ply), Some(square), v(1.0, 0.5, 0.01), 1),
-        ],
-    );
-    let sizes: Vec<(DVec2, f64)> = list
-        .iter()
-        .map(|line| match line {
-            MaterialLine::Sheets {
-                sheet_size, area, ..
-            } => (*sheet_size, *area),
-            other => panic!("{other:?}"),
-        })
-        .collect();
-    // Ascending sheet size, longer side first: 1.524 x 1.524 before 2.4384 x 1.2192, and
-    // the material's sheet joins the stock item of the same size.
-    assert_eq!(
-        sizes,
-        vec![
-            (DVec2::new(1.524, 1.524), 0.5),
-            (DVec2::new(2.4384, 1.2192), 1.0),
-        ]
-    );
-}
-
-#[test]
-fn sheet_lines_order_by_material_then_size_then_thickness() {
-    let mut model = Model::new();
-    let oak = material_with(&mut model, "Oak", Stock::Board);
-    let big = add(&mut model, sheet("Big", 2.0, 1.0));
-    let small = add(&mut model, sheet("Small", 1.0, 1.0));
-    let rows = vec![
-        row("a", Some(oak), Some(big), v(0.5, 0.5, 0.02), 1),
-        row("b", Some(oak), Some(small), v(0.5, 0.5, 0.02), 1),
-        row("c", Some(oak), Some(small), v(0.5, 0.5, 0.01), 1),
-        row("d", None, Some(big), v(0.5, 0.5, 0.01), 1),
-        row("e", Some(oak), None, v(0.5, 0.5, 0.01), 1),
-    ];
-    let mut reversed = rows.clone();
-    reversed.reverse();
-    let list = materials_list(&model, &rows);
-    assert_eq!(materials_list(&model, &reversed), list);
-    assert!(matches!(list[0], MaterialLine::Boards { material: Some(m), .. } if m == oak));
-    let sheets: Vec<(Option<MaterialId>, DVec2, f64)> = list[1..]
-        .iter()
-        .map(|line| match line {
-            MaterialLine::Sheets {
-                material,
-                sheet_size,
-                thickness,
-                ..
-            } => (*material, *sheet_size, *thickness),
-            other => panic!("{other:?}"),
-        })
-        .collect();
-    assert_eq!(
-        sheets,
-        vec![
-            (None, DVec2::new(2.0, 1.0), 0.01),
-            (Some(oak), DVec2::new(1.0, 1.0), 0.01),
-            (Some(oak), DVec2::new(1.0, 1.0), 0.02),
-            (Some(oak), DVec2::new(2.0, 1.0), 0.02),
-        ]
-    );
 }
 
 #[test]
@@ -530,28 +436,26 @@ fn sheet_oversize_uses_the_stocks_sheet() {
 }
 
 #[test]
-fn a_row_naming_a_missing_stock_item_uses_its_material() {
+fn a_row_naming_a_missing_stock_item_counts_board_feet_by_its_material() {
     let mut model = Model::new();
-    let ply = material_with(
-        &mut model,
-        "Ply",
-        Stock::Sheet {
-            size: DVec2::new(1.0, 2.0),
-        },
-    );
+    let ply = material(&mut model, "Ply");
+    // 1 x 1 x 0.01 m = 0.01 m^3.
     let list = materials_list(
         &model,
         &[row("p", Some(ply), Some(StockId(42)), v(1.0, 1.0, 0.01), 1)],
     );
-    let MaterialLine::Sheets {
+    assert_eq!(list.len(), 1);
+    let MaterialLine::Boards {
         material,
-        sheet_size,
+        board_feet,
         ..
     } = &list[0]
     else {
         panic!("{:?}", list[0]);
     };
-    assert_eq!((*material, *sheet_size), (Some(ply), DVec2::new(2.0, 1.0)));
+    assert_eq!(*material, Some(ply));
+    let want = 0.01 / (IN * IN * IN) / 144.0;
+    assert!((board_feet - want).abs() < 1e-9, "{board_feet} vs {want}");
 }
 
 #[test]
@@ -610,11 +514,8 @@ fn a_cabinet_from_stock_end_to_end() {
     // 4 x 34 x 1.5 x 1.5 in = 306 in^3 = 2.125 board feet.
     assert_eq!(*material, Some(pine));
     assert!((board_feet - 2.125).abs() < 1e-9, "{board_feet}");
-    let MaterialLine::Sheets {
-        material, sheets, ..
-    } = &list[1]
-    else {
+    let MaterialLine::Sheets { stock, sheets, .. } = &list[1] else {
         panic!("{:?}", list[1]);
     };
-    assert_eq!((*material, *sheets), (Some(birch), 1));
+    assert_eq!((*stock, *sheets), (ply, 1));
 }

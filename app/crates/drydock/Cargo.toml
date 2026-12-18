@@ -14,12 +14,15 @@ links = ["egui-winit/links"]
 [dependencies]
 drydock-dae.workspace = true
 drydock-kernel.workspace = true
+drydock-library = { path = "../drydock-library" }
 drydock-mesh.workspace = true
+drydock-net.workspace = true
 drydock-view.workspace = true
 drydock-render.workspace = true
 drydock-update.workspace = true
 glam.workspace = true
 image.workspace = true
+serde_json = "1"
 eframe.workspace = true
 egui-wgpu.workspace = true
 egui-winit.workspace = true
@@ -39,9 +42,11 @@ winit = { version = "0.30", default-features = false, features = ["wayland-csd-a
 [target.'cfg(windows)'.dependencies]
 winit = { version = "0.30", default-features = false }
 
-# macOS only: the native app menu (About, Hide, Quit); safe API, no unsafe in our code
+# macOS only: the same winit egui-winit uses; no Linux features (docs/specs/m15-mac-compile.md),
+# and the native app menu (About, Hide, Quit); safe API, no unsafe in our code
 # (docs/adr/011-macos-app-menu.md).
 [target.'cfg(target_os = "macos")'.dependencies]
+winit = { version = "0.30", default-features = false }
 muda = { version = "0.17", default-features = false }
 
 [build-dependencies]
@@ -51,6 +56,7 @@ winresource.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 egui_kittest.workspace = true
+pollster.workspace = true
 usvg.workspace = true
 ed25519-dalek = { workspace = true }
 sha2.workspace = true

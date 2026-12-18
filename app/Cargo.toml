@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.13.4"
+version = "0.14.1"
 edition = "2024"
 # GPLv3 (ADR-007).
 license = "GPL-3.0-or-later"
@@ -51,7 +51,7 @@ proptest = "1"
 ed25519-dalek = { version = "3", default-features = false }
 # Update installer hashing (MIT OR Apache-2.0).
 sha2 = { version = "0.10", default-features = false }
-egui_kittest = "0.36"
+egui_kittest = { version = "0.36", features = ["wgpu"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

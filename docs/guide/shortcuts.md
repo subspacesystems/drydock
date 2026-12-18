@@ -77,6 +77,11 @@ Hold these keys while you use a tool; follow the link for the full story.
 - [Drawing](drawing.md): arrow keys lock to an axis, `Shift` locks the current direction.
 - [Orbit](navigation.md): `Shift` pans.
 
+
 ## On a Mac
 
-On a Mac, About, Hide and Quit (⌘Q) are in the Drydock menu in the menu bar, and Quit still asks about unsaved changes.
+On a Mac, `Ctrl` in this guide means ⌘ (Command). `Alt` in selection and Paint means ⌥ (Option).
+Move's copy toggle, Scale's about-center and Tape Measure's point guide use ⌥ instead of `Ctrl`.
+Menus show shortcuts with ⌘, ⇧ and ⌥.
+
+About, Hide and Quit (⌘Q) are in the Drydock menu in the menu bar, and Quit still asks about unsaved changes.
