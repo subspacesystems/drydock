@@ -488,6 +488,7 @@ mod real_window {
             );
         });
         wait_for("the main window", || !windows_named(TITLE).is_empty());
+        std::thread::sleep(Duration::from_millis(500));
         let main = windows_named(TITLE)[0];
         let (mx, my, mw, _mh) = geometry(main);
         let click = |x: i32, y: i32| {
@@ -507,6 +508,7 @@ mod real_window {
         wait_for("the View pop-up", || {
             !menu_windows("drydock-menu-View").is_empty()
         });
+        std::thread::sleep(Duration::from_millis(200));
         let view = menu_windows("drydock-menu-View")[0];
         let (vx, vy, vw, _vh) = geometry(view);
         // Find the Toolbars row by scanning down the menu: click the row whose pop-up opens.

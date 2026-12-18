@@ -77,10 +77,9 @@ impl Builder {
     fn material(&mut self, name: &str, color: [f32; 4]) -> MaterialId {
         self.m.add_material(
             km::Material {
-                stock: Default::default(),
                 name: name.to_string(),
-                color,
                 texture: None,
+                ..km::Material::new("", color)
             },
             &mut self.log,
         )
@@ -416,10 +415,9 @@ fn materials_convert_in_id_order() {
     let red = b.material("red", [1.0, 0.0, 0.0, 0.5]);
     let wood = b.m.add_material(
         km::Material {
-            stock: Default::default(),
             name: "wood".into(),
-            color: [0.6, 0.4, 0.2, 1.0],
             texture: Some("wood.jpg".into()),
+            ..km::Material::new("", [0.6, 0.4, 0.2, 1.0])
         },
         &mut b.log,
     );

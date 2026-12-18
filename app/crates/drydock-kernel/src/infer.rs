@@ -1329,7 +1329,7 @@ impl MaterialWalk<'_> {
             self.body(
                 BodyId::Definition(instance.definition),
                 xform * instance.transform,
-                instance.material.or(inherited),
+                model.effective_material(instance, inherited),
                 child_context,
                 def_path,
             );
@@ -1363,7 +1363,7 @@ impl MaterialWalk<'_> {
             self.body(
                 BodyId::Definition(instance.definition),
                 xform * instance.transform,
-                instance.material.or(inherited),
+                model.effective_material(instance, inherited),
                 child_context,
                 &mut Vec::new(),
             );
@@ -1376,7 +1376,7 @@ impl MaterialWalk<'_> {
         self.rest(
             BodyId::Definition(instance.definition),
             xform * instance.transform,
-            instance.material.or(inherited),
+            model.effective_material(instance, inherited),
             child_context,
             step + 1,
             steps,
@@ -1403,7 +1403,7 @@ pub fn material_in(
     let mut body = BodyId::Root;
     for &step in &path.steps {
         let instance = model.body(body)?.instance(step)?;
-        inherited = instance.material.or(inherited);
+        inherited = model.effective_material(instance, inherited);
         body = BodyId::Definition(instance.definition);
     }
     let mut walk = MaterialWalk {

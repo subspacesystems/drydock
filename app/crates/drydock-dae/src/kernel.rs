@@ -46,7 +46,6 @@ pub fn to_kernel(model: &Model) -> Result<km::Model, ConvertError> {
         };
         let id = cv.out.add_material(
             km::Material {
-                stock: Default::default(),
                 name,
                 color: [m.color[0], m.color[1], m.color[2], m.opacity],
                 texture: m

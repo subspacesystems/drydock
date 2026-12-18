@@ -67,10 +67,9 @@ fn square_ring() -> SweepPath {
 fn paint(model: &mut Model, f: FaceId) -> FaceMaterials {
     let mut edit = ModelEdit::new();
     let material = |name: &str| Material {
-        stock: Default::default(),
         name: name.into(),
-        color: [1.0; 4],
         texture: None,
+        ..Material::new("", [1.0; 4])
     };
     let a = model.add_material(material("a"), &mut edit);
     let b = model.add_material(material("b"), &mut edit);

@@ -10,3 +10,4 @@ One file per decision: `NNN-short-title.md` with Status, Context, Decision, Cons
 | [007](007-license.md) | License | Accepted |
 | [008](008-linux-window-decorations.md) | Linux window decorations (sctk-adwaita) | Accepted |
 | [009](009-winhttp-unsafe.md) | `unsafe` for the Windows update transport | Accepted |
+| [010](010-http-stack.md) | HTTP stack for non-Windows platforms | Accepted |
