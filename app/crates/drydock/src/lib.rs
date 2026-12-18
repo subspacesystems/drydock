@@ -70,6 +70,7 @@ pub mod update_ui;
 pub mod viewstate;
 pub mod window_icon;
 pub mod winmeta;
+#[path = "winpaths_impl.rs"]
 pub mod winpaths;
 
 /// One-line product banner.
