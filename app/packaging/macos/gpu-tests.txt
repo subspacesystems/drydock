@@ -21,4 +21,5 @@ drydock-render/tags_hidden_render
 drydock-render/texture_cache
 drydock-render/texture_untinted
 drydock-render/viewport_colors
+drydock/mac_screenshots
 drydock/print_setup_render

@@ -37,6 +37,11 @@ the same gates as Drydock's own test oracle:
 The advisories job checks RustSec separately, because a new advisory can fail it without any code
 change. The Windows job builds the program and runs the tests that need no graphics adapter.
 
+The macOS jobs run separately from `ci.yml` on pushes to `main` and by hand. `.github/workflows/macos.yml`
+builds and tests on an Apple silicon runner; `.github/workflows/macos-screenshots.yml` renders the UI
+screenshot set. Download the `macos-screenshots` artifact (the PNGs and `index.md`) from the workflow
+run page.
+
 ## Update signing key
 
 Windows builds check for updates at
