@@ -1,4 +1,4 @@
-# Native model file, version 10
+# Native model file, version 11
 
 The native file stores a whole `Model` (`drydock-kernel`, `src/model.rs`): materials,
 definitions, and for the root and every definition its geometry (vertices, edges, faces,
@@ -39,7 +39,8 @@ Then, one per line:
 |---|---|
 | `material <id> <r> <g> <b> <a> <name> <texture>` | sRGB color with straight alpha (alpha is opacity); `name` is a string; `texture` is a string (image path relative to the model file) or `-`; in version 3 a texture is followed by its width and height in meters |
 | `material <id> <r> <g> <b> <a> <name> <texture> <width> <height>` | (version 3) the material's texture and the size one copy of it covers, in meters; both finite and `> 0` |
-| `stock <material id> sheet <width> <height>` | (version 9) the material's stock is sheets of that size, in meters, both finite and `> 0`; the material must already exist; at most one per material; a material without one is stock `Board` |
+| `material <id> <r> <g> <b> <a> <name> library <sha256> <file> <width> <height>` | (version 11) a library texture (`drydock_kernel::model::TextureBlob`, `docs/specs/m14-library-texture-ref.md`): the SHA-256 of the image (64 lowercase hex digits) and its file name in the library item (not empty, at most 256 bytes, no control characters), both quoted strings, then the size as for other textures; the library and item are the material's `source material` record; this computer's copy of the image is not saved. A library component's own textures are written the same way, the material's `source` naming the component item (`docs/specs/m14-library-component-textures.md`) |
+| `stock <material id> sheet <width> <height>` | (versions 9 and 10) once a material's sheet size; now read and ignored, never written (materials have no stock type since `docs/specs/m14-material-no-stock-type.md`; a part is counted in sheets by its sheet stock item); the material must already exist; at most one per material |
 | `definition <id> <kind> <name>` | `kind` is `component` or `group`; the new definition's body is empty |
 | `source definition <id> <library> <item> <version>` / `source material <id> <library> <item> <version>` / `source stock <id> <library> <item> <version>` | (version 10) the library item the definition, material or stock item was inserted from (`drydock_kernel::meta::Source`, `docs/specs/m14-format-source-attr.md`; for a stock item its `source` field, `docs/specs/m14-stock-items.md`): three strings, the library's stable id, the item's id in that library and its version; the definition, material or stock item must already exist; at most one per definition, material and stock item; anywhere before `end` |
 | `stockitem <id> board <thickness> <width> <grain> <material> <name> <nominal> [<length>]...` | (version 10) a board stock item (`drydock_kernel::stock_items::StockItem`, `docs/specs/m14-stock-items.md`): actual thickness and width in meters; `grain` is `length`, `width` or `none`; `material` is a material id or `-`; `name` and `nominal` are strings; then zero or more lengths in meters, in the item's order; the material must already exist; anywhere before `end` |
@@ -90,9 +91,8 @@ A `background` record has exactly 12 tokens, its flags are `on` or `off` and its
 finite reals, else it is a bad field; a second one is a bad field too.
 A `stock` record has exactly 5 tokens, a `u64` id, the bare word `sheet` and two finite
 reals, else it is a bad field; a second `stock` record for the same material is a bad field
-too. A material that doesn't exist yet is rejected (`MissingMaterial`), and a size the
-model refuses (non-finite, or not positive on both axes) is rejected (`BadStock`). Files of
-version 8 and older load every material as `Board`.
+too. A material that doesn't exist yet is rejected (`MissingMaterial`). The two sizes are
+not checked further, and the record changes nothing: the model reads as if it weren't there.
 A `source` record has exactly 6 tokens: the bare word `definition`, `material` or `stock`, a
 `u64` id and three quoted strings, else it is a bad field; a second `source` record for the
 same definition, material or stock item is a bad field too. A definition, material or stock
@@ -134,14 +134,27 @@ color channel below 0 or above 1) are rejected with `BadSettings`.
 
 In versions 1 and 2 the material record has exactly 8 tokens and a texture's size reads as
 `1` by `1` meters. In version 3 a material with a texture has exactly 10 tokens; without
-one it has 8 and the texture token is `-`. Any other shape is a bad field. A size the
-model refuses (non-finite or not positive) is rejected.
+one it has 8 and the texture token is `-`. In version 11 a material record has 8, 10 or 12
+tokens: the 12-token form needs the bare word `library`, then two quoted strings and two
+reals, and the blob must have a 64 lowercase hex digit hash and a valid file name (else it
+is a bad field). Any other shape is a bad field, including an unquoted hash or file name
+and a bad hash. A size the model refuses (non-finite or not positive) is rejected.
+
+After a version 10 file is read (and only then), every material that has a `source
+material` record and an own texture whose path ends in a library texture file becomes a
+library texture: splitting the path on `/` and `\`, its last four parts must be `library`,
+`files`, `textures` and `<hash>.<ext>`, where `<hash>` is 64 lowercase hex digits and
+`<ext>` is exactly `png`, `jpg` or `jpeg`; the texture gets the blob
+`TextureBlob { sha256: <hash>, file: "<hash>.<ext>" }`, keeps its path as read and its
+size. Every other texture stays as it was. Saving the converted model writes version 11
+without the path.
 
 ## What writers produce
 Exactly this order, one space between tokens, every line ending in `\n`:
-1. the header, with the lowest version that holds the model: `10` when a definition or
-   material has a source, a definition has an attribute, or the model has a stock item; else `9` when a material's stock
-   is a sheet; else `8` when the background settings differ from their defaults; else `7`
+1. the header, with the lowest version that holds the model: `11` when a material's texture
+   is a library texture; else `10` when a definition or
+   material has a source, a definition has an attribute, or the model has a stock item
+   (`9` is never written); else `8` when the background settings differ from their defaults; else `7`
    when the model has a tag;
    else `6` when a body has a curve;
    else `5` when the length format differs from its default (inches, 2 places); else `4` when the geolocation or
@@ -151,8 +164,8 @@ Exactly this order, one space between tokens, every line ending in `\n`:
 2. `geolocation`, then `sun`, then `units`, then `background`, each only when it differs
    from its default;
 3. `material` records, ascending id; in version 3 a texture also writes its width and
-   height; a `stock` record follows its `material`, only for a material whose stock is a
-   sheet; then, for a material with a source, its `source material` record;
+   height; then, for a material with a source, its `source material` record (no `stock`
+   records);
 4. `stockitem` records, ascending id; each is followed by its `source stock` record if it has
    a source;
 5. `definition` records, ascending id; each is followed by its `source definition` record if
@@ -186,7 +199,8 @@ the target. If anything fails, the temporary file is removed and the target is u
 - 6 (M7): adds `curve` records.
 - 7 (M10): adds `tag` and `tagged` records.
 - 8 (M10): adds the `background` record.
-- 9 (M14): adds the `stock` record.
+- 9 (M14): adds the `stock` record (read and ignored since materials lost their stock type; no writer produces version 9 any more).
 - 10 (M14): adds the `source`, `attr`, `stockitem`, `madefrom`, `board` and `panel` records.
+- 11 (M14): adds library textures (the library form of the material record); version 10 files' library cache paths are read as library textures; a library component's textures are written the same way, with the material's `source` naming the component item.
 
 A later version may add records; a reader for version N reads every version up to N.

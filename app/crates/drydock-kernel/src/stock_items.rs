@@ -11,9 +11,16 @@
 
 use std::collections::BTreeMap;
 
-use crate::board::PartParams;
+use glam::DVec3;
+
+use crate::board::{
+    EndCut, PartParams, board_corners, board_size_for_item, params_match, restock_params,
+};
 use crate::meta::{Source, source_is_good};
-use crate::model::{DefinitionId, MaterialId, Model, ModelEdit, ModelError, ModelRecord};
+use crate::model::{
+    BodyId, DefinitionId, Instance, MaterialId, Model, ModelEdit, ModelError, ModelRecord,
+};
+use crate::topology::{TopoError, VertexId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct StockId(pub u64);
@@ -102,6 +109,26 @@ impl StockItem {
     }
 }
 
+/// `base` if no stock item has that name, else `base 2`, `base 3`, ... (the first free one).
+/// Leading and trailing whitespace of `base` is dropped; an empty or blank `base` counts as
+/// `Stock`. Used when a copy brings a stock item into a model that has a different item of
+/// that name (`docs/specs/m14-copy-stock-board.md`).
+pub fn unique_stock_name(model: &Model, base: &str) -> String {
+    let base = base.trim();
+    let base = if base.is_empty() { "Stock" } else { base };
+    if !model.stock_items().any(|(_, item)| item.name == base) {
+        return base.to_string();
+    }
+    let mut n = 2;
+    loop {
+        let candidate = format!("{base} {n}");
+        if !model.stock_items().any(|(_, item)| item.name == candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
 /// Whether the item's name and sizes are good: the name is not empty and not only
 /// whitespace (`char::is_whitespace`); the thickness, a board's width and each of its lengths,
 /// and a sheet's length and width are finite and > 0; a board lists at most
@@ -121,35 +148,6 @@ pub fn stock_item_is_good(item: &StockItem) -> bool {
                 && lengths.iter().all(|length| positive(*length))
         }
         StockKind::Sheet { length, width } => positive(*length) && positive(*width),
-    }
-}
-
-/// Whether replacing `from` with `to` changes the item's kind or a size: its thickness, a
-/// board's width, or a sheet's length or width. A board's listed lengths don't count.
-fn stock_size_changed(from: &StockItem, to: &StockItem) -> bool {
-    if from.thickness != to.thickness {
-        return true;
-    }
-    match (&from.kind, &to.kind) {
-        (
-            StockKind::Board {
-                width: from_width, ..
-            },
-            StockKind::Board {
-                width: to_width, ..
-            },
-        ) => from_width != to_width,
-        (
-            StockKind::Sheet {
-                length: from_length,
-                width: from_width,
-            },
-            StockKind::Sheet {
-                length: to_length,
-                width: to_width,
-            },
-        ) => from_length != to_length || from_width != to_width,
-        _ => true,
     }
 }
 
@@ -286,6 +284,27 @@ impl Model {
         self.stock_store().made_from.get(&definition).copied()
     }
 
+    /// The material of the stock item the definition is made from: `None` when it is made
+    /// from nothing, or the item has no material.
+    pub fn stock_material(&self, definition: DefinitionId) -> Option<MaterialId> {
+        let stock = self.made_from(definition)?;
+        self.stock_item(stock)?.material
+    }
+
+    /// The material an instance gives its own faces and what it contains: its own material,
+    /// else its definition's stock material, else `inherited` (what the instance it sits in
+    /// passes down). Faces with a material of their own keep it; callers apply that.
+    pub fn effective_material(
+        &self,
+        instance: &Instance,
+        inherited: Option<MaterialId>,
+    ) -> Option<MaterialId> {
+        instance
+            .material
+            .or_else(|| self.stock_material(instance.definition))
+            .or(inherited)
+    }
+
     /// Every (definition, stock item) "made from" pair, ascending definition id.
     pub fn made_from_entries(&self) -> impl Iterator<Item = (DefinitionId, StockId)> + '_ {
         self.stock_store()
@@ -318,8 +337,13 @@ impl Model {
         Ok(id)
     }
 
-    /// Replace the item as one record; nothing when it is unchanged. Errors (nothing
-    /// changes): `MissingStock`, `BadStockItem`, `BadSource`, `MissingMaterial`.
+    /// Replace the item; nothing when it is unchanged. Board and panel definitions made from
+    /// it follow a new size in the same edit (`docs/specs/m14-board-restock.md`): values that
+    /// no longer fit are cut down (`board::restock_params`), definitions whose values come to
+    /// match are merged into the lowest id, and each box is regenerated in place. Errors
+    /// (nothing changes): `MissingStock`, `BadStockItem`, `BadSource`, `MissingMaterial`;
+    /// then `StockInUse` when the kind changes while a board or panel is made from it;
+    /// `BadBoard` when some board's values would not fit (end cuts that meet).
     pub fn set_stock_item(
         &mut self,
         id: StockId,
@@ -334,10 +358,146 @@ impl Model {
         if from == item {
             return Ok(());
         }
-        let record = StockRecord::SetStock { id, from, to: item };
-        self.apply(&ModelRecord::Stock(record.clone()))?;
-        log.records.push(ModelRecord::Stock(record));
-        Ok(())
+        let definitions: Vec<DefinitionId> = self
+            .stock_store()
+            .boards()
+            .keys()
+            .filter(|definition| self.stock_store().made_from.get(definition) == Some(&id))
+            .copied()
+            .collect();
+        if definitions.is_empty() {
+            let record = StockRecord::SetStock { id, from, to: item };
+            self.apply(&ModelRecord::Stock(record.clone()))?;
+            log.records.push(ModelRecord::Stock(record));
+            return Ok(());
+        }
+        let mut local = ModelEdit::new();
+        let outcome = (|| -> Result<(), ModelError> {
+            let mut cut_down: Vec<(DefinitionId, PartParams)> = Vec::new();
+            let mut left: Vec<DefinitionId> = Vec::new();
+            for definition in &definitions {
+                let values = self
+                    .board_params(*definition)
+                    .expect("definition has values")
+                    .clone();
+                let is_box = self
+                    .body(BodyId::Definition(*definition))
+                    .is_some_and(|body| {
+                        let geometry = body.geometry();
+                        geometry.vertex_count() == 8
+                            && geometry.edge_count() == 12
+                            && geometry.face_count() == 6
+                    });
+                if !is_box {
+                    self.turn_freeform(*definition, &mut local)?;
+                } else if restock_params(&values, &item) != values {
+                    let record = ModelRecord::Stock(StockRecord::SetBoard {
+                        definition: *definition,
+                        from: Some(values.clone()),
+                        to: None,
+                    });
+                    self.apply(&record)?;
+                    local.records.push(record);
+                    cut_down.push((*definition, values));
+                    left.push(*definition);
+                } else {
+                    left.push(*definition);
+                }
+            }
+            let record = ModelRecord::Stock(StockRecord::SetStock {
+                id,
+                from: from.clone(),
+                to: item.clone(),
+            });
+            self.apply(&record)?;
+            local.records.push(record);
+            for (definition, old_values) in &cut_down {
+                let new_values = restock_params(old_values, &item);
+                let record = ModelRecord::Stock(StockRecord::SetBoard {
+                    definition: *definition,
+                    from: None,
+                    to: Some(new_values),
+                });
+                self.apply(&record)?;
+                local.records.push(record);
+            }
+            let mut survivors: Vec<(DefinitionId, PartParams)> = Vec::new();
+            let mut merged: Vec<(DefinitionId, DefinitionId)> = Vec::new();
+            for definition in &left {
+                let values = self
+                    .board_params(*definition)
+                    .expect("definition has values")
+                    .clone();
+                match survivors
+                    .iter()
+                    .find(|(_, other)| params_match(other, &values))
+                {
+                    Some((target, _)) => merged.push((*definition, *target)),
+                    None => survivors.push((*definition, values)),
+                }
+            }
+            for (definition, target) in &merged {
+                for (body, instance_id) in self.instances_of(*definition) {
+                    let mut instance = self
+                        .body(body)
+                        .and_then(|body| body.instance(instance_id))
+                        .cloned()
+                        .expect("instance listed");
+                    instance.definition = *target;
+                    self.set_instance(body, instance_id, instance, &mut local)?;
+                }
+                if !self.remove_board_definition(*definition, &mut local)? {
+                    self.turn_freeform(*definition, &mut local)?;
+                }
+            }
+            for (definition, _) in &survivors {
+                let values = self
+                    .board_params(*definition)
+                    .expect("definition has values")
+                    .clone();
+                let size = self.board_size(&values)?;
+                let ends = match &values {
+                    PartParams::Board(board) => board.ends,
+                    PartParams::Panel(_) => [EndCut::SQUARE; 2],
+                };
+                let corners = board_corners(size, &ends);
+                let body = BodyId::Definition(*definition);
+                let current: Vec<(VertexId, DVec3)> = self
+                    .body(body)
+                    .expect("definition body")
+                    .geometry()
+                    .vertices()
+                    .map(|(id, vertex)| (id, vertex.position))
+                    .collect();
+                let moves: Vec<(VertexId, DVec3)> = current
+                    .into_iter()
+                    .zip(corners)
+                    .filter(|((_, position), corner)| position != corner)
+                    .map(|((id, _), corner)| (id, corner))
+                    .collect();
+                if moves.is_empty() {
+                    continue;
+                }
+                self.edit_geometry(body, &mut local, |ctx, edit| -> Result<(), TopoError> {
+                    for (id, position) in moves {
+                        ctx.set_vertex_position(id, position, edit)?;
+                    }
+                    Ok(())
+                })?
+                .map_err(ModelError::Topo)?;
+            }
+            Ok(())
+        })();
+        match outcome {
+            Ok(()) => {
+                log.records.extend(local.records);
+                Ok(())
+            }
+            Err(error) => {
+                let _ = self.apply_edit(&local.inverse());
+                Err(error)
+            }
+        }
     }
 
     /// Remove the item: first clear "made from" on every definition made from it (ascending
@@ -435,14 +595,27 @@ impl Model {
                 if stored != from {
                     return Err(ModelError::Mismatch);
                 }
-                if stock_size_changed(from, to)
-                    && self
-                        .stock_store()
-                        .boards()
-                        .keys()
-                        .any(|definition| self.stock_store().made_from.get(definition) == Some(id))
-                {
-                    return Err(ModelError::StockInUse(*id));
+                let definitions: Vec<DefinitionId> = self
+                    .stock_store()
+                    .boards()
+                    .keys()
+                    .filter(|definition| self.stock_store().made_from.get(definition) == Some(id))
+                    .copied()
+                    .collect();
+                if !definitions.is_empty() {
+                    if matches!(&from.kind, StockKind::Board { .. })
+                        != matches!(&to.kind, StockKind::Board { .. })
+                    {
+                        return Err(ModelError::StockInUse(*id));
+                    }
+                    for definition in definitions {
+                        let values = self
+                            .stock_store()
+                            .boards()
+                            .get(&definition)
+                            .expect("listed with values");
+                        board_size_for_item(values, to)?;
+                    }
                 }
                 self.stock_store_mut().items.insert(*id, to.clone());
                 Ok(())

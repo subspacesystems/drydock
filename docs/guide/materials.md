@@ -8,9 +8,11 @@ The Paint Bucket tool has key `B` and the toolbar label Paint Bucket. Click a fa
 
 ## The Materials panel
 
-View > Materials opens the Materials panel. It shows a list with a color swatch for each material. Click one to make it the Paint Bucket's current material. New... and Edit... open a form with a name, color, opacity, an image file for a texture, and the image's real width and height in the model's unit. Purge removes the materials that nothing uses.
+View > Materials opens the Materials panel. It shows a list with a color swatch for each material. Click one to make it the Paint Bucket's current material. New... and Edit... open a form with a name, color, opacity, an image file for a texture, and the image's real width and height in the model's unit. A material is only a look, so it can be used for any part; whether a part is bought as boards or sheets comes from its stock item (see [stock](stock.md)). Purge removes the materials that nothing uses.
 
 ## Textures
+
+When a material has a texture image, faces show the image's own colors; the color is the swatch and what shows when there is no image.
 
 View > Texture Position opens a panel to move, turn and scale the texture on the selected face. It has fields such as Move X, Move Y, Turn in degrees, Scale X and Scale Y. The texture stays on that face while you work with the rest of the model.
 
