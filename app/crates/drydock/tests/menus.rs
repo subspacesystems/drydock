@@ -329,3 +329,26 @@ fn help_menu_still_opens_about() {
     h.run();
     assert_eq!(*seen.borrow(), vec![Action::About]);
 }
+
+#[test]
+fn clicking_an_open_menu_title_closes_it() {
+    let seen = Seen::default();
+    let mut h = harness(MenuState::default(), &seen);
+    open(&mut h, "File");
+    assert!(h.query_by_label("Exit").is_some());
+    open(&mut h, "File");
+    assert!(h.query_by_label("Exit").is_none());
+}
+
+#[test]
+fn clicking_a_hover_opened_title_later_closes_it() {
+    let seen = Seen::default();
+    let mut h = harness(MenuState::default(), &seen);
+    open(&mut h, "Help");
+    h.get_by_label("File").hover();
+    h.run();
+    assert!(h.query_by_label("Exit").is_some());
+    h.run_steps(2);
+    open(&mut h, "File");
+    assert!(h.query_by_label("Exit").is_none());
+}

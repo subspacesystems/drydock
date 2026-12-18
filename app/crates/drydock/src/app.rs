@@ -223,6 +223,9 @@ pub struct App {
     export_note: Option<String>,
     /// The updater and its windows; `None` where updating is not supported.
     updates: Option<UpdateUi>,
+    /// The native macOS application menu, once installed.
+    #[cfg(target_os = "macos")]
+    native_menu: Option<drydock::app_menu_mac::NativeAppMenu>,
     save_dialog: Option<SaveDialog>,
     /// A destructive action waiting for the Save/Discard/Cancel question.
     confirm: Option<PendingAction>,
@@ -302,6 +305,14 @@ impl App {
         let print_setup_texts =
             PrintSetupTexts::for_view(&print_settings.bed, print_settings.overhang_degrees);
         let updates = update_ui_for_new();
+        #[cfg(target_os = "macos")]
+        let native_menu = {
+            let menu = drydock::app_menu_mac::install(&cc.egui_ctx, update_ui::supported());
+            if menu.is_some() {
+                drydock::app_menu::set_installed(&cc.egui_ctx, true);
+            }
+            menu
+        };
         let dialog_hook = std::env::var("DRYDOCK_OPEN_DIALOG").unwrap_or_default();
         let about_open = dialog_hook == "about";
         let group_open = dialog_hook == "group";
@@ -357,6 +368,8 @@ impl App {
             export_options: Vec::new(),
             export_note: None,
             updates,
+            #[cfg(target_os = "macos")]
+            native_menu,
             save_dialog: None,
             confirm: None,
             app_confirm: None,
@@ -3551,6 +3564,19 @@ impl eframe::App for App {
         self.poll_loading(&ctx, frame);
         self.poll_texture_job(&ctx, frame);
         self.sync_print_report();
+        #[cfg(target_os = "macos")]
+        {
+            let chosen = self
+                .native_menu
+                .as_ref()
+                .map(|menu| menu.poll())
+                .unwrap_or_default();
+            for item in chosen {
+                if let Some(action) = drydock::app_menu::action(item) {
+                    self.apply(action, &ctx, frame);
+                }
+            }
+        }
 
         let mut menu_action = None;
         let mut toolbars_changed = false;

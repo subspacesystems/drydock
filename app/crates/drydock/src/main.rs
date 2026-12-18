@@ -197,6 +197,15 @@ fn main() -> ExitCode {
         ),
         ..Default::default()
     };
+    #[cfg(target_os = "macos")]
+    let options = {
+        use egui_winit::winit::platform::macos::EventLoopBuilderExtMacOS as _;
+        let mut options = options;
+        options.event_loop_builder = Some(Box::new(|builder| {
+            builder.with_default_menu(false);
+        }));
+        options
+    };
     let file = args.file;
     let result = eframe::run_native(
         "drydock",
