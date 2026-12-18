@@ -61,13 +61,15 @@ pub fn probe_gpu() -> GpuReport {
             &format!("{:?}", info.device_type),
         ));
     }
-    let usable = match pollster::block_on(
-        instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
-    ) {
-        Ok(adapter) => pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-            .is_ok(),
-        Err(_) => false,
-    };
+    let usable =
+        match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        {
+            Ok(adapter) => {
+                pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                    .is_ok()
+            }
+            Err(_) => false,
+        };
     GpuReport {
         adapters: lines,
         usable,
