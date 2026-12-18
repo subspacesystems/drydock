@@ -1,0 +1,67 @@
+# Renders the macOS UI screenshot set (the main window, two open menus and the main dialogs) on
+# an Apple silicon runner and uploads the PNGs and index as one artifact, so reviewers without a
+# Mac can see the UI. It is separate from macos.yml and ci.yml so the screenshots only use runner
+# minutes on pushes to main and manual runs, never on pull requests.
+name: macOS screenshots
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  screenshots:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain (app/rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: app
+      - name: fetch
+        run: cargo fetch --locked
+      - name: Render screenshots
+        env:
+          SHOT_DIR: ${{ runner.temp }}/shots
+        run: |
+          cargo run --locked -p drydock --example mac_shots -- "$SHOT_DIR"
+          if [ -f "$SHOT_DIR/index.md" ]; then
+            cat "$SHOT_DIR/index.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          count=$(find "$SHOT_DIR" -maxdepth 1 -name '*.png' 2>/dev/null | wc -l | tr -d ' ')
+          if [ "$count" -eq 0 ]; then
+            echo "No screenshots were rendered: the runner has no usable graphics adapter." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Download the \`macos-screenshots\` artifact from this run page: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: List screenshots
+        if: always()
+        run: |
+          find "$RUNNER_TEMP/shots" -maxdepth 1 -name '*.png' 2>/dev/null | sort || true
+      # The artifact is downloaded from the workflow run page.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-screenshots
+          path: ${{ runner.temp }}/shots
+          retention-days: 14
+          if-no-files-found: warn

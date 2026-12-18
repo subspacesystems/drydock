@@ -53,6 +53,7 @@ winresource.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 egui_kittest.workspace = true
+pollster.workspace = true
 usvg.workspace = true
 ed25519-dalek = { workspace = true }
 sha2.workspace = true
