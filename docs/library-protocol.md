@@ -16,9 +16,12 @@ the app ships with one official library. The app side lives in the `drydock-libr
   does not know is skipped (left out of lists, refused if asked for by id). A server may add
   fields, add kinds and add endpoints without a new protocol version; it never renames,
   retypes or removes a field of version 1.
-- **Status codes:** `200` with the body below; `404` for an unknown item, version or blob; any
-  other status is a failure the client reports as "the library is not available". Redirects
-  (for example from a blob to a file host) are followed by the transport, over HTTPS only.
+- **Status codes:** `200` with the body below; `404` for an unknown item or version; for a blob, a
+  well-formed hash always gets a redirect `307` to the file host without looking the blob up, a
+  malformed hash gets `400`, and the `404` may come from the host the server redirects to. A client
+  that follows redirects sees the same result either way. Any other status is a failure the client
+  reports as "the library is not available". Redirects (for example from a blob to a file host) are
+  followed by the transport, over HTTPS only.
 - **Limits** (the client enforces them whatever the server says):
   - a manifest (the JSON of one version) is at most **64 KiB**;
   - a blob is at most **32 MiB**;
@@ -96,7 +99,8 @@ One version's manifest, which never changes.
 
 ### `GET /v1/blobs/{sha256}`
 The bytes of one file, which never change either, so a client may keep a blob forever. The server
-may answer with a redirect.
+answers with a `307` redirect to the file host without looking the blob up; a malformed hash gets
+`400`. The client follows redirects over HTTPS only (see above).
 
 ## The manifest (one version)
 ```json
@@ -121,11 +125,28 @@ may answer with a redirect.
   with `texture_size_m` (`[width, height]` in meters one tile covers, both positive; each needs
   the other); optional strings `wood.species`, `wood.cut` and `finish`.
 - **stock:** no model file; the app builds the box. Attributes: `nominal` (required, a name such
-  as `"2x4"`); `thickness_m` and `width_m` (required, the actual cross-section in meters,
-  positive); **exactly one** of `lengths_m` (a non-empty list of standard lengths in meters, for
-  boards) and `sheet_size_m` (`[length, width]` in meters, for sheet goods); `grain`
-  (`length`, `width` or `none`); optional `default_material` (an item id). The region is the
-  item's `region` field, not an attribute.
+  as `"2x4"`); `thickness_m` (required, the actual thickness in meters, positive); **exactly one**
+  of `lengths_m` (a non-empty list of standard lengths in meters, for boards) and `sheet_size_m`
+  (`[length, width]` in meters, for sheet goods). `width_m` is for lumber only: the actual width
+  in meters, required for a stock item with `lengths_m`; a sheet's width is `sheet_size_m[1]`,
+  and a server rejects a sheet that has `width_m`. `grain` is required and has no default
+  (`length`, `width` or `none`); optional `default_material` (an item id). A `region` attribute
+  is an error; the region is the item's `region` field.
+
+## Server behavior (informative)
+
+This section is informative: a client still treats any status other than `200` or `404` as "the
+library is not available", so another server may differ.
+
+- **Error body:** `{"error": <code>, "message": <text>}`, where `error` is one of `bad_request`,
+  `not_found` and `internal`.
+- **`400` cases:** a malformed item id, version or hash; a duplicate or over-long query parameter;
+  a `limit` of 0 or non-digits; a `cursor` from a different query.
+- **Page size:** the official server defaults `limit` to 50 and clamps it to 200; 100 items per
+  page is the client's own cap.
+- **Categories:** an unknown `kind` returns an empty tree, not an error.
+- **Empty fields:** the server writes `description` and `category` as `""` when empty, `base`,
+  `notice` and `next` as `null`, `children` as `[]`; empty and absent mean the same thing.
 
 ## What a client must check
 1. Parse JSON strictly where this page says a value is required (ids, hashes, version numbers,
@@ -141,3 +162,46 @@ may answer with a redirect.
 ## Privacy
 A client sends only the request and the fixed `User-Agent`. A search is sent to the library the
 user is searching and no other. There are no accounts and no telemetry in version 1.
+
+## Trying a library locally
+
+The `drydock-library` crate ships an example server with sample data, so a developer can try the
+library panel without the official service:
+
+```
+cargo run -p drydock-library --example test_server -- --port 4000
+```
+
+The port is optional; without `--port` the server picks a free one. It prints the root URL on
+stdout, such as `Library test server listening on http://127.0.0.1:4000`, and serves until it is
+stopped.
+
+Point the app at it with `DRYDOCK_LIBRARY_URL`:
+
+```
+DRYDOCK_LIBRARY_URL=http://127.0.0.1:4000 cargo run -p drydock
+```
+
+Plain `http://` works for any host with a test library named by `DRYDOCK_LIBRARY_URL` (on Linux
+and Windows). It is not encrypted, so use it only on a network you trust. The official library and
+updates are `https://` only, and an `https://` address is never redirected to `http://`. The app
+caches the items under the library's own id, `local-test`, so they never mix with the official
+library's cache. Unset or blank, the variable leaves the official library in use.
+
+The example is test data for developers, not a published library. It holds these items:
+
+| Id | Kind | Category |
+| --- | --- | --- |
+| `component/furniture/legs/round-leg` | component | `Furniture/Legs` |
+| `component/furniture/legs/square-leg` | component | `Furniture/Legs` |
+| `component/hardware/hinges/butt-hinge` | component | `Hardware/Hinges` |
+| `material/metal/brass` | material | `Metal` |
+| `material/paint/blue` | material | `Paint` |
+| `material/wood/birch-ply` | material | `Wood` |
+| `material/wood/pine` | material | `Wood` |
+| `material/wood/walnut` | material | `Wood` |
+| `stock/us/lumber/1x4-pine` | stock | `Lumber` |
+| `stock/us/sheet/ply-3-4` | stock | `Sheet goods` |
+
+The stock items name a default material with `default_material`, and the legs and the hinge carry
+a material in their model file. Every item's `thumb.png` is a 128 px picture of the item.

@@ -104,10 +104,9 @@ fn run_op(m: &mut Model, op: &Op, draws: &mut u32, log: &mut ModelEdit) -> Resul
         Op::AddMaterial => {
             m.add_material(
                 Material {
-                    stock: Default::default(),
                     name: format!("m{}", m.materials().count()),
-                    color: [0.2, 0.4, 0.6, 1.0],
                     texture: None,
+                    ..Material::new("", [0.2, 0.4, 0.6, 1.0])
                 },
                 log,
             );
@@ -116,10 +115,9 @@ fn run_op(m: &mut Model, op: &Op, draws: &mut u32, log: &mut ModelEdit) -> Resul
         Op::SetMaterial(i) => {
             let id = pick_material(m, *i);
             let mut mat = m.material(id).cloned().unwrap_or(Material {
-                stock: Default::default(),
                 name: String::new(),
-                color: [0.0; 4],
                 texture: None,
+                ..Material::new("", [0.0; 4])
             });
             mat.color[0] += 0.125;
             mat.texture = Some(Texture::from(format!("t{i}.png").as_str()));

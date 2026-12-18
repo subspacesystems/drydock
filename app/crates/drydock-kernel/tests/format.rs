@@ -34,19 +34,17 @@ fn sample(stale: bool) -> Model {
     let mut log = ModelEdit::new();
     let brick = m.add_material(
         Material {
-            stock: Default::default(),
             name: "Brick \"red\"".into(),
-            color: [0.5, 0.25, 0.125, 1.0],
             texture: Some("tex\\brick.png".into()),
+            ..Material::new("", [0.5, 0.25, 0.125, 1.0])
         },
         &mut log,
     );
     let glass = m.add_material(
         Material {
-            stock: Default::default(),
             name: "Glass".into(),
-            color: [0.1, 0.2, 0.3, 0.4],
             texture: None,
+            ..Material::new("", [0.1, 0.2, 0.3, 0.4])
         },
         &mut log,
     );
@@ -295,10 +293,9 @@ fn escapes_strings() {
     let name = "a\\b\"c\nd\re\tf\u{0}g\u{1f}h\u{7f}i é 日本 \u{1F600} \u{80}";
     m.add_material(
         Material {
-            stock: Default::default(),
             name: name.into(),
-            color: [1.0; 4],
             texture: Some(" spaced path/x.png ".into()),
+            ..Material::new("", [1.0; 4])
         },
         &mut log,
     );
@@ -322,10 +319,9 @@ fn non_finite_numbers_are_not_written() {
     let mut log = ModelEdit::new();
     m.add_material(
         Material {
-            stock: Default::default(),
             name: "x".into(),
-            color: [0.0, 0.0, f32::INFINITY, 1.0],
             texture: None,
+            ..Material::new("", [0.0, 0.0, f32::INFINITY, 1.0])
         },
         &mut log,
     );
@@ -375,10 +371,9 @@ fn reading_sets_id_counters() {
     let mut log = ModelEdit::new();
     let mat = m.add_material(
         Material {
-            stock: Default::default(),
             name: "n".into(),
-            color: [1.0; 4],
             texture: None,
+            ..Material::new("", [1.0; 4])
         },
         &mut log,
     );

@@ -15,7 +15,7 @@ use std::time::Instant;
 use windows::Win32::Networking::WinHttp::{
     ERROR_WINHTTP_HEADER_NOT_FOUND, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
     WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_ADDREQ_FLAG_ADD, WINHTTP_ADDREQ_FLAG_REPLACE,
-    WINHTTP_FLAG_SECURE, WINHTTP_OPTION_REDIRECT_POLICY,
+    WINHTTP_FLAG_SECURE, WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_REDIRECT_POLICY,
     WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP, WINHTTP_QUERY_CONTENT_LENGTH,
     WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders,
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
@@ -25,19 +25,27 @@ use windows::Win32::Networking::WinHttp::{
 use windows::core::{Error, PCWSTR};
 
 use crate::net::{
-    BodyBudget, CHUNK_BYTES, CONNECT_TIMEOUT_MS, GET_TOTAL_TIMEOUT, HttpsUrl, RECEIVE_TIMEOUT_MS,
+    BodyBudget, CHUNK_BYTES, CONNECT_TIMEOUT_MS, GET_TOTAL_TIMEOUT, ParsedUrl, RECEIVE_TIMEOUT_MS,
     RESOLVE_TIMEOUT_MS, SEND_TIMEOUT_MS, USER_AGENT, check_status, error_from_win32, header_block,
-    parse_https_url,
+    parse_url,
 };
 use crate::{Transport, TransportError};
 
 /// Stateless: every call opens its own WinHTTP session and closes it before returning.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct WinHttpTransport;
+pub struct WinHttpTransport {
+    allow_http: bool,
+}
 
 impl WinHttpTransport {
     pub fn new() -> WinHttpTransport {
-        WinHttpTransport
+        WinHttpTransport { allow_http: false }
+    }
+
+    /// The same transport that also accepts plain `http://` URLs for any host.
+    pub fn allowing_http(self) -> WinHttpTransport {
+        let _ = self;
+        WinHttpTransport { allow_http: true }
     }
 }
 
@@ -79,7 +87,7 @@ struct Request {
 }
 
 impl Request {
-    fn open(url: &HttpsUrl, headers: &str) -> Result<Request, TransportError> {
+    fn open(url: &ParsedUrl, headers: &str) -> Result<Request, TransportError> {
         let mut handles = Handles::empty();
         let agent = wide(USER_AGENT);
 
@@ -125,6 +133,11 @@ impl Request {
 
         let verb = wide("GET");
         let path = wide(&url.path);
+        let flags = if url.secure {
+            WINHTTP_FLAG_SECURE
+        } else {
+            WINHTTP_OPEN_REQUEST_FLAGS(0)
+        };
         handles.request = non_null(unsafe {
             WinHttpOpenRequest(
                 handles.connect,
@@ -133,7 +146,7 @@ impl Request {
                 PCWSTR::null(),
                 PCWSTR::null(),
                 std::ptr::null(),
-                WINHTTP_FLAG_SECURE,
+                flags,
             )
         })?;
 
@@ -233,7 +246,7 @@ impl Transport for WinHttpTransport {
         max_bytes: u64,
     ) -> Result<Vec<u8>, TransportError> {
         let started = Instant::now();
-        let url = parse_https_url(url)?;
+        let url = parse_url(url, self.allow_http)?;
         let block = header_block(headers)?;
         let request = Request::open(&url, &block)?;
         let mut budget = BodyBudget::new(max_bytes);
@@ -266,7 +279,7 @@ impl Transport for WinHttpTransport {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(u64),
     ) -> Result<(), TransportError> {
-        let url = parse_https_url(url)?;
+        let url = parse_url(url, self.allow_http)?;
         let block = header_block(headers)?;
         let mut file = File::create(dest).map_err(|e| TransportError::Io(e.kind()))?;
 
