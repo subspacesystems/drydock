@@ -678,6 +678,23 @@ pub fn menu_item(
     let layout = menu_item_layout(row, icon.is_some(), shortcut_width);
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, selected, label));
+    if crate::shortcuts::os(ui.ctx()) == crate::look::Os::Mac {
+        let label_rect = Rect::from_min_size(
+            pos2(
+                layout.label_left,
+                row.center().y - label_galley.size().y / 2.0,
+            ),
+            label_galley.size(),
+        );
+        let bounds = eframe::egui::accesskit::Rect {
+            x0: label_rect.min.x.into(),
+            y0: label_rect.min.y.into(),
+            x1: label_rect.max.x.into(),
+            y1: label_rect.max.y.into(),
+        };
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_bounds(bounds));
+    }
 
     let visuals = ui.style().interact_selectable(&response, selected);
     let painter = ui.painter().clone();
