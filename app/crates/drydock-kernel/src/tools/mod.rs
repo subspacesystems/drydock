@@ -80,6 +80,11 @@ fn draw_impl(
         return Ok((Vec::new(), None));
     }
 
+    let before = target
+        .model
+        .body(target.body)
+        .map(|body| body.geometry().validate())
+        .unwrap_or_default();
     let mut edit = ModelEdit::new();
     let mut chains = Vec::with_capacity(segments.len());
     let mut failure = None;
@@ -104,6 +109,16 @@ fn draw_impl(
         });
     if let Err(error) = result {
         return Err(ToolError::Model(error));
+    }
+    if failure.is_none()
+        && let Some(body) = target.model.body(target.body)
+        && body
+            .geometry()
+            .validate()
+            .iter()
+            .any(|violation| !before.contains(violation))
+    {
+        failure = Some(StickyError::Degenerate);
     }
     if let Some(error) = failure {
         let _ = target.model.apply_edit(&edit.inverse());
