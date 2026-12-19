@@ -163,13 +163,13 @@ pub fn index_markdown() -> String {
 
 /// Makes `ctx` show Mac shortcut labels (⌘N, ⇧⌘S) whatever OS the screenshots are drawn on, so
 /// the Linux example and the macOS job show the same text. `install_look` calls it.
-/// Skeleton: the worker fills this in (docs/specs/m15-symbol-font.md).
 pub fn apply_mac_style(ctx: &egui::Context) {
-    let _ = ctx;
+    crate::shortcuts::set_os(ctx, look::Os::Mac);
 }
 
 fn install_look(ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
+    apply_mac_style(&ctx);
     crate::icons::install(&ctx);
     chrome::install_lockups(&ctx);
     let fonts_ready = ctx.fonts(|fonts| fonts.families().contains(&look::medium()));
