@@ -21,10 +21,23 @@ fn names(fonts: &egui::FontDefinitions, family: &FontFamily) -> Vec<String> {
 #[test]
 fn the_four_families_hold_exactly_one_bundled_font_each() {
     let fonts = look::font_definitions();
-    assert_eq!(names(&fonts, &FontFamily::Proportional), ["Roboto"]);
-    assert_eq!(names(&fonts, &FontFamily::Monospace), ["RobotoMono"]);
-    assert_eq!(names(&fonts, &look::medium()), ["Roboto-Medium"]);
-    assert_eq!(names(&fonts, &look::mono_medium()), ["RobotoMono-Medium"]);
+    // Each family: its Roboto file, then the shortcut-symbol fallback (m15-shortcut-glyphs).
+    assert_eq!(
+        names(&fonts, &FontFamily::Proportional),
+        ["Roboto", "ShortcutSymbols"]
+    );
+    assert_eq!(
+        names(&fonts, &FontFamily::Monospace),
+        ["RobotoMono", "ShortcutSymbols"]
+    );
+    assert_eq!(
+        names(&fonts, &look::medium()),
+        ["Roboto-Medium", "ShortcutSymbols"]
+    );
+    assert_eq!(
+        names(&fonts, &look::mono_medium()),
+        ["RobotoMono-Medium", "ShortcutSymbols"]
+    );
     assert_eq!(fonts.families.len(), 4, "no other families");
 }
 
@@ -32,9 +45,15 @@ fn the_four_families_hold_exactly_one_bundled_font_each() {
 fn no_egui_default_fonts_and_no_system_font() {
     let fonts = look::font_definitions();
     let keys: BTreeSet<&str> = fonts.font_data.keys().map(String::as_str).collect();
-    let want: BTreeSet<&str> = ["Roboto", "Roboto-Medium", "RobotoMono", "RobotoMono-Medium"]
-        .into_iter()
-        .collect();
+    let want: BTreeSet<&str> = [
+        "Roboto",
+        "Roboto-Medium",
+        "RobotoMono",
+        "RobotoMono-Medium",
+        "ShortcutSymbols",
+    ]
+    .into_iter()
+    .collect();
     assert_eq!(keys, want);
 }
 
@@ -53,6 +72,10 @@ fn font_data_is_the_bundled_files() {
     }
     let distinct: BTreeSet<&[u8]> = pairs.iter().map(|(_, b)| *b).collect();
     assert_eq!(distinct.len(), 4);
+    assert_eq!(
+        &fonts.font_data["ShortcutSymbols"].font[..],
+        look::SHORTCUT_SYMBOLS
+    );
 }
 
 #[test]

@@ -16,7 +16,7 @@ pub const ROBOTO_MONO: &[u8] = include_bytes!("../assets/fonts/RobotoMono-Regula
 /// Roboto Mono Medium 3.000 (static instance, wght 500).
 pub const ROBOTO_MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/RobotoMono-Medium.ttf");
 /// Original three-glyph fallback for the Mac shortcut symbols ⌘, ⇧ and ⌥, which Roboto lacks.
-const SHORTCUT_SYMBOLS: &[u8] = include_bytes!("../assets/fonts/ShortcutSymbols.ttf");
+pub const SHORTCUT_SYMBOLS: &[u8] = include_bytes!("../assets/fonts/ShortcutSymbols.ttf");
 
 /// The colour scheme to draw with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
