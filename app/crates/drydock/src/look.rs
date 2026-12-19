@@ -461,9 +461,10 @@ pub fn mono_medium() -> FontFamily {
 }
 
 /// The fonts to install, bundled only (`docs/specs/m10-brand-fonts.md`): font data keys
-/// "Roboto", "Roboto-Medium", "RobotoMono", "RobotoMono-Medium". Proportional is
-/// [Roboto], Monospace is [Roboto Mono], `medium()` is [Roboto Medium], `mono_medium()` is
-/// [Roboto Mono Medium]. Each family holds exactly that one font; no egui default fonts.
+/// "Roboto", "Roboto-Medium", "RobotoMono", "RobotoMono-Medium", "ShortcutSymbols".
+/// Proportional is [Roboto, ShortcutSymbols], Monospace is [Roboto Mono, ShortcutSymbols],
+/// `medium()` is [Roboto Medium, ShortcutSymbols], `mono_medium()` is
+/// [Roboto Mono Medium, ShortcutSymbols]; no egui default fonts.
 pub fn font_definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::empty();
     let data = [
@@ -471,6 +472,7 @@ pub fn font_definitions() -> FontDefinitions {
         ("Roboto-Medium", ROBOTO_MEDIUM),
         ("RobotoMono", ROBOTO_MONO),
         ("RobotoMono-Medium", ROBOTO_MONO_MEDIUM),
+        ("ShortcutSymbols", SHORTCUT_SYMBOLS),
     ];
     for (name, bytes) in data {
         fonts.font_data.insert(
@@ -478,18 +480,17 @@ pub fn font_definitions() -> FontDefinitions {
             std::sync::Arc::new(egui::FontData::from_static(bytes)),
         );
     }
-    fonts
-        .families
-        .insert(FontFamily::Proportional, vec!["Roboto".to_owned()]);
-    fonts
-        .families
-        .insert(FontFamily::Monospace, vec!["RobotoMono".to_owned()]);
-    fonts
-        .families
-        .insert(medium(), vec!["Roboto-Medium".to_owned()]);
-    fonts
-        .families
-        .insert(mono_medium(), vec!["RobotoMono-Medium".to_owned()]);
+    let families = [
+        (FontFamily::Proportional, "Roboto"),
+        (FontFamily::Monospace, "RobotoMono"),
+        (medium(), "Roboto-Medium"),
+        (mono_medium(), "RobotoMono-Medium"),
+    ];
+    for (family, name) in families {
+        fonts
+            .families
+            .insert(family, vec![name.to_owned(), "ShortcutSymbols".to_owned()]);
+    }
     fonts
 }
 
@@ -510,22 +511,7 @@ pub fn set_fallback_theme(ctx: &egui::Context, theme: Theme) {
 /// a theme change in the OS applies at once. When the OS reports neither, the app draws in
 /// `theme_from(None)` (Dark) via egui's fallback theme.
 pub fn apply(ctx: &egui::Context) {
-    let mut fonts = font_definitions();
-    fonts.font_data.insert(
-        "ShortcutSymbols".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(SHORTCUT_SYMBOLS)),
-    );
-    for family in [
-        FontFamily::Proportional,
-        FontFamily::Monospace,
-        medium(),
-        mono_medium(),
-    ] {
-        if let Some(names) = fonts.families.get_mut(&family) {
-            names.push("ShortcutSymbols".to_owned());
-        }
-    }
-    ctx.set_fonts(fonts);
+    ctx.set_fonts(font_definitions());
     let mut light = style(Theme::Light);
     let dark = style(Theme::Dark);
     light.visuals.text_options = dark.visuals.text_options;
