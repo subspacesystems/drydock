@@ -130,6 +130,13 @@ def option_glyph():
     return [top_left, top_right, bottom_right, diagonal]
 
 
+def option_dup_glyph():
+    return [
+        [(x - ADVANCE, y, on) for x, y, on in contour]
+        for contour in option_glyph()
+    ]
+
+
 def notdef_glyph():
     return [rect_cw(100, 100, 700, 620), rect_ccw(180, 180, 620, 540)]
 
@@ -249,6 +256,31 @@ def build_cmap(mapping):
     return struct.pack(">HHHHI", 0, 1, 3, 1, 12) + subtable
 
 
+def build_gsub(source_gid, second_gid):
+    def u16(*values):
+        return struct.pack(">" + "H" * len(values), *values)
+
+    script_list = u16(1) + b"DFLT" + u16(8)
+    script = u16(4, 0) + u16(0, 0xFFFF, 1, 0)
+
+    feature_list = u16(1) + b"ccmp" + u16(8)
+    feature = u16(0, 1, 0)
+
+    coverage = u16(1, 1, source_gid)
+    sequence = u16(2, source_gid, second_gid)
+    subtable = u16(1, 8, 1, 8 + len(coverage)) + coverage + sequence
+    lookup = u16(2, 0, 1, 8) + subtable
+    lookup_list = u16(1, 4) + lookup
+
+    script_offset = 10
+    feature_offset = script_offset + len(script_list) + len(script)
+    lookup_offset = feature_offset + len(feature_list) + len(feature)
+    header = struct.pack(">I", 0x00010000) + u16(
+        script_offset, feature_offset, lookup_offset
+    )
+    return header + script_list + script + feature_list + feature + lookup_list
+
+
 def build_name():
     records = [
         (1, "ShortcutSymbols"),
@@ -285,7 +317,15 @@ def build_font():
         ("command", command_glyph()),
         ("shift", shift_glyph()),
         ("option", option_glyph()),
+        ("option_dup", option_dup_glyph()),
     ]
+    advances = {
+        "notdef": ADVANCE,
+        "command": ADVANCE,
+        "shift": ADVANCE,
+        "option": ADVANCE,
+        "option_dup": ADVANCE,
+    }
     for name, contours in glyph_specs:
         check_windings(name, contours)
 
@@ -324,11 +364,12 @@ def build_font():
     for name, _ in glyph_specs:
         x_min, _, x_max, _ = boxes[name]
         lsbs.append(x_min)
-        right_sides.append(ADVANCE - x_max)
+        right_sides.append(advances[name] - x_max)
         extents.append(x_max)
 
     hmtx = b"".join(
-        struct.pack(">Hh", ADVANCE, lsb) for lsb in lsbs
+        struct.pack(">Hh", advances[name], lsb)
+        for (name, _), lsb in zip(glyph_specs, lsbs)
     )
     hhea = (
         struct.pack(">I", 0x00010000)
@@ -408,6 +449,7 @@ def build_font():
         "maxp": maxp,
         "name": name,
         "post": post,
+        "GSUB": build_gsub(3, 4),
     }
     tags = sorted(tables)
     num_tables = len(tags)
