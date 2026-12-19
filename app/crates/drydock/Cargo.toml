@@ -58,6 +58,7 @@ proptest.workspace = true
 egui_kittest.workspace = true
 pollster.workspace = true
 usvg.workspace = true
+skrifa.workspace = true
 ed25519-dalek = { workspace = true }
 sha2.workspace = true
 resvg.workspace = true

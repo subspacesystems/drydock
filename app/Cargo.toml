@@ -63,3 +63,4 @@ todo = "warn"
 # Tests decode large textures and XML; optimise dependencies even in test builds.
 [profile.dev.package."*"]
 opt-level = 3
+debug-assertions = false
