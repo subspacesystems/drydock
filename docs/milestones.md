@@ -538,6 +538,7 @@ From #55 (Tyrel, 2026-12-07): phases 1 and 2. Nobody on the project has a Mac, s
 | `m15-mac-app-menu` | The macOS app menu: About Drydock, Settings, Hide, Quit (⌘Q), each doing the same as the in-window menu item | `m15-mac-shortcuts` |
 | `m15-mac-ci-test-fix` | Make the macOS job's failing test targets pass: menu harnesses pinned to Linux, Linux-only XDG tests gated, BSD/bash 3.2-safe packaging and ci-test scripts | `m15-mac-app-menu` |
 | `m15-shortcut-glyphs` | ⌘ ⇧ ⌥ come with `look::font_definitions()` so screenshots and every font path render them, not `?`; a test draws each symbol | `m15-mac-shortcuts` |
+| `m15-symbol-font` | Rebuild `ShortcutSymbols.ttf` from a committed generator so ⌘ ⇧ ⌥ draw as real symbols inside the text line (the glyph outlines were encoded wrongly and scattered dots up and away); outline and raster tests; the screenshot harness writes Mac shortcuts on every OS | `m15-shortcut-glyphs` |
 
 Done when: the macOS job is green on main for both targets, with any GPU-only skips listed and explained; the screenshots artifact shows the main window and the main dialogs with ⌘ shortcuts, and Tyrel says they look right; tests cover the macOS paths and the ⌘ mapping; and in the real window on Linux, Ctrl shortcuts and the menus still work as before.
 
