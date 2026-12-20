@@ -542,6 +542,9 @@ From #55 (Tyrel, 2026-12-07): phases 1 and 2. Nobody on the project has a Mac, s
 | `m15-library-open-api` | #65: one action that opens the Library window on a given section (components, materials, stock); the Window menu item uses it | |
 | `m15-library-toolbar` | #65: a Library button on the default toolbar | `m15-library-open-api` |
 | `m15-library-panel-buttons` | #65: a prominent "Browse the Library" button in the Materials and Components windows that opens the Library on the matching section | `m15-library-open-api` |
+| `m15-library-empty-states` | #65: an empty Components or Materials list points to the Library, with a button that opens it on the matching section | `m15-library-panel-buttons` |
+| `m15-library-menu` | #65: File > Library... and a shortcut (Ctrl+Shift+L, ⌘⇧L on macOS) shown on both Library menu items | `m15-library-open-api` |
+| `m15-library-hint` | #65: a one-time, dismissible hint that the Library exists, with a button that opens it; remembered in the config folder | `m15-library-toolbar` |
 
 Done when: the macOS job is green on main for both targets, with any GPU-only skips listed and explained; the screenshots artifact shows the main window and the main dialogs with ⌘ shortcuts, and Tyrel says they look right; tests cover the macOS paths and the ⌘ mapping; and in the real window on Linux, Ctrl shortcuts and the menus still work as before.
 
