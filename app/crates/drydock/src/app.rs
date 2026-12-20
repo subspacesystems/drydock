@@ -1418,46 +1418,6 @@ impl App {
         }
     }
 
-    /// Open the Library window, optionally on a section, replacing a panel that has never
-    /// loaded a listing. Focuses the window when it was already open.
-    fn open_library(&mut self, ctx: &egui::Context, tab: Option<LibraryTab>) {
-        if self.model.is_none() {
-            return;
-        }
-        let was_open = self.library.open;
-        if self.library.listing().is_none() && !self.library.busy() {
-            self.library = LibraryPanel::new(make_library_source().map(Arc::new));
-        }
-        self.library.open = true;
-        match tab {
-            Some(tab) => {
-                if tab != self.library.tab
-                    || (self.library.listing().is_none() && !self.library.busy())
-                {
-                    self.library.set_tab(ctx, tab);
-                }
-            }
-            None => {
-                if self.library.listing().is_none() && !self.library.busy() {
-                    self.library.search(ctx);
-                }
-            }
-        }
-        if was_open {
-            if ctx.embed_viewports() {
-                ctx.move_to_top(egui::LayerId::new(
-                    egui::Order::Middle,
-                    egui::Id::new(LIBRARY_TITLE),
-                ));
-            } else {
-                ctx.send_viewport_cmd_to(
-                    dialog::dialog_viewport_id(LIBRARY_TITLE),
-                    egui::ViewportCommand::Focus,
-                );
-            }
-        }
-    }
-
     /// The Library window, its finished worker replies and the items they fetched.
     fn library_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         if self.library.open && self.model.is_none() {
@@ -1707,6 +1667,32 @@ impl App {
         }
     }
 
+    /// Open the Library window, optionally on a section, replacing a panel that has never
+    /// loaded a listing. Focuses the window when it was already open.
+    fn open_library(&mut self, ctx: &egui::Context, tab: Option<LibraryTab>) {
+        if self.model.is_none() {
+            return;
+        }
+        let was_open = self.library.open;
+        if self.library.listing().is_none() && !self.library.busy() {
+            self.library = LibraryPanel::new(make_library_source().map(Arc::new));
+        }
+        self.library.show_on(ctx, tab);
+        if was_open {
+            if ctx.embed_viewports() {
+                ctx.move_to_top(egui::LayerId::new(
+                    egui::Order::Middle,
+                    egui::Id::new(LIBRARY_TITLE),
+                ));
+            } else {
+                ctx.send_viewport_cmd_to(
+                    dialog::dialog_viewport_id(LIBRARY_TITLE),
+                    egui::ViewportCommand::Focus,
+                );
+            }
+        }
+    }
+
     fn apply(&mut self, action: input::Action, ctx: &egui::Context, frame: &eframe::Frame) {
         self.export_note = None;
         if matches!(
@@ -1797,6 +1783,7 @@ impl App {
             Effect::CutList => self.cut_list.open = self.model.is_some(),
             Effect::Stock => self.stock.open = self.model.is_some(),
             Effect::Library => self.open_library(ctx, None),
+            Effect::LibraryAt(tab) => self.open_library(ctx, Some(tab)),
             Effect::Text3dDialog => {
                 if self.model.is_some() {
                     let dialog = self
