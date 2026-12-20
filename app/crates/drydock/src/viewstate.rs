@@ -390,7 +390,7 @@ impl ViewState {
             Action::CutList => return Effect::CutList,
             Action::Stock => return Effect::Stock,
             Action::Library => return Effect::Library,
-            Action::LibraryAt(_) => unimplemented!("m15-library-open-api"),
+            Action::LibraryAt(tab) => return Effect::LibraryAt(tab),
             Action::OpenRecent(index) => return Effect::OpenRecent(index),
             Action::Exit => return Effect::Exit,
         }

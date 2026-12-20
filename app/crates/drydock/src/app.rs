@@ -31,7 +31,9 @@ use drydock::guide_help::{self, SystemBrowser};
 use drydock::hints::hint_label;
 use drydock::icons::{self, Icon};
 use drydock::input::{self, Button, Modifiers, Tool};
-use drydock::library_panel::{self, LibraryPanel, apply_batch, apply_fetched, batch_summary};
+use drydock::library_panel::{
+    self, LIBRARY_TITLE, LibraryPanel, LibraryTab, apply_batch, apply_fetched, batch_summary,
+};
 use drydock::library_source::{LibrarySource, choose_library};
 use drydock::look::{self, Os};
 use drydock::materials_panel::{MaterialAction, MaterialsPanel, materials_panel};
@@ -1664,6 +1666,32 @@ impl App {
         }
     }
 
+    /// Open the Library window, optionally on a section, replacing a panel that has never
+    /// loaded a listing. Focuses the window when it was already open.
+    fn open_library(&mut self, ctx: &egui::Context, tab: Option<LibraryTab>) {
+        if self.model.is_none() {
+            return;
+        }
+        let was_open = self.library.open;
+        if self.library.listing().is_none() && !self.library.busy() {
+            self.library = LibraryPanel::new(make_library_source().map(Arc::new));
+        }
+        self.library.show_on(ctx, tab);
+        if was_open {
+            if ctx.embed_viewports() {
+                ctx.move_to_top(egui::LayerId::new(
+                    egui::Order::Middle,
+                    egui::Id::new(LIBRARY_TITLE),
+                ));
+            } else {
+                ctx.send_viewport_cmd_to(
+                    dialog::dialog_viewport_id(LIBRARY_TITLE),
+                    egui::ViewportCommand::Focus,
+                );
+            }
+        }
+    }
+
     fn apply(&mut self, action: input::Action, ctx: &egui::Context, frame: &eframe::Frame) {
         self.export_note = None;
         if matches!(
@@ -1753,18 +1781,8 @@ impl App {
             Effect::PrintSetup => self.print_setup_open = true,
             Effect::CutList => self.cut_list.open = self.model.is_some(),
             Effect::Stock => self.stock.open = self.model.is_some(),
-            Effect::LibraryAt(_) => unimplemented!("m15-library-open-api"),
-            Effect::Library => {
-                if self.model.is_none() {
-                    return;
-                }
-                self.library.open = true;
-                if self.library.listing().is_none() && !self.library.busy() {
-                    self.library = LibraryPanel::new(make_library_source().map(Arc::new));
-                    self.library.open = true;
-                    self.library.search(ctx);
-                }
-            }
+            Effect::Library => self.open_library(ctx, None),
+            Effect::LibraryAt(tab) => self.open_library(ctx, Some(tab)),
             Effect::Text3dDialog => {
                 if self.model.is_some() {
                     let dialog = self

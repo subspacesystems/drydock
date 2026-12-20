@@ -656,8 +656,20 @@ impl LibraryPanel {
 
     /// Open the window for the app: set `open`, then show `tab`, or keep the current section when
     /// `tab` is `None`. Details in `docs/specs/m15-library-open-api.md`.
-    pub fn show_on(&mut self, _ctx: &egui::Context, _tab: Option<LibraryTab>) {
-        unimplemented!("m15-library-open-api")
+    pub fn show_on(&mut self, ctx: &egui::Context, tab: Option<LibraryTab>) {
+        self.open = true;
+        match tab {
+            Some(tab) => {
+                if tab != self.tab || (self.listing.is_none() && !self.busy()) {
+                    self.set_tab(ctx, tab);
+                }
+            }
+            None => {
+                if self.listing.is_none() && !self.busy() {
+                    self.search(ctx);
+                }
+            }
+        }
     }
 
     /// Select the category `path` (empty = all) and `search`.
