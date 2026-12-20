@@ -575,6 +575,7 @@ pub fn tool_key(tool: Tool) -> &'static str {
         Tool::Orbit => "orbit",
         Tool::Pan => "pan",
         Tool::Zoom => "zoom",
+        Tool::Library => "library",
     }
 }
 
@@ -601,6 +602,7 @@ pub fn tool_from_key(key: &str) -> Option<Tool> {
         "orbit" => Tool::Orbit,
         "pan" => Tool::Pan,
         "zoom" => Tool::Zoom,
+        "library" => Tool::Library,
         _ => return None,
     })
 }

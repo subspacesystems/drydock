@@ -2804,6 +2804,7 @@ impl App {
                     Tool::Paint => "Paint Bucket",
                     Tool::Offset => "Offset",
                     Tool::FollowMe => "Follow Me",
+                    Tool::Library => "Library",
                 });
                 if self.view.tool == Tool::Move {
                     ui.separator();

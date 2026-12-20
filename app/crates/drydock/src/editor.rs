@@ -998,7 +998,7 @@ impl Editor {
                 };
                 false
             }
-            Tool::Orbit | Tool::Pan | Tool::Zoom => false,
+            Tool::Orbit | Tool::Pan | Tool::Zoom | Tool::Library => false,
             Tool::PushPull => self.click_push(model, view, cursor, count),
             Tool::Offset => self.click_offset(model, view, cursor),
             Tool::Board => self.click_board(model, view, cursor),
@@ -1515,6 +1515,7 @@ impl Editor {
             | Tool::Select
             | Tool::Erase
             | Tool::Paint
+            | Tool::Library
             | Tool::FollowMe => None,
         }
     }
@@ -1666,9 +1667,13 @@ impl Editor {
                     _ => Vec::new(),
                 }
             }
-            Tool::Orbit | Tool::Pan | Tool::Zoom | Tool::Select | Tool::Erase | Tool::Paint => {
-                Vec::new()
-            }
+            Tool::Orbit
+            | Tool::Pan
+            | Tool::Zoom
+            | Tool::Select
+            | Tool::Erase
+            | Tool::Paint
+            | Tool::Library => Vec::new(),
             Tool::FollowMe => self.follow.preview().to_vec(),
             Tool::Board => {
                 let (Some((start, normal)), Some(toward), Some(size)) =
@@ -1717,6 +1722,7 @@ impl Editor {
             | Tool::Erase
             | Tool::Offset
             | Tool::FollowMe
+            | Tool::Library
             | Tool::Paint => None,
         }
     }

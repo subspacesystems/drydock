@@ -34,6 +34,9 @@ pub enum Tool {
     /// Panel: a rectangle on a plane becomes a panel of a sheet stock item
     /// (`docs/specs/m14-panel-tool.md`).
     Panel,
+    /// Not a drawing tool: the toolbar's Library button. Selecting it opens the Library window and
+    /// leaves the active tool alone (`docs/specs/m15-library-toolbar.md`).
+    Library,
     /// Push/Pull a face (`docs/specs/m3-app-pushpull.md`).
     PushPull,
     /// Rotate the selection (`docs/specs/m3-app-rotate.md`).
@@ -242,6 +245,7 @@ pub fn drag(
             | Tool::Erase
             | Tool::Offset
             | Tool::FollowMe
+            | Tool::Library
             | Tool::Paint => None,
         },
         Button::Right => None,

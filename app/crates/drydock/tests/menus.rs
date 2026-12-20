@@ -204,6 +204,11 @@ fn recent_labels_count_past_nine() {
 fn tool_groups_cover_every_tool_once_in_toolbar_order() {
     let flat: Vec<Tool> = TOOL_GROUPS.iter().flat_map(|g| g.iter().copied()).collect();
     let toolbar: Vec<Tool> = TOOL_BUTTONS.iter().map(|(t, _)| *t).collect();
+    assert_eq!(
+        flat.last(),
+        Some(&Tool::Library),
+        "the Library button ends the camera group"
+    );
     assert_eq!(flat, toolbar);
 }
 
@@ -212,8 +217,10 @@ fn tools_menu_lists_every_tool_with_its_key_in_order() {
     let seen = Seen::default();
     let mut h = harness(MenuState::default(), &seen);
     open(&mut h, "Tools");
+    // The Library button is not a tool: the menu keeps its own "Library..." item.
     let ys: Vec<f32> = TOOL_BUTTONS
         .iter()
+        .filter(|(tool, _)| *tool != Tool::Library)
         .map(|(tool, _)| top(&h, &tool_label(*tool)))
         .collect();
     assert!(ys.windows(2).all(|w| w[0] < w[1]), "{ys:?}");
