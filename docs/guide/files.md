@@ -4,7 +4,7 @@ For checking a part before you print it, see [printing](printing.md).
 
 ## Saving and opening
 
-File > New starts a fresh model. File > Open (`Ctrl+O`) opens a file, File > Save (`Ctrl+S`) saves it, File > Save As (`Ctrl+Shift+S`) saves it under another name, and File > Exit closes the program. Drydock's own files end in `.drydock`. Under File the most recent files are listed for one-click opening. Unsaved changes are asked about before New, Open or Exit. An opened DAE, STL or 3MF file is not a Drydock file, so Save asks for a `.drydock` name. Files saved by earlier versions with the old extension still open.
+File > New starts a fresh model. File > Open (`Ctrl+O`) opens a file, File > Save (`Ctrl+S`) saves it, File > Save As (`Ctrl+Shift+S`) saves it under another name, File > Library opens the Library (also Tools > Library, or `Ctrl+Shift+L`, `⌘⇧L` on a Mac), and File > Exit closes the program. Drydock's own files end in `.drydock`. Under File the most recent files are listed for one-click opening. Unsaved changes are asked about before New, Open or Exit. An opened DAE, STL or 3MF file is not a Drydock file, so Save asks for a `.drydock` name. Files saved by earlier versions with the old extension still open.
 
 ## Importing models
 
