@@ -34,6 +34,8 @@ pub enum MaterialAction {
     Eyedropper,
     /// Disarm the eyedropper (its button clicked again while it is pushed in).
     CancelEyedropper,
+    /// The "Browse the Library..." button was clicked: the app opens the Library on Materials.
+    BrowseLibrary,
 }
 
 /// The fields of the new / edit form.

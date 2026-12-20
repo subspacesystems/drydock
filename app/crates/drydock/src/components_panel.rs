@@ -74,6 +74,8 @@ pub enum ComponentAction {
     Place(DefinitionId),
     /// The Import button was clicked: the app asks for a file.
     Import,
+    /// The "Browse the Library..." button was clicked: the app opens the Library on Components.
+    BrowseLibrary,
 }
 
 /// Read the `.dae` or `.modeler` file at `path` as the source of an imported component:
