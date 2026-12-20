@@ -157,6 +157,9 @@ fn edit_and_view_menus_show_their_shortcuts() {
 #[test]
 fn tools_menu_shows_each_tools_shortcut_aligned_and_still_selects() {
     for (tool, label) in TOOL_BUTTONS {
+        if tool == Tool::Library {
+            continue;
+        }
         let seen = Seen::default();
         let mut h = menus(MenuState::default(), &seen);
         open(&mut h, "Tools");
@@ -173,6 +176,7 @@ fn tools_menu_shows_each_tools_shortcut_aligned_and_still_selects() {
     open(&mut h, "Tools");
     let edges: Vec<f32> = TOOL_BUTTONS
         .iter()
+        .filter(|(tool, _)| *tool != Tool::Library)
         .map(|(tool, _)| h.get_by_label(tool_shortcut(*tool)).rect().right())
         .collect();
     for e in &edges {

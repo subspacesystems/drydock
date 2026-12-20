@@ -64,7 +64,7 @@ fn with_image() -> Vec<Tool> {
     TOOLS
         .iter()
         .copied()
-        .filter(|t| *t != Tool::Select)
+        .filter(|t| *t != Tool::Select && *t != Tool::Library)
         .collect()
 }
 

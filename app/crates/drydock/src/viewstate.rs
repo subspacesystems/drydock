@@ -347,6 +347,7 @@ impl ViewState {
                     Projection::Parallel => Projection::Perspective,
                 };
             }
+            Action::SelectTool(Tool::Library) => return Effect::Library,
             Action::SelectTool(tool) => self.tool = tool,
             Action::New => return Effect::New,
             Action::Open => return Effect::OpenDialog,

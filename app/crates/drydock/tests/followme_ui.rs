@@ -158,7 +158,7 @@ tools zoom
             Tool::Scale
         ]
     );
-    assert_eq!(layout.toolbars()[1].tools, vec![Tool::Zoom]);
+    assert_eq!(layout.toolbars()[1].tools, vec![Tool::Zoom, Tool::Library]);
     // A layout that already has it, or has no Offset, is left as written.
     let kept = "modeler toolbars 1
 toolbar 1 top 0 Modify

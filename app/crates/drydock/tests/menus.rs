@@ -246,6 +246,9 @@ fn tools_menu_separates_groups() {
 #[test]
 fn clicking_each_tools_item_selects_its_tool() {
     for (tool, _) in TOOL_BUTTONS {
+        if tool == Tool::Library {
+            continue;
+        }
         let seen = Seen::default();
         let mut h = harness(MenuState::default(), &seen);
         open(&mut h, "Tools");
@@ -273,6 +276,9 @@ fn tools_menu_marks_only_the_current_tool() {
         );
         open(&mut h, "Tools");
         for (tool, _) in TOOL_BUTTONS {
+            if tool == Tool::Library {
+                continue;
+            }
             let label = tool_label(tool);
             let node = h.get_by_label(&label);
             assert_eq!(

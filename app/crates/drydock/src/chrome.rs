@@ -1980,11 +1980,15 @@ fn menu_bar_inner(
             }
         });
         top_menu(ui, "Tools", |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             for (group_index, group) in TOOL_GROUPS.iter().enumerate() {
                 if group_index > 0 {
                     ui.separator();
                 }
                 for tool in *group {
+                    if *tool == Tool::Library {
+                        continue;
+                    }
                     let label = TOOL_BUTTONS
                         .iter()
                         .find(|(button, _)| button == tool)
