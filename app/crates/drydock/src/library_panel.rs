@@ -34,7 +34,7 @@ use crate::library_thumbs::ThumbCache;
 use crate::model_source::{SourceEntry, SourceFormat};
 
 /// The three kinds of item the window browses, in the order of its tabs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LibraryTab {
     #[default]
     Components,
@@ -652,6 +652,12 @@ impl LibraryPanel {
         self.details = None;
         self.details_serial += 1;
         self.search(ctx);
+    }
+
+    /// Open the window for the app: set `open`, then show `tab`, or keep the current section when
+    /// `tab` is `None`. Details in `docs/specs/m15-library-open-api.md`.
+    pub fn show_on(&mut self, _ctx: &egui::Context, _tab: Option<LibraryTab>) {
+        unimplemented!("m15-library-open-api")
     }
 
     /// Select the category `path` (empty = all) and `search`.

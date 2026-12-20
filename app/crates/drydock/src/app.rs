@@ -1753,6 +1753,7 @@ impl App {
             Effect::PrintSetup => self.print_setup_open = true,
             Effect::CutList => self.cut_list.open = self.model.is_some(),
             Effect::Stock => self.stock.open = self.model.is_some(),
+            Effect::LibraryAt(_) => unimplemented!("m15-library-open-api"),
             Effect::Library => {
                 if self.model.is_none() {
                     return;
