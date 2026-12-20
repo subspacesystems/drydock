@@ -170,6 +170,9 @@ pub enum Action {
     Stock,
     /// Show the Library window (Tools menu; `docs/specs/m14-library-panel.md`).
     Library,
+    /// Show the Library window on one section, focusing it when it is already open
+    /// (`docs/specs/m15-library-open-api.md`).
+    LibraryAt(crate::library_panel::LibraryTab),
     /// Show or hide the Shadows window (View menu; `docs/specs/m5-app-shadows-ui.md`).
     ToggleShadows,
     /// Show or hide one of the docking panels (View menu; `docs/specs/m6-dock-ui.md`).
