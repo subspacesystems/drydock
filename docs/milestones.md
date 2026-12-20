@@ -539,6 +539,9 @@ From #55 (Tyrel, 2026-12-07): phases 1 and 2. Nobody on the project has a Mac, s
 | `m15-mac-ci-test-fix` | Make the macOS job's failing test targets pass: menu harnesses pinned to Linux, Linux-only XDG tests gated, BSD/bash 3.2-safe packaging and ci-test scripts | `m15-mac-app-menu` |
 | `m15-shortcut-glyphs` | ⌘ ⇧ ⌥ come with `look::font_definitions()` so screenshots and every font path render them, not `?`; a test draws each symbol | `m15-mac-shortcuts` |
 | `m15-symbol-font` | Rebuild `ShortcutSymbols.ttf` from a committed generator so ⌘ ⇧ ⌥ draw as real symbols inside the text line (the glyph outlines were encoded wrongly and scattered dots up and away); outline and raster tests; the screenshot harness writes Mac shortcuts on every OS | `m15-shortcut-glyphs` |
+| `m15-library-open-api` | #65: one action that opens the Library window on a given section (components, materials, stock); the Window menu item uses it | |
+| `m15-library-toolbar` | #65: a Library button on the default toolbar | `m15-library-open-api` |
+| `m15-library-panel-buttons` | #65: a prominent "Browse the Library" button in the Materials and Components windows that opens the Library on the matching section | `m15-library-open-api` |
 
 Done when: the macOS job is green on main for both targets, with any GPU-only skips listed and explained; the screenshots artifact shows the main window and the main dialogs with ⌘ shortcuts, and Tyrel says they look right; tests cover the macOS paths and the ⌘ mapping; and in the real window on Linux, Ctrl shortcuts and the menus still work as before.
 
