@@ -56,6 +56,7 @@ These are the menu shortcuts for files and for changing what you have selected.
 | File > Open | `Ctrl+O` |
 | File > Save | `Ctrl+S` |
 | File > Save As | `Ctrl+Shift+S` |
+| File > Library | `Ctrl+Shift+L` |
 | Edit > Undo | `Ctrl+Z` |
 | Edit > Redo | `Ctrl+Y` |
 | Edit > Cut | `Ctrl+X` |

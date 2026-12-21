@@ -167,6 +167,9 @@ pub enum Action {
     Stock,
     /// Show the Library window (Tools menu; `docs/specs/m14-library-panel.md`).
     Library,
+    /// Show the Library window on one section, focusing it when it is already open
+    /// (`docs/specs/m15-library-open-api.md`).
+    LibraryAt(crate::library_panel::LibraryTab),
     /// Show or hide the Shadows window (View menu; `docs/specs/m5-app-shadows-ui.md`).
     ToggleShadows,
     /// Show or hide one of the docking panels (View menu; `docs/specs/m6-dock-ui.md`).
@@ -292,6 +295,7 @@ pub fn key(key: &str, mods: Modifiers) -> Option<Action> {
         "O" if ctrl => Some(Action::Open),
         "S" if ctrl => Some(Action::Save),
         "S" if ctrl_shift => Some(Action::SaveAs),
+        "L" if ctrl_shift => Some(Action::Library),
         "Space" if plain => Some(Action::SelectTool(Tool::Select)),
         "L" if plain => Some(Action::SelectTool(Tool::Line)),
         "R" if plain => Some(Action::SelectTool(Tool::Rectangle)),
