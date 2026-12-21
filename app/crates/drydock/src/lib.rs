@@ -38,6 +38,7 @@ pub mod guide_help;
 pub mod hints;
 pub mod icons;
 pub mod input;
+pub mod library_hint;
 pub mod library_panel;
 pub mod library_source;
 pub mod library_thumbs;
