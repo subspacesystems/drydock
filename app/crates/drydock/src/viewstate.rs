@@ -101,6 +101,8 @@ pub enum Effect {
     Stock,
     /// Show the Library window (`docs/specs/m14-library-panel.md`).
     Library,
+    /// Show the Library window on one section (`docs/specs/m15-library-open-api.md`).
+    LibraryAt(crate::library_panel::LibraryTab),
     /// Run the fit check on the selection, or clear it (`docs/specs/m7-clearance-ui.md`).
     FitCheck,
     /// Grow or shrink the selected parts by the clearance (`docs/specs/m7-clearance-offset-ui.md`).
@@ -388,6 +390,7 @@ impl ViewState {
             Action::CutList => return Effect::CutList,
             Action::Stock => return Effect::Stock,
             Action::Library => return Effect::Library,
+            Action::LibraryAt(tab) => return Effect::LibraryAt(tab),
             Action::OpenRecent(index) => return Effect::OpenRecent(index),
             Action::Exit => return Effect::Exit,
         }
