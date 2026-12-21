@@ -116,6 +116,9 @@ fn every_tool_is_named_in_the_guide() {
 fn the_shortcut_page_has_one_row_per_tool() {
     let text = std::fs::read_to_string(guide_src().join("shortcuts.md")).expect("shortcuts.md");
     for (tool, label) in TOOL_BUTTONS {
+        if tool_shortcut(tool).is_empty() {
+            continue; // the Library button has no key of its own
+        }
         let key = format!("`{}`", tool_shortcut(tool));
         let row = text
             .lines()

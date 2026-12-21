@@ -209,7 +209,7 @@ pub fn name_prompt(ctx: &eframe::egui::Context, prompt: &mut NamePrompt) -> Opti
 }
 
 /// The toolbar's buttons, top to bottom: tool and button label.
-pub const TOOL_BUTTONS: [(Tool, &str); 20] = [
+pub const TOOL_BUTTONS: [(Tool, &str); 21] = [
     (Tool::Select, "Select"),
     (Tool::Line, "Line"),
     (Tool::Rectangle, "Rectangle"),
@@ -230,6 +230,7 @@ pub const TOOL_BUTTONS: [(Tool, &str); 20] = [
     (Tool::Orbit, "Orbit"),
     (Tool::Pan, "Pan"),
     (Tool::Zoom, "Zoom"),
+    (Tool::Library, "Library"),
 ];
 
 /// The tools by kind, in toolbar order: select, drawing, modifying, measuring and
@@ -254,7 +255,7 @@ pub const TOOL_GROUPS: [&[Tool]; 5] = [
         Tool::Scale,
     ],
     &[Tool::Tape, Tool::Erase, Tool::Paint],
-    &[Tool::Orbit, Tool::Pan, Tool::Zoom],
+    &[Tool::Orbit, Tool::Pan, Tool::Zoom, Tool::Library],
 ];
 
 /// Cut, Copy and Paste requested by this frame's events, in order. egui turns Ctrl+X/C/V
@@ -318,6 +319,7 @@ pub fn tool_shortcut(tool: Tool) -> &'static str {
         Tool::Orbit => "O",
         Tool::Pan => "H",
         Tool::Zoom => "Z",
+        Tool::Library => "",
     }
 }
 
@@ -1987,6 +1989,9 @@ fn menu_bar_inner(
                     ui.separator();
                 }
                 for tool in *group {
+                    if *tool == Tool::Library {
+                        continue;
+                    }
                     let label = TOOL_BUTTONS
                         .iter()
                         .find(|(button, _)| button == tool)

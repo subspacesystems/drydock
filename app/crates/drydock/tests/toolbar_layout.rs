@@ -277,7 +277,7 @@ tools select
 toolbar 0 left 0 Drawing
 tools line circle
 toolbar 1 float 10.5 -3 My tools
-tools zoom pan
+tools zoom library pan
 ";
 
 #[test]
@@ -307,7 +307,7 @@ fn the_file_format() {
     assert_eq!(t[1].tools, vec![Tool::Line, Tool::Circle]);
     assert_eq!(t[2].name, "My tools");
     assert_eq!(t[2].placement, Placement::Floating { x: 10.5, y: -3.0 });
-    assert_eq!(t[2].tools, vec![Tool::Zoom, Tool::Pan]);
+    assert_eq!(t[2].tools, vec![Tool::Zoom, Tool::Library, Tool::Pan]);
     assert_eq!(layout.to_text(), EXAMPLE);
 }
 
@@ -368,7 +368,7 @@ toolbar 1 right 2 Also kept\r
     let t = layout.toolbars();
     assert_eq!(t.len(), 2, "{t:?}");
     assert_eq!(t[0].name, "Kept");
-    assert_eq!(t[0].tools, vec![Tool::Line, Tool::Zoom]);
+    assert_eq!(t[0].tools, vec![Tool::Line, Tool::Zoom, Tool::Library]);
     assert_eq!(t[1].name, "Also kept");
     assert!(t[1].tools.is_empty());
     assert_eq!(layout.docked(Edge::Right), vec![1, 0], "ordered by slot");

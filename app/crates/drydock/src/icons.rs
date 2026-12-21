@@ -37,7 +37,7 @@ pub enum Icon {
 }
 
 /// Every tool, in `chrome::TOOL_BUTTONS` order.
-pub const TOOLS: [Tool; 20] = [
+pub const TOOLS: [Tool; 21] = [
     Tool::Select,
     Tool::Line,
     Tool::Rectangle,
@@ -58,6 +58,7 @@ pub const TOOLS: [Tool; 20] = [
     Tool::Orbit,
     Tool::Pan,
     Tool::Zoom,
+    Tool::Library,
 ];
 
 /// Every icon: the tools in `TOOLS` order, then List, Tiles, New, Edit, Purge, Eyedropper, Eye, EyeOff.
@@ -106,6 +107,7 @@ pub fn name(icon: Icon) -> &'static str {
         Icon::Tool(Tool::Orbit) => "orbit",
         Icon::Tool(Tool::Pan) => "pan",
         Icon::Tool(Tool::Zoom) => "zoom",
+        Icon::Tool(Tool::Library) => "library",
         Icon::List => "list",
         Icon::Tiles => "tiles",
         Icon::New => "new",
@@ -146,6 +148,7 @@ pub fn svg(icon: Icon) -> &'static [u8] {
         Icon::Tool(Tool::Orbit) => include_bytes!("../../../../design/brand/icons/orbit.svg"),
         Icon::Tool(Tool::Pan) => include_bytes!("../../../../design/brand/icons/pan.svg"),
         Icon::Tool(Tool::Zoom) => include_bytes!("../../../../design/brand/icons/zoom.svg"),
+        Icon::Tool(Tool::Library) => include_bytes!("../../../../design/brand/icons/library.svg"),
         Icon::List => include_bytes!("../../../../design/brand/icons/list.svg"),
         Icon::Tiles => include_bytes!("../../../../design/brand/icons/tiles.svg"),
         Icon::New => include_bytes!("../../../../design/brand/icons/new.svg"),

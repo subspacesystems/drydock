@@ -37,6 +37,7 @@ pub fn file_name(tool: Tool) -> Option<&'static str> {
         Tool::Orbit => Some("orbit"),
         Tool::Pan => Some("pan"),
         Tool::Zoom => Some("zoom"),
+        Tool::Library => None,
     }
 }
 
@@ -63,6 +64,7 @@ pub fn image_png(tool: Tool) -> Option<&'static [u8]> {
         Tool::Orbit => Some(include_bytes!("../assets/cursors/orbit.png")),
         Tool::Pan => Some(include_bytes!("../assets/cursors/pan.png")),
         Tool::Zoom => Some(include_bytes!("../assets/cursors/zoom.png")),
+        Tool::Library => None,
     }
 }
 
@@ -90,6 +92,7 @@ pub fn hotspot(tool: Tool) -> Option<(u32, u32)> {
         Tool::Orbit => Some((16, 16)),
         Tool::Pan => Some((16, 18)),
         Tool::Zoom => Some((13, 13)),
+        Tool::Library => None,
     }
 }
 

@@ -92,6 +92,9 @@ fn add_new_tools(toolbars: &mut [Toolbar]) {
     if let Some((index, at)) = spot_after(toolbars, Tool::Panel, Tool::Board) {
         toolbars[index].tools.insert(at, Tool::Panel);
     }
+    if let Some((index, at)) = spot_after(toolbars, Tool::Library, Tool::Zoom) {
+        toolbars[index].tools.insert(at, Tool::Library);
+    }
 }
 
 /// Where to add `new` in the first toolbar holding `after`, when no toolbar holds `new`.
@@ -575,6 +578,7 @@ pub fn tool_key(tool: Tool) -> &'static str {
         Tool::Orbit => "orbit",
         Tool::Pan => "pan",
         Tool::Zoom => "zoom",
+        Tool::Library => "library",
     }
 }
 
@@ -601,6 +605,7 @@ pub fn tool_from_key(key: &str) -> Option<Tool> {
         "orbit" => Tool::Orbit,
         "pan" => Tool::Pan,
         "zoom" => Tool::Zoom,
+        "library" => Tool::Library,
         _ => return None,
     })
 }
@@ -748,6 +753,9 @@ pub fn tool_tooltip(tool: Tool) -> String {
         .find(|(button, _)| *button == tool)
         .map(|(_, label)| *label)
         .unwrap_or("");
+    if tool == Tool::Library {
+        return label.to_string();
+    }
     format!("{label} ({})", tool_shortcut(tool))
 }
 

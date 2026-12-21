@@ -48,6 +48,7 @@ fn cache(tool: Tool) -> &'static OnceLock<Option<egui::CustomCursorImage>> {
     static PAINT: OnceLock<Option<egui::CustomCursorImage>> = OnceLock::new();
     static OFFSET: OnceLock<Option<egui::CustomCursorImage>> = OnceLock::new();
     static FOLLOW_ME: OnceLock<Option<egui::CustomCursorImage>> = OnceLock::new();
+    static NONE: OnceLock<Option<egui::CustomCursorImage>> = OnceLock::new();
 
     match tool {
         Tool::Orbit => &ORBIT,
@@ -70,6 +71,7 @@ fn cache(tool: Tool) -> &'static OnceLock<Option<egui::CustomCursorImage>> {
         Tool::Paint => &PAINT,
         Tool::Offset => &OFFSET,
         Tool::FollowMe => &FOLLOW_ME,
+        Tool::Library => &NONE,
     }
 }
 
