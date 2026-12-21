@@ -34,6 +34,8 @@ pub enum MaterialAction {
     Eyedropper,
     /// Disarm the eyedropper (its button clicked again while it is pushed in).
     CancelEyedropper,
+    /// The "Browse the Library..." button was clicked: the app opens the Library on Materials.
+    BrowseLibrary,
 }
 
 /// The fields of the new / edit form.
@@ -167,8 +169,19 @@ pub fn materials_panel(
 
     let unit = model.length_format().input_unit();
     let mut action = None;
+    let mut browse_library = false;
     let mut new_form = false;
     let mut edit_form = None;
+    if crate::look::primary_button_sized(
+        ui,
+        "Browse the Library...",
+        egui::vec2(ui.available_width(), icons::BUTTON_SIZE),
+    )
+    .on_hover_text("Open the Library to find ready-made materials")
+    .clicked()
+    {
+        browse_library = true;
+    }
     ui.horizontal_wrapped(|ui| {
         if icons::icon_button(ui, Icon::New, "New...", "New material", false).clicked() {
             new_form = true;
@@ -453,6 +466,9 @@ pub fn materials_panel(
         }
     }
 
+    if browse_library {
+        action = Some(MaterialAction::BrowseLibrary);
+    }
     action
 }
 

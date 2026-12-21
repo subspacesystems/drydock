@@ -1165,6 +1165,7 @@ impl App {
         frame: &eframe::Frame,
     ) {
         match action {
+            MaterialAction::BrowseLibrary => self.open_library(ctx, Some(LibraryTab::Materials)),
             MaterialAction::Eyedropper => {
                 if let Some(editor) = &mut self.editor {
                     editor.arm_eyedropper();
@@ -3191,6 +3192,9 @@ impl App {
                 PanelAction::Material(action) => self.apply_material_action(action, ctx, frame),
                 PanelAction::Component(ComponentAction::Import) => {
                     self.open_import_dialog(ctx, frame)
+                }
+                PanelAction::Component(ComponentAction::BrowseLibrary) => {
+                    self.open_library(ctx, Some(LibraryTab::Components))
                 }
                 PanelAction::Component(ComponentAction::Place(id)) => {
                     let started =

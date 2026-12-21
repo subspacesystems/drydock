@@ -299,6 +299,7 @@ pub fn key(key: &str, mods: Modifiers) -> Option<Action> {
         "O" if ctrl => Some(Action::Open),
         "S" if ctrl => Some(Action::Save),
         "S" if ctrl_shift => Some(Action::SaveAs),
+        "L" if ctrl_shift => Some(Action::Library),
         "Space" if plain => Some(Action::SelectTool(Tool::Select)),
         "L" if plain => Some(Action::SelectTool(Tool::Line)),
         "R" if plain => Some(Action::SelectTool(Tool::Rectangle)),

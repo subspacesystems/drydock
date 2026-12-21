@@ -1721,6 +1721,10 @@ fn menu_bar_inner(
                 chosen = Some(Action::Import);
                 ui.close();
             }
+            if menu_item(ui, None, "Library...", "Ctrl+Shift+L", false).clicked() {
+                chosen = Some(Action::Library);
+                ui.close();
+            }
             ui.separator();
             for format in [ExportFormat::ThreeMf, ExportFormat::Stl] {
                 let label = format!("Export {}...", format.label());
@@ -2051,7 +2055,7 @@ fn menu_bar_inner(
                 chosen = Some(Action::Stock);
                 ui.close();
             }
-            if menu_item(ui, None, "Library...", "", false).clicked() {
+            if menu_item(ui, None, "Library...", "Ctrl+Shift+L", false).clicked() {
                 chosen = Some(Action::Library);
                 ui.close();
             }
