@@ -521,11 +521,11 @@ From #55 (Tyrel, 2026-12-07): phases 1 and 2. Nobody on the project has a Mac, s
 - **Builds:** `aarch64-apple-darwin` and `x86_64-apple-darwin`, both on a GitHub Apple-silicon runner. Tests run natively on arm64.
 - **Platform code:** every `cfg` block for Linux and Windows gets a macOS branch (the per-OS `winit` dependency, picker, portal, desktop entry, updater, update UI, the vendored winit's transient parent). The X11 real-window tests skip on macOS; the `egui_kittest` tests run.
 - **Rendering:** the job finds out whether the runner gives wgpu a Metal adapter. Tests that need one skip on macOS only when there is none, each saying why.
-- **Updates:** no Mac installer yet, so the Mac build behaves like the Linux one for updates until M16.
+- **Updates:** no Mac installer yet, so the Mac build behaves like the Linux one for updates until M17.
 - **Screenshots:** the job uploads PNGs of the main window and the main dialogs as an artifact.
 - **Mac conventions:** shortcuts use ⌘ through egui's `command` modifier and menus show ⌘; an app menu with About Drydock, Settings and Quit (⌘Q); settings and recent files under `~/Library/Application Support/Drydock`; the guide opens in the default browser.
 - **Minutes:** the macOS job runs on pushes to main and by hand, not on every pull request (macOS minutes cost 10× on a private repo).
-- **Later (M16):** the `.app` bundle with `Info.plist` and `.icns`, universal binary, `.dmg`, Developer ID signing, notarization and stapling, and Mac updates. Planned once Tyrel has the Apple Developer ID; nothing before that.
+- **Later (M17, moved from M16 on 2026-12-20):** the `.app` bundle with `Info.plist` and `.icns`, universal binary, `.dmg`, Developer ID signing, notarization and stapling, and Mac updates. Planned once Tyrel has the Apple Developer ID; nothing before that.
 
 | Task | What | Needs |
 | --- | --- | --- |
@@ -547,6 +547,26 @@ From #55 (Tyrel, 2026-12-07): phases 1 and 2. Nobody on the project has a Mac, s
 | `m15-library-hint` | #65: a one-time, dismissible hint that the Library exists, with a button that opens it; remembered in the config folder | `m15-library-toolbar` |
 
 Done when: the macOS job is green on main for both targets, with any GPU-only skips listed and explained; the screenshots artifact shows the main window and the main dialogs with ⌘ shortcuts, and Tyrel says they look right; tests cover the macOS paths and the ⌘ mapping; and in the real window on Linux, Ctrl shortcuts and the menus still work as before.
+
+## M16: Linux packages (deb and rpm)
+
+From #64 (Tyrel, 2026-12-20): installable `.deb` (Ubuntu 24.04 LTS and newer, current Debian) and `.rpm` (Fedora current and previous, openSUSE equivalent). Updates come from the package manager; the in-app updater stays Windows-only. Flatpak, Snap, AppImage and a hosted apt/dnf repository are not included.
+
+- **Contents:** `/usr/bin/drydock`, `drydock.desktop` and hicolor icons (48, 128, 256) under `/usr/share`, the user guide and licence files under `/usr/share/doc/drydock`, dependencies derived from the binary.
+- **Build:** our own packaging scripts under `app/packaging/linux/` (no new Rust crates), run from one release job on a clean 24.04 runner; install tests in distro containers.
+- **App behaviour:** a packaged install does not write a per-user desktop entry; Help > User Guide finds the guide under `/usr/share/doc/drydock/guide`.
+
+| Task | What | Needs |
+| --- | --- | --- |
+| `m16-linux-layout` | `app/packaging/linux/stage.sh`: lays the file tree (binary, desktop entry, icons, guide, licences) into a given root; test checks the tree and that the desktop file matches `desktop_entry` | |
+| `m16-packaged-guide` | Help > User Guide also looks under `../share/doc/drydock/guide` relative to the binary (so `/usr/bin` finds `/usr/share/doc`); test | |
+| `m16-skip-user-entry` | The per-user desktop-entry install is skipped when the program runs from a system prefix (`/usr`, `/opt`) where a package owns the entry; test | |
+| `m16-deb` | `build-deb.sh`: control file, `dpkg-shlibdeps`-derived Depends, `dpkg-deb --root-owner-group`; lintian-clean-ish; test builds and inspects it | `m16-linux-layout` |
+| `m16-rpm` | `drydock.spec` and `build-rpm.sh` (rpmbuild from the staged tree, auto-dependencies); test builds and inspects it | `m16-linux-layout` |
+| `m16-pkg-ci` | Release workflow job builds both packages on a clean 24.04 runner, uploads them with SHA256SUMS; a CI job installs, runs `drydock --version` and removes each in ubuntu:24.04, debian, fedora containers | `m16-deb`, `m16-rpm` |
+| `m16-pkg-docs` | `docs/releasing.md`, `app/packaging/INSTALL.md` and the guide's install page cover the packages and Linux updates | `m16-pkg-ci` |
+
+Done when: both packages build in CI, install and uninstall cleanly in Ubuntu 24.04, Debian, and Fedora containers, and the program starts from the installed path; the installed menu entry, icon and Help > User Guide work in the real window on Linux; docs describe install and updates.
 
 ## Future (unscheduled)
 
