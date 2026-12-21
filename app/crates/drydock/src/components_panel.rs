@@ -74,6 +74,8 @@ pub enum ComponentAction {
     Place(DefinitionId),
     /// The Import button was clicked: the app asks for a file.
     Import,
+    /// The "Browse the Library..." button was clicked: the app opens the Library on Components.
+    BrowseLibrary,
 }
 
 /// Read the `.dae` or `.modeler` file at `path` as the source of an imported component:
@@ -213,13 +215,25 @@ pub fn components_panel(
     panel: &mut ComponentsPanel,
     model: &Model,
 ) -> Option<ComponentAction> {
+    let mut action = None;
+    let mut browse_library = false;
+    if crate::look::primary_button_sized(
+        ui,
+        "Browse the Library...",
+        vec2(ui.available_width(), icons::BUTTON_SIZE),
+    )
+    .on_hover_text("Open the Library to find ready-made components")
+    .clicked()
+    {
+        browse_library = true;
+    }
+
     ui.add(
         egui::TextEdit::singleline(&mut panel.search)
             .hint_text("Search")
             .desired_width(f32::INFINITY),
     );
 
-    let mut action = None;
     ui.horizontal_wrapped(|ui| {
         if icons::icon_button(ui, Icon::List, "List", "Show as a list", !panel.tiles).clicked() {
             panel.tiles = false;
@@ -272,6 +286,9 @@ pub fn components_panel(
                 }
             }
         });
+    if browse_library {
+        action = Some(ComponentAction::BrowseLibrary);
+    }
     action
 }
 
