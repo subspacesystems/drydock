@@ -31,6 +31,7 @@ use drydock::guide_help::{self, SystemBrowser};
 use drydock::hints::hint_label;
 use drydock::icons::{self, Icon};
 use drydock::input::{self, Button, Modifiers, Tool};
+use drydock::library_hint::{self, HintChoice, LibraryHint};
 use drydock::library_panel::{
     self, LIBRARY_TITLE, LibraryPanel, LibraryTab, apply_batch, apply_fetched, batch_summary,
 };
@@ -149,6 +150,8 @@ pub struct App {
     stock: StockDialog,
     /// The Tools > Library window.
     library: LibraryPanel,
+    /// The one-time notice that the Library exists.
+    library_hint: LibraryHint,
     /// The Tools > Print Setup window is showing.
     print_setup_open: bool,
     /// The print bed, outline and overhang angle kept between runs.
@@ -289,6 +292,8 @@ impl App {
             .as_deref()
             .map(RecentFiles::load)
             .unwrap_or_default();
+        let library_hint =
+            LibraryHint::load(library_hint::hint_file(|name| std::env::var_os(name)));
         let toolbars_file = toolbars::toolbars_file(|name| std::env::var_os(name));
         let toolbars = toolbars_file
             .as_deref()
@@ -325,6 +330,7 @@ impl App {
             cut_list: CutListDialog::default(),
             stock: StockDialog::default(),
             library: LibraryPanel::new(None),
+            library_hint,
             print_setup_open: false,
             print_settings,
             print_setup_file,
@@ -1673,6 +1679,7 @@ impl App {
         if self.model.is_none() {
             return;
         }
+        self.library_hint.mark_seen();
         let was_open = self.library.open;
         if self.library.listing().is_none() && !self.library.busy() {
             self.library = LibraryPanel::new(make_library_source().map(Arc::new));
@@ -3711,6 +3718,16 @@ impl eframe::App for App {
             }
             self.paint_viewport(ui, frame, rect);
             self.paint_overlays(ui, rect);
+            if !dialog_open && self.library_hint.visible(self.model.is_some()) {
+                match library_hint::hint_ui(&ctx, rect) {
+                    Some(HintChoice::Open) => {
+                        self.library_hint.mark_seen();
+                        self.apply(input::Action::Library, &ctx, frame);
+                    }
+                    Some(HintChoice::Dismiss) => self.library_hint.mark_seen(),
+                    None => {}
+                }
+            }
         });
         self.print_setup_window(&ctx, frame);
         self.cut_list_window(&ctx);
