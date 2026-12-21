@@ -377,6 +377,20 @@ pub fn materials_panel(
             if action.is_none() {
                 action = entries;
             }
+            let has_materials = model.materials().next().is_some();
+            let any_match = matches_search("Default", &search)
+                || model
+                    .materials()
+                    .any(|(_, material)| matches_search(&material.name, &search));
+            if !has_materials {
+                ui.label("No materials");
+                ui.label("Find ready-made ones in the Library.");
+                if ui.button("Get materials from the Library").clicked() && action.is_none() {
+                    action = Some(MaterialAction::BrowseLibrary);
+                }
+            } else if !any_match {
+                ui.label("No matches");
+            }
         });
     if close {
         panel.form = None;

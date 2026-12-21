@@ -254,11 +254,15 @@ pub fn components_panel(
         .show(ui, |ui| {
             let entries = listed(model, &panel.search);
             if entries.is_empty() {
-                ui.label(if model.definitions().any(|(_, info)| !info.group) {
-                    "No matches"
+                if model.definitions().any(|(_, info)| !info.group) {
+                    ui.label("No matches");
                 } else {
-                    "No components"
-                });
+                    ui.label("No components");
+                    ui.label("Find ready-made ones in the Library.");
+                    if ui.button("Get components from the Library").clicked() && action.is_none() {
+                        action = Some(ComponentAction::BrowseLibrary);
+                    }
+                }
                 return;
             }
             let color = ui.visuals().text_color();
