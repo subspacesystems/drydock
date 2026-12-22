@@ -1,5 +1,6 @@
 # Builds a release when a tag vX.Y.Z reaches GitHub (tags are pushed to Gitea and mirrored here):
-# the Windows installer and a Linux build, put on a *draft* GitHub release with SHA256SUMS.
+# the Windows installer, a Linux build and the .deb / .rpm packages, put on a *draft* GitHub
+# release with SHA256SUMS.
 # The draft is not public. A maintainer then signs the update manifest off GitHub and publishes
 # the release with app/packaging/sign-github-release.sh (docs/releasing.md); the private update
 # key never reaches GitHub.
@@ -176,8 +177,85 @@ jobs:
           path: ${{ runner.temp }}/drydock-${{ env.VERSION }}-linux-x86_64.tar.gz
           if-no-files-found: error
 
+  # The .deb and .rpm are packed here on a clean runner: the deb's dependencies are derived
+  # from this binary, so the runner it is built on is the oldest the package claims to need.
+  packages:
+    needs: check
+    if: needs.check.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      DRYDOCK_VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential pkg-config cmake libssl-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libxkbcommon-dev libwayland-dev libfontconfig-dev libudev-dev \
+            rpm dpkg-dev
+      - name: Rust toolchain (app/rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      # drydock_$VERSION_amd64.deb and drydock-$VERSION-1.x86_64.rpm end up in $RUNNER_TEMP/pkg.
+      - name: Build
+        run: |
+          export DRYDOCK_GIT_HASH=$(git rev-parse --short HEAD)
+          cargo build --release --locked -p drydock
+          cargo run --release --locked -p drydock-guide -- "$GITHUB_WORKSPACE/docs/guide" "$RUNNER_TEMP/guide"
+          packaging/linux/build-deb.sh --version "$VERSION" --binary target/release/drydock \
+            --guide "$RUNNER_TEMP/guide" --out "$RUNNER_TEMP/pkg"
+          packaging/linux/build-rpm.sh --version "$VERSION" --binary target/release/drydock \
+            --guide "$RUNNER_TEMP/guide" --out "$RUNNER_TEMP/pkg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: |
+            ${{ runner.temp }}/pkg/drydock-${{ env.VERSION }}*.deb
+            ${{ runner.temp }}/pkg/drydock-${{ env.VERSION }}*.rpm
+          if-no-files-found: error
+
+  # The packages install, start and remove cleanly on the target distributions. Containers
+  # cannot run in the oracle, so the frozen test only reads this file.
+  install-test:
+    needs: [check, packages]
+    if: needs.check.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # openSUSE is not added: it would need a signing-free install path we have not tried.
+        image: [ubuntu:24.04, debian:stable, fedora:latest]
+        include:
+          # Bump when Fedora releases the next version (latest is 45 at the time of writing).
+          - image: fedora:44
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - name: Install test
+        run: |
+          dist="$GITHUB_WORKSPACE/dist"
+          case ${{ matrix.image }} in
+            fedora:*)
+              package=$(echo "$dist"/drydock-"$VERSION"-*.rpm)
+              ;;
+            *)
+              package=$(echo "$dist"/drydock_"$VERSION"_*.deb)
+              ;;
+          esac
+          test -f "$package" || { echo "::error::no package matches ${{ matrix.image }}"; exit 1; }
+          packaging/linux/install-test.sh --image "${{ matrix.image }}" --package "$package" \
+            --version "$VERSION"
+
   draft:
-    needs: [check, windows, linux]
+    needs: [check, windows, linux, packages, install-test]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -196,12 +274,15 @@ jobs:
       - name: Draft release
         run: |
           cd dist
-          sha256sum INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz" > SHA256SUMS
+          # The packages are not signed in this milestone.
+          sha256sum INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz" \
+            drydock_"$VERSION"_*.deb drydock-"$VERSION"-*.rpm > SHA256SUMS
           cat SHA256SUMS
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "::error::release v$VERSION already exists; not overwriting"
             exit 1
           fi
           gh release create "v$VERSION" --draft --verify-tag --title "Drydock $VERSION" \
-            --notes "Windows: run drydock-$VERSION-setup.exe (see INSTALL.txt). Linux: unpack the tar.gz and run ./drydock. SHA256SUMS lists each file's hash." \
-            INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz" SHA256SUMS
+            --notes "Windows: run drydock-$VERSION-setup.exe (see INSTALL.txt). Linux: unpack the tar.gz and run ./drydock, or install the .deb / .rpm. SHA256SUMS lists each file's hash." \
+            INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz" \
+            drydock_"$VERSION"_*.deb drydock-"$VERSION"-*.rpm SHA256SUMS
