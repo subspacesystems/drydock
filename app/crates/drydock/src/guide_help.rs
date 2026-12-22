@@ -45,13 +45,22 @@ impl BrowserLauncher for SystemBrowser {
     }
 }
 
-/// Where the guide's index page may be, best first: installed layout (`guide/index.html`
-/// next to the executable, when `exe_dir` is known), then the dev folder the build script
-/// built the guide into (`DRYDOCK_DEV_GUIDE`).
+/// Where the guide's index page may be, best first: the tarball layout (`guide/index.html`
+/// next to the executable, when `exe_dir` is known), the system install layout
+/// (`../share/doc/drydock/guide/index.html` relative to the executable), then the dev folder
+/// the build script built the guide into (`DRYDOCK_DEV_GUIDE`).
 pub fn guide_candidates(exe_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(dir) = exe_dir {
         candidates.push(dir.join("guide").join(GUIDE_INDEX));
+        candidates.push(
+            dir.join("..")
+                .join("share")
+                .join("doc")
+                .join("drydock")
+                .join("guide")
+                .join(GUIDE_INDEX),
+        );
     }
     if let Some(dev) = option_env!("DRYDOCK_DEV_GUIDE") {
         candidates.push(Path::new(dev).join(GUIDE_INDEX));
