@@ -212,7 +212,7 @@ jobs:
         with:
           name: packages
           path: |
-            ${{ runner.temp }}/pkg/drydock-${{ env.VERSION }}*.deb
+            ${{ runner.temp }}/pkg/drydock_${{ env.VERSION }}_*.deb
             ${{ runner.temp }}/pkg/drydock-${{ env.VERSION }}*.rpm
           if-no-files-found: error
 
