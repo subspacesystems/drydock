@@ -1,6 +1,6 @@
 # Updates
 
-On Windows, Drydock can look for a newer version and install it for you. The Linux build does not update itself, so none of this appears there.
+On Windows, Drydock can look for a newer version and install it for you. On Linux, updates come from the package manager instead; see [Drydock on Linux](linux.md). The window on this page is Windows-only.
 
 ## Works offline, always
 
