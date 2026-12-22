@@ -42,6 +42,7 @@ struct Args {
     file: Option<PathBuf>,
     screenshot: Option<PathBuf>,
     convert: Option<PathBuf>,
+    write_desktop_files: Option<PathBuf>,
 }
 
 enum Parsed {
@@ -54,6 +55,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Parsed {
         file: None,
         screenshot: None,
         convert: None,
+        write_desktop_files: None,
     };
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -73,6 +75,10 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Parsed {
             "--convert" => match args.next() {
                 Some(out) => parsed.convert = Some(PathBuf::from(out)),
                 None => return usage_error("--convert needs an output path"),
+            },
+            "--write-desktop-files" => match args.next() {
+                Some(dir) => parsed.write_desktop_files = Some(PathBuf::from(dir)),
+                None => return usage_error("--write-desktop-files needs a directory"),
             },
             _ if arg.starts_with('-') && arg.len() > 1 => {
                 return usage_error(&format!("unknown option {arg}"));
@@ -99,6 +105,23 @@ fn usage_error(message: &str) -> Parsed {
 fn convert(file: &Path, out: &Path) -> Result<PathBuf, String> {
     let mut document = Document::open(file)?;
     document.save_as(out)
+}
+
+/// The hidden `--write-desktop-files` option (`packaging/linux/stage.sh`): write every file of
+/// [`drydock::desktop_entry::files_for`] for the bare program name `drydock` under `dir`,
+/// creating folders as needed. Prints nothing on success.
+fn write_desktop_files(dir: &Path) -> Result<(), String> {
+    for file in drydock::desktop_entry::files_for(dir, Path::new("drydock")) {
+        let parent = file
+            .path
+            .parent()
+            .expect("the file path of files_for has a parent");
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("{}: {error}", parent.display()))?;
+        std::fs::write(&file.path, &file.bytes)
+            .map_err(|error| format!("{}: {error}", file.path.display()))?;
+    }
+    Ok(())
 }
 
 /// Load `file`, render it headless in the iso view framed to the model, write `out`.
@@ -157,6 +180,15 @@ fn main() -> ExitCode {
         Parsed::Run(args) => args,
         Parsed::Exit(code) => return code,
     };
+    if let Some(dir) = &args.write_desktop_files {
+        return match write_desktop_files(dir) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("Drydock: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if let Some(out) = &args.convert {
         let Some(file) = &args.file else {
             eprintln!("Drydock: --convert needs a FILE\n\n{}", usage());
