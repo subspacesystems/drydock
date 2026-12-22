@@ -92,6 +92,11 @@ fn built_with_guide() -> &'static Built {
             ],
         );
         assert!(o.status.success(), "build-rpm.sh failed: {}", stderr(&o));
+        assert!(
+            !stderr(&o).contains("bogus date"),
+            "the %changelog date is valid: {}",
+            stderr(&o)
+        );
         let last = String::from_utf8_lossy(&o.stdout)
             .trim()
             .lines()
@@ -200,6 +205,11 @@ fn owner_modes_and_digests_come_from_the_staged_tree() {
         .to_string();
     for (path, _size, digest, mode, owner, group) in dump(&b.rpm) {
         assert_eq!((owner.as_str(), group.as_str()), ("root", "root"), "{path}");
+        // `--dump` also lists the directories the package owns (mode 040755).
+        if mode.starts_with("04") {
+            assert!(mode.ends_with("755"), "{path}: {mode}");
+            continue;
+        }
         if path == "/usr/bin/drydock" {
             assert!(mode.ends_with("755"), "{path}: {mode}");
             assert_eq!(
@@ -446,4 +456,30 @@ fn spec_file_is_licensed_and_has_no_build_step() {
     assert!(script.starts_with("#!/usr/bin/env bash"));
     assert!(script.contains("SPDX-License-Identifier: GPL-3.0-or-later"));
     assert!(script.contains("--define"));
+}
+
+/// Day of week for a date (0 = Sunday), Sakamoto's method.
+fn weekday(y: i32, m: i32, d: i32) -> i32 {
+    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let y = if m < 3 { y - 1 } else { y };
+    (y + y / 4 - y / 100 + y / 400 + T[(m - 1) as usize] + d).rem_euclid(7)
+}
+
+#[test]
+fn changelog_entry_has_a_real_weekday() {
+    // rpm warns "bogus date in %changelog" (and newer versions can refuse) when the day
+    // name does not match the date. Runs everywhere, no rpm needed.
+    let spec = std::fs::read_to_string(packaging().join("drydock.spec")).unwrap();
+    let lines: Vec<&str> = spec.lines().filter(|l| l.starts_with("* ")).collect();
+    assert!(!lines.is_empty(), "the spec has a changelog entry");
+    let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    for l in lines {
+        let f: Vec<&str> = l[2..].split_whitespace().collect();
+        let m = months.iter().position(|m| *m == f[1]).expect("month name") as i32 + 1;
+        let (d, y): (i32, i32) = (f[2].parse().unwrap(), f[3].parse().unwrap());
+        assert_eq!(f[0], days[weekday(y, m, d) as usize], "weekday in: {l}");
+    }
 }
