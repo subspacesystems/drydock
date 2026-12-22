@@ -20,6 +20,7 @@ In build order. Each milestone ends when every listed task is merged and Tyrel's
 | M13 | Windows auto-update | Drydock finds, verifies, downloads and installs a newer release; signed manifest, pluggable release channel | M8 |
 | M14 | Cut lists, woodworking stock and the library client | Cut lists, boards and panels, woodworking stock, the library client | M13 |
 | M15 | macOS build, CI and Mac conventions | macOS build and CI on GitHub runners, ⌘ shortcuts, app menu, Mac data paths | M14 |
+| M16 | Linux packages (deb and rpm) | `.deb` and `.rpm` packages built in CI, installed menu entry and icons, guide under `/usr/share/doc` | M15 |
 
 MVP = M0 to M5 (all High features).
 
