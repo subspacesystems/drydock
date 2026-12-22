@@ -161,6 +161,7 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/BUILD" "$work/RPMS" "$work/SOURCES" "$work/SPECS" "$work/SRPMS"
+mkdir -p "$work/home"
 
 define_args=(
     --define "drydock_version $version"
@@ -173,7 +174,12 @@ if [ -n "$guide" ]; then
     define_args+=(--define "drydock_guide $guide")
 fi
 
-rpmbuild -bb "${define_args[@]}" "$spec" >&2
+env \
+    HOME="$work/home" \
+    XDG_CACHE_HOME="$work/home/.cache" \
+    XDG_CONFIG_HOME="$work/home/.config" \
+    XDG_DATA_HOME="$work/home/.local/share" \
+    rpmbuild -bb "${define_args[@]}" "$spec" >&2
 
 built=
 for candidate in "$work"/RPMS/*/*.rpm; do
