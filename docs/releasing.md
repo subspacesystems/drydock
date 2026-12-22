@@ -78,6 +78,8 @@ private key ends automatic updates for every copy that has it.
    - the Windows installer, cross-compiled with `app/packaging/release.sh`, with the update URL
      and public key built in;
    - a Linux build, `drydock-X.Y.Z-linux-x86_64.tar.gz`, with the user guide;
+   - the Linux packages, `drydock_X.Y.Z_amd64.deb` and `drydock-X.Y.Z-1.x86_64.rpm` (see
+     "Linux packages" below);
    - `SHA256SUMS`.
 
    It puts them on a **draft** release. Drafts are visible only to maintainers.
@@ -107,6 +109,47 @@ every 24 hours.
 
 `app/packaging/publish.sh` publishes to a Gitea server's releases instead. It isn't used for public
 releases, because our Gitea requires sign-in to download.
+
+## Linux packages
+
+Every release also carries one `.deb` and one `.rpm`. The Release workflow's **packages** job builds
+both on a clean Ubuntu 24.04 runner: it builds `drydock` and the guide, then runs
+`app/packaging/linux/build-deb.sh` and `build-rpm.sh` from the same directory. Both pack the file
+tree that `stage.sh` (same directory) lays out: the program under `/usr/bin`, the desktop entry
+and icons, and the guide and licences under `/usr/share/doc/drydock`. The outputs are
+`drydock_X.Y.Z_amd64.deb` and `drydock-X.Y.Z-1.x86_64.rpm`. The deb's dependencies are derived
+with `dpkg-shlibdeps` from the binary built on that runner, so the job builds them itself instead
+of repacking the tarball build.
+
+### How they are published
+
+The draft job uploads both packages to the draft release, and `SHA256SUMS` lists them too. Step 5
+of "Making a release" publishes the release, and the packages go out with the rest. They are not
+signed by the update key: Linux copies never check for updates.
+
+### Install tests
+
+The Release workflow's **install-test** job installs each package, runs `drydock --version` and
+removes it again, in `ubuntu:24.04`, `debian:stable` and Fedora containers (the latest and 44),
+with `app/packaging/linux/install-test.sh`.
+
+### Building by hand
+
+To build the packages yourself, from `app/`:
+
+```sh
+cargo build --release -p drydock
+cargo run --release -p drydock-guide -- ../docs/guide guide
+packaging/linux/build-deb.sh --version X.Y.Z --binary target/release/drydock --guide guide --out dist
+packaging/linux/build-rpm.sh --version X.Y.Z --binary target/release/drydock --guide guide --out dist
+```
+
+`build-deb.sh` needs `dpkg-deb` and `build-rpm.sh` needs `rpmbuild`; `--guide` is optional. The
+scripts print the path of each package they wrote.
+
+### Not offered
+
+Flatpak, Snap, AppImage and a hosted apt or dnf repository are not offered.
 
 ## Code signing
 

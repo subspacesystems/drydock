@@ -17,6 +17,56 @@ Get-FileHash .\drydock-<version>-setup.exe -Algorithm SHA256
 
 The hash must match the line for the installer in `SHA256SUMS`.
 
+## Linux
+
+Drydock ships as one `.deb` for Ubuntu 24.04 and newer and Debian, and one `.rpm` for Fedora and openSUSE. The other sections in this file describe the Windows installer.
+
+Install the package with the package manager. On Ubuntu 24.04 and newer, or Debian:
+
+```sh
+sudo apt install ./drydock_<version>_amd64.deb
+```
+
+On Fedora:
+
+```sh
+sudo dnf install ./drydock-<version>-1.x86_64.rpm
+```
+
+On openSUSE:
+
+```sh
+sudo zypper install ./drydock-<version>-1.x86_64.rpm
+```
+
+### Check the download
+
+The release includes `SHA256SUMS`, which lists every file's hash. Put it in the same folder as the package and run:
+
+```sh
+sha256sum -c SHA256SUMS
+```
+
+The line for the package must end in `OK`. Files you did not download are reported as missing; that is fine.
+
+### Where files go
+
+The package puts the program in `/usr/bin/drydock`, the desktop entry under `/usr/share/applications`, the icons under `/usr/share/icons/hicolor`, and the guide and licences under `/usr/share/doc/drydock`.
+
+### Removal
+
+Remove the program with the package manager:
+
+```sh
+sudo apt remove drydock
+```
+
+or `sudo dnf remove drydock` on Fedora, `sudo zypper remove drydock` on openSUSE.
+
+### Updates
+
+To update, install a newer package the same way; the package manager replaces the old version. The in-app updater is Windows-only. Your models and settings, under your home folder, stay.
+
 ## Signature and SmartScreen
 
 The installer and the program are signed by Subspace Systems LLC. To check, open the installer's

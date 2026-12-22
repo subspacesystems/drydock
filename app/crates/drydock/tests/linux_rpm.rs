@@ -350,7 +350,11 @@ fn building_leaves_nothing_behind_and_works_without_a_guide() {
     assert!(names[0].starts_with("drydock-0.9.0-1."), "{names:?}");
     // Neither the cwd nor $HOME got an rpmbuild tree or other litter.
     assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
-    assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0);
+    let left: Vec<_> = std::fs::read_dir(&home)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert!(left.is_empty(), "HOME was written to: {left:?}");
     let files = rpm_q(&out.join(&names[0]), &["-l"]);
     assert!(!files.contains("/guide"), "no guide staged: {files}");
     assert!(files.contains("/usr/bin/drydock"));
