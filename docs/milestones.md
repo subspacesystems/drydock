@@ -565,6 +565,7 @@ From #64 (Tyrel, 2026-12-20): installable `.deb` (Ubuntu 24.04 LTS and newer, cu
 | `m16-deb` | `build-deb.sh`: control file, `dpkg-shlibdeps`-derived Depends, `dpkg-deb --root-owner-group`; lintian-clean-ish; test builds and inspects it | `m16-linux-layout` |
 | `m16-rpm` | `drydock.spec` and `build-rpm.sh` (rpmbuild from the staged tree, auto-dependencies); test builds and inspects it | `m16-linux-layout` |
 | `m16-rpm-ci-fix` | Fix `cargo test -p drydock --test linux_rpm` failing in GitHub CI on main (run 50970385515, brought in by merge of `m16-rpm`); test runs where `rpm`/`rpmbuild` exist | `m16-rpm` |
+| `m16-rpm-home-clean` | `build-rpm.sh` runs rpmbuild with a private HOME and XDG dirs so the caller's `$HOME` stays empty (CI failure in `linux_rpm`) | `m16-rpm` |
 | `m16-pkg-ci` | Release workflow job builds both packages on a clean 24.04 runner, uploads them with SHA256SUMS; a CI job installs, runs `drydock --version` and removes each in ubuntu:24.04, debian, fedora containers | `m16-deb`, `m16-rpm` |
 | `m16-pkg-docs` | `docs/releasing.md`, `app/packaging/INSTALL.md` and the guide's install page cover the packages and Linux updates | `m16-pkg-ci` |
 
