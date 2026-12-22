@@ -34,7 +34,55 @@ impl BrowserLauncher for Stub {
 fn installed_layout_comes_first() {
     let c = guide_candidates(Some(Path::new("/opt/drydock")));
     assert_eq!(c[0], Path::new("/opt/drydock/guide").join(GUIDE_INDEX));
-    assert!(c.len() >= 2, "a dev fallback follows");
+    assert!(c.len() >= 3, "the system layout and a dev fallback follow");
+}
+
+#[test]
+fn system_layout_is_second() {
+    let c = guide_candidates(Some(Path::new("/usr/bin")));
+    assert_eq!(
+        c[1],
+        Path::new("/usr/bin/../share/doc/drydock/guide").join(GUIDE_INDEX)
+    );
+    assert_eq!(c.len(), 3);
+}
+
+/// A fresh empty directory under the system temp dir, removed by the caller.
+fn temp_tree(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("drydock-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+fn write_page(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(GUIDE_INDEX), "<html></html>").unwrap();
+}
+
+#[test]
+fn finds_the_guide_in_a_system_prefix_tree() {
+    let root = temp_tree("guide-sys");
+    std::fs::create_dir_all(root.join("usr/bin")).unwrap();
+    write_page(&root.join("usr/share/doc/drydock/guide"));
+    let c = guide_candidates(Some(&root.join("usr/bin")));
+    let found = find_guide(&c, |p| p.is_file() && p.starts_with(&root));
+    let found = found.expect("the system guide is found from usr/bin");
+    assert!(found.ends_with(Path::new("share/doc/drydock/guide").join(GUIDE_INDEX)));
+    assert!(found.is_file());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn tarball_layout_beats_the_system_layout() {
+    let root = temp_tree("guide-both");
+    std::fs::create_dir_all(root.join("usr/bin")).unwrap();
+    write_page(&root.join("usr/share/doc/drydock/guide"));
+    write_page(&root.join("usr/bin/guide"));
+    let c = guide_candidates(Some(&root.join("usr/bin")));
+    let found = find_guide(&c, |p| p.is_file() && p.starts_with(&root)).unwrap();
+    assert_eq!(found, root.join("usr/bin/guide").join(GUIDE_INDEX));
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -44,9 +92,9 @@ fn dev_fallback_is_the_guide_the_build_made() {
     let c = guide_candidates(None);
     assert_eq!(c, vec![dev.join(GUIDE_INDEX)]);
     let c = guide_candidates(Some(Path::new("/opt/drydock")));
-    assert_eq!(c.len(), 2);
-    assert_eq!(c[1], dev.join(GUIDE_INDEX));
-    let text = c[1].to_string_lossy().replace('\\', "/");
+    assert_eq!(c.len(), 3);
+    assert_eq!(c[2], dev.join(GUIDE_INDEX));
+    let text = c[2].to_string_lossy().replace('\\', "/");
     assert!(!text.contains("../../target"), "{text}");
 }
 
