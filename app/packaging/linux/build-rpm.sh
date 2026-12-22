@@ -161,8 +161,6 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/BUILD" "$work/RPMS" "$work/SOURCES" "$work/SPECS" "$work/SRPMS"
-mkdir -p "$work/home"
-export HOME="$work/home"
 
 define_args=(
     --define "drydock_version $version"
