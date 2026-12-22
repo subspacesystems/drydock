@@ -6,7 +6,11 @@
 //! Everything except [`install_for_current_user`] is pure or takes the data directory as an
 //! argument, so it is tested on a temp dir and on any OS.
 //!
-//! Behaviour: `docs/specs/m9-linux-desktop-entry.md`.
+//! A packaged install (an executable under `/usr` or `/opt`, not `/usr/local` — see
+//! [`is_package_owned`]) leaves the entry and icons to the package:
+//! [`install_for_current_user`] then does nothing.
+//!
+//! Behaviour: `docs/specs/m9-linux-desktop-entry.md`, `docs/specs/m16-skip-user-entry.md`.
 
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "linux")]
@@ -162,8 +166,7 @@ pub fn install(data_dir: &Path, exe: &Path) -> Report {
 /// icons: under `/usr` (but not `/usr/local`) or under `/opt`. Judged on the path as given,
 /// by whole components, with no filesystem access and no symlink resolution.
 pub fn is_package_owned(exe: &Path) -> bool {
-    let _ = exe;
-    unimplemented!("m16-skip-user-entry")
+    (exe.starts_with("/usr") && !exe.starts_with("/usr/local")) || exe.starts_with("/opt")
 }
 
 /// What `main` calls at startup on a normal run: on Linux, [`install`] into the directory
