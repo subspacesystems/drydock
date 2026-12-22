@@ -158,11 +158,20 @@ pub fn install(data_dir: &Path, exe: &Path) -> Report {
     report
 }
 
+/// True when the program at `exe` lives where a system package owns the desktop entry and
+/// icons: under `/usr` (but not `/usr/local`) or under `/opt`. Judged on the path as given,
+/// by whole components, with no filesystem access and no symlink resolution.
+pub fn is_package_owned(exe: &Path) -> bool {
+    let _ = exe;
+    unimplemented!("m16-skip-user-entry")
+}
+
 /// What `main` calls at startup on a normal run: on Linux, [`install`] into the directory
 /// from [`data_dir_from`] (environment `XDG_DATA_HOME`, `HOME`) for `std::env::current_exe()`,
 /// then, only when something was written, best-effort `update-desktop-database` and
 /// `gtk-update-icon-cache` (ignored when not installed or failing). Failures are printed to
-/// stderr as one line each, never returned. Does nothing on other systems.
+/// stderr as one line each, never returned. Does nothing when [`is_package_owned`] is true for
+/// the executable (checked first: a package ships the entry and icons) or on other systems.
 #[cfg(target_os = "linux")]
 pub fn install_for_current_user() {
     let exe = match std::env::current_exe() {
@@ -172,6 +181,9 @@ pub fn install_for_current_user() {
             return;
         }
     };
+    if is_package_owned(&exe) {
+        return;
+    }
     let xdg_data_home = std::env::var("XDG_DATA_HOME").ok();
     let home = std::env::var("HOME").ok();
     let Some(data_dir) = data_dir_from(xdg_data_home.as_deref(), home.as_deref()) else {
