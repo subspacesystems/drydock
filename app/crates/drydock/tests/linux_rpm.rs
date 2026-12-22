@@ -487,3 +487,65 @@ fn changelog_entry_has_a_real_weekday() {
         assert_eq!(f[0], days[weekday(y, m, d) as usize], "weekday in: {l}");
     }
 }
+
+/// CI run 51005386428: on the GitHub runner `rpmbuild` left an entry in `$HOME`, so
+/// `building_leaves_nothing_behind_and_works_without_a_guide` failed. Which entry depends on
+/// the rpm version, so this test uses a stand-in `rpmbuild` that writes into `$HOME` the way
+/// the real one may. Runs everywhere, no rpm needed.
+#[test]
+fn rpmbuild_never_sees_the_callers_home() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp_dir("fakehome");
+    let home = dir.join("home");
+    let cwd = dir.join("cwd");
+    let bin = dir.join("bin");
+    let out = dir.join("out");
+    for d in [&home, &cwd, &bin] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let fake = bin.join("rpmbuild");
+    std::fs::write(
+        &fake,
+        r#"#!/bin/sh
+# Stand-in rpmbuild: litters $HOME, then "builds" an rpm under the _topdir it was given.
+mkdir -p "$HOME/.rpmbuild-litter" 2>/dev/null
+top=
+while [ $# -gt 0 ]; do
+    if [ "$1" = "--define" ]; then
+        case $2 in _topdir\ *) top=${2#_topdir } ;; esac
+        shift
+    fi
+    shift
+done
+mkdir -p "$top/RPMS/x86_64"
+echo fake > "$top/RPMS/x86_64/drydock-0.9.0-1.x86_64.rpm"
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let o = Command::new("bash")
+        .current_dir(&cwd)
+        .env("HOME", &home)
+        .env("PATH", path)
+        .arg(packaging().join("build-rpm.sh"))
+        .args(["--binary", BIN, "--version", "0.9.0", "--out"])
+        .arg(&out)
+        .output()
+        .expect("bash runs");
+    assert!(o.status.success(), "build-rpm.sh failed: {}", stderr(&o));
+    assert!(out.join("drydock-0.9.0-1.x86_64.rpm").is_file());
+    let left: Vec<_> = std::fs::read_dir(&home)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert!(
+        left.is_empty(),
+        "rpmbuild wrote into the caller's HOME: {left:?}"
+    );
+    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
+}
