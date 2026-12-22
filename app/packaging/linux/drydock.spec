@@ -45,5 +45,5 @@ command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t 
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || :
 
 %changelog
-* Mon Dec 22 2026 Subspace Systems - %{version}-%{release}
+* Tue Dec 22 2026 Subspace Systems - %{version}-%{release}
 - Packaged build.
