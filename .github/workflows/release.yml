@@ -178,7 +178,7 @@ jobs:
           if-no-files-found: error
 
   # The .deb and .rpm are packed here on a clean runner: the deb's dependencies are derived
-  # from this binary, so the runner it is built on is the oldest the package claims to need.
+  # (dpkg-shlibdeps) from the binary built here, so the build machine must be this one.
   packages:
     needs: check
     if: needs.check.outputs.skip != 'true'
