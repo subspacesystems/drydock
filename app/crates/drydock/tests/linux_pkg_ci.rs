@@ -213,6 +213,40 @@ fn old_jobs_are_unchanged_in_kind() {
     );
 }
 
+/// v0.16.0: the mirror delivered the tag twice, the first run failed, and the second built
+/// everything again and asked for the signing approval a second time.
+#[test]
+fn a_second_run_of_the_same_tag_builds_nothing() {
+    let text = workflow();
+    let j = job(&text, "check");
+    assert!(
+        j.contains("skip: ${{ steps.duplicate.outputs.skip || steps.existing.outputs.skip }}"),
+        "{j}"
+    );
+    assert!(j.contains("actions: read"), "needs to list the tag's runs");
+    let step = &j[j.find("- id: duplicate").expect("no duplicate step")..];
+    let step = &step[..step.find("- id: existing").expect("existing comes after")];
+    // Earlier runs of this tag and commit, whatever their result.
+    assert!(step.contains("select(.run_number < $GITHUB_RUN_NUMBER)"));
+    assert!(step.contains("-f branch=\"$TAG\"") && step.contains("-f head_sha="));
+    assert!(!step.contains("conclusion"), "{step}");
+    for name in ["windows", "linux", "packages", "install-test"] {
+        assert!(
+            job(&text, name).contains("needs.check.outputs.skip != 'true'"),
+            "{name} runs in a skipped run"
+        );
+    }
+}
+
+/// Ubuntu's and Fedora's container images leave out documentation at install time, so the test
+/// reported the guide and LICENSE missing from packages that had them (v0.16.0).
+#[test]
+fn the_install_keeps_documentation_in_container_images() {
+    let text = std::fs::read_to_string(script()).unwrap();
+    assert!(text.contains("--path-include=/usr/share/doc/drydock/*"));
+    assert!(text.contains("dnf install -y --setopt=tsflags= "));
+}
+
 #[test]
 fn script_is_an_executable_bash_script_with_the_header() {
     let path = script();

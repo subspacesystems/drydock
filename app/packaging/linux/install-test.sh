@@ -129,16 +129,20 @@ if [ "$inside" -eq 1 ]; then
         exit 1
     fi
 
+    # Container images leave documentation out when they install a package (Ubuntu: a dpkg
+    # path-exclude; Fedora: tsflags=nodocs in dnf.conf). A normal system doesn't, so the install
+    # commands turn that off: the guide and LICENSE are among the files checked below.
     echo "== install"
     case $package in
         *.deb)
             cp "$package" "/tmp/$package_file"
             apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y "/tmp/$package_file"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y \
+                -o 'Dpkg::Options::=--path-include=/usr/share/doc/drydock/*' "/tmp/$package_file"
             ;;
         *.rpm)
             if command -v dnf >/dev/null 2>&1; then
-                dnf install -y "$package"
+                dnf install -y --setopt=tsflags= "$package"
             elif command -v zypper >/dev/null 2>&1; then
                 zypper --non-interactive install --allow-unsigned-rpm "$package"
             else

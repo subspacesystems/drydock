@@ -87,6 +87,10 @@ private key ends automatic updates for every copy that has it.
    The Windows job waits for approval first, because it code-signs (see "Code signing" below).
    GitHub emails the reviewers. Open the run and choose **Review deployments > Approve and
    deploy**.
+
+   The mirror sometimes delivers a tag twice, which starts two runs. The second one skips its build
+   and names the first in a notice. If a release fails, re-run the first run, not the skipped one;
+   a fix to the workflow or its scripts needs a new version, because a run uses the tag's files.
 4. Check the draft: write the release notes, and try the installer if the release warrants it.
 5. Where the private key is, sign and publish:
 
@@ -131,7 +135,9 @@ signed by the update key: Linux copies never check for updates.
 
 The Release workflow's **install-test** job installs each package, runs `drydock --version` and
 removes it again, in `ubuntu:24.04`, `debian:stable` and Fedora containers (the latest and 44),
-with `app/packaging/linux/install-test.sh`.
+with `app/packaging/linux/install-test.sh`. Container images are set up to leave out documentation
+when they install a package, which a normal system isn't, so the script turns that off: the guide
+and `LICENSE` are among the files it checks.
 
 ### Building by hand
 

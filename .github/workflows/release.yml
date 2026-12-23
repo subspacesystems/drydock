@@ -22,8 +22,8 @@ on:
 permissions:
   contents: read
 
-# The push mirror can deliver a tag twice, which starts two runs at once. The second waits for the
-# first and then finds its release (check), so it builds nothing.
+# The push mirror can deliver a tag twice, which starts two runs at once. Only the first of them
+# builds (check, "Skip a second run of the same tag"); this keeps them from running side by side.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -40,9 +40,10 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write # to see draft releases
+      actions: read # to see this tag's other runs
     outputs:
       version: ${{ steps.version.outputs.version }}
-      skip: ${{ steps.existing.outputs.skip }}
+      skip: ${{ steps.duplicate.outputs.skip || steps.existing.outputs.skip }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: version
@@ -67,6 +68,23 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Whatever the first run's result: if it failed, a second build would only fail the same way
+      # and ask for the signing approval again. Re-run the first one instead.
+      - id: duplicate
+        name: Skip a second run of the same tag
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .head_sha)
+          first=$(gh api --method GET "repos/$GH_REPO/actions/workflows/release.yml/runs" \
+            -f branch="$TAG" -f event=push -f head_sha="$sha" -F per_page=100 \
+            --jq "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER)] | min_by(.run_number) | .html_url // empty")
+          if [ -n "$first" ]; then
+            echo "::notice::the mirror delivered $TAG twice; $first is the run that builds it (re-run that one if it failed)"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - id: existing
         name: Skip if the tag already has a release
         env:
