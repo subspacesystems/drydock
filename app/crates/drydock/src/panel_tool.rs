@@ -30,18 +30,14 @@ pub const LABEL: &str = "Add Panel";
 #[derive(Clone, Debug)]
 pub struct PanelTool {
     /// The sheet stock item picked in the options; it stays picked between panels.
-    #[allow(dead_code)] // used by the implementation
     pub(crate) stock: Option<StockId>,
     /// The plane the rectangle lies in, chosen as the Rectangle tool chooses it (the face under
     /// the first click, else the ground; arrow-key plane locks).
-    #[allow(dead_code)] // used by the implementation
     pub(crate) plane: DrawPlane,
     /// The first corner (editing context coordinates).
-    #[allow(dead_code)] // used by the implementation
     pub(crate) start: Option<DVec3>,
     /// Where the pointer last was after the first corner (inference applied), for the preview,
     /// the measurement and the direction typed sizes go in.
-    #[allow(dead_code)] // used by the implementation
     pub(crate) cursor: Option<DVec3>,
 }
 
