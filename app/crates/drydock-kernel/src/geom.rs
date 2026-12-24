@@ -6,7 +6,7 @@
 //! Behaviour: `docs/specs/m1-geom.md`. All lengths are meters. Functions never panic on
 //! degenerate input; they return the "nothing" value documented on each.
 
-use glam::{DVec2, DVec3};
+use glam::{DMat4, DVec2, DVec3};
 
 /// Two points closer than this are the same point.
 pub const LINEAR_TOL: f64 = 1e-5;
@@ -387,4 +387,18 @@ pub fn polygon_is_simple_2d(poly: &[DVec2], tol: f64) -> bool {
     }
 
     true
+}
+
+pub(crate) fn bad_matrix(matrix: &DMat4) -> bool {
+    if matrix.to_cols_array().iter().any(|v| !v.is_finite()) {
+        return true;
+    }
+    if matrix.x_axis.w != 0.0
+        || matrix.y_axis.w != 0.0
+        || matrix.z_axis.w != 0.0
+        || matrix.w_axis.w != 1.0
+    {
+        return true;
+    }
+    matrix.determinant().abs() < 1e-9
 }

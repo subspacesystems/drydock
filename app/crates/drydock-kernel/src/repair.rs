@@ -129,24 +129,10 @@ fn undo_since(ctx: &mut Context, log: &mut Edit, len: usize) {
     log.records.truncate(len);
 }
 
-fn turn_loop(l: &Loop) -> Loop {
-    Loop {
-        uses: l
-            .uses
-            .iter()
-            .rev()
-            .map(|u| EdgeUse {
-                edge: u.edge,
-                reversed: !u.reversed,
-            })
-            .collect(),
-    }
-}
-
 fn turn_face(face: &Face) -> Face {
     Face {
-        outer: turn_loop(&face.outer),
-        inner: face.inner.iter().map(turn_loop).collect(),
+        outer: face.outer.reversed(),
+        inner: face.inner.iter().map(|l| l.reversed()).collect(),
     }
 }
 

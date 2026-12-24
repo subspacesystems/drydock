@@ -68,12 +68,44 @@ pub struct Loop {
     pub uses: Vec<EdgeUse>,
 }
 
+impl Loop {
+    pub(crate) fn reversed(&self) -> Loop {
+        Loop {
+            uses: self
+                .uses
+                .iter()
+                .rev()
+                .map(|u| EdgeUse {
+                    edge: u.edge,
+                    reversed: !u.reversed,
+                })
+                .collect(),
+        }
+    }
+}
+
 /// A planar face. The outer loop runs counter-clockwise seen from the front (so it defines
 /// the normal); inner loops (holes) run clockwise seen from the front.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Face {
     pub outer: Loop,
     pub inner: Vec<Loop>,
+}
+
+impl Face {
+    pub(crate) fn reversed(&self) -> Face {
+        Face {
+            outer: self.outer.reversed(),
+            inner: self.inner.iter().rev().map(|l| l.reversed()).collect(),
+        }
+    }
+}
+
+pub(crate) fn face_loops(face: &Face) -> Vec<Loop> {
+    std::iter::once(&face.outer)
+        .chain(face.inner.iter())
+        .cloned()
+        .collect()
 }
 
 /// One primitive change. `Remove*` records carry the removed data so they can be inverted.
