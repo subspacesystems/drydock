@@ -227,15 +227,16 @@ impl Context {
                 out.push(plane);
             }
         }
+        let face_planes: Vec<geom::Plane> = self
+            .faces()
+            .filter_map(|(_, face)| faces::face_plane_of(self, face))
+            .collect();
         for &e in &chain.edges {
             let Some(edge) = self.edge(e).copied() else {
                 continue;
             };
-            for (_, face) in self.faces() {
-                let Some(p) = faces::face_plane_of(self, face) else {
-                    continue;
-                };
-                if self.edge_lies_in(edge, &p)
+            for p in &face_planes {
+                if self.edge_lies_in(edge, p)
                     && let Some(cp) = faces::canonical_plane(p.point, p.normal)
                 {
                     push(&mut out, cp);
@@ -305,23 +306,42 @@ impl Context {
             if regions.is_empty() {
                 continue;
             }
-            let old: Vec<(FaceId, Face, geom::Plane)> = self
+            // The regions with an edge of the chain among them. Neither pass can do anything
+            // without one, so an empty list skips the whole plane.
+            let touched: Vec<usize> = regions
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.edges.iter().any(|e| chain_edges.contains(e)))
+                .map(|(i, _)| i)
+                .collect();
+            if touched.is_empty() {
+                continue;
+            }
+            let old: Vec<faces::PreparedFace> = self
                 .faces()
                 .filter_map(|(id, face)| {
                     let p = faces::face_plane_of(self, face)?;
                     if faces::same_plane(&p, &plane) {
-                        Some((id, face.clone(), p))
+                        Some(faces::PreparedFace::new(self, id, face, p))
                     } else {
                         None
                     }
                 })
                 .collect();
 
-            for (fid, face, face_plane) in &old {
+            for prepared in &old {
+                // Only faces with a touched region inside them can change; that is the cheap
+                // test, so it goes before working out every region inside the face.
+                if !touched
+                    .iter()
+                    .any(|&i| prepared.region_inside(self, &regions[i], plane.normal))
+                {
+                    continue;
+                }
                 let inside: Vec<usize> = regions
                     .iter()
                     .enumerate()
-                    .filter(|(_, r)| faces::region_inside_face(self, r, face, plane.normal))
+                    .filter(|(_, r)| prepared.region_inside(self, r, plane.normal))
                     .map(|(i, _)| i)
                     .collect();
                 if inside.is_empty() {
@@ -333,60 +353,58 @@ impl Context {
                 {
                     continue;
                 }
-                if inside.len() == 1 && regions[inside[0]].edges == faces::face_edges(face) {
+                if inside.len() == 1 && regions[inside[0]].edges == prepared.edges {
                     continue;
                 }
                 if inside.iter().any(|&i| !regions[i].simple) {
                     continue;
                 }
 
-                self.delete_face(*fid, log).map_err(topo_error)?;
+                let fid = prepared.id;
+                self.delete_face(fid, log).map_err(topo_error)?;
                 let mut order = inside;
                 order.sort_by_key(|&i| regions[i].lowest_edge.0);
-                let flip = face_plane.normal.dot(plane.normal) < 0.0;
+                let flip = prepared.plane.normal.dot(plane.normal) < 0.0;
                 for i in order {
                     let Some(new_face) = faces::region_face(self, &regions[i], flip) else {
                         return Err(StickyError::Degenerate);
                     };
                     let new_id = self.insert_face(new_face, log).map_err(topo_error)?;
-                    chain.faces.push((new_id, Some(*fid)));
+                    chain.faces.push((new_id, Some(fid)));
                 }
             }
 
-            let mut order: Vec<usize> = (0..regions.len()).collect();
+            // Only the touched regions can become a new face, in the order of the old code:
+            // a stable sort by `lowest_edge` of ascending region indices.
+            let mut order = touched;
             order.sort_by_key(|&i| regions[i].lowest_edge.0);
             for i in order {
                 let region = &regions[i];
-                if !region.edges.iter().any(|e| chain_edges.contains(e)) {
-                    continue;
-                }
                 if old
                     .iter()
-                    .any(|(_, face, _)| faces::region_inside_face(self, region, face, plane.normal))
+                    .any(|prepared| prepared.region_inside(self, region, plane.normal))
                 {
                     continue;
                 }
                 if !region.simple {
                     continue;
                 }
-                if self
-                    .faces()
-                    .any(|(_, face)| faces::face_edges(face) == region.edges)
-                {
+                // A face with exactly these edges would use the region's lowest edge, so
+                // looking only at the faces of that edge finds it if it is there.
+                if self.faces_of_edge(region.lowest_edge).iter().any(|&fid| {
+                    self.face(fid)
+                        .is_some_and(|f| faces::face_edges(f) == region.edges)
+                }) {
                     continue;
                 }
 
-                let neighbour = self
-                    .faces()
-                    .filter(|(_, face)| {
-                        region.outline.iter().any(|s| {
-                            std::iter::once(&face.outer)
-                                .chain(face.inner.iter())
-                                .flat_map(|l| l.uses.iter())
-                                .any(|u| u.edge == s.edge)
-                        })
-                    })
-                    .map(|(id, _)| id)
+                // The neighbour that decides the facing: the lowest id among the faces that
+                // use an edge of the region's outline. Asked now, so faces made earlier in
+                // this call count.
+                let neighbour = region
+                    .outline
+                    .iter()
+                    .flat_map(|s| self.faces_of_edge(s.edge))
                     .min();
                 let flip = if let Some(g) = neighbour {
                     let Some(g_face) = self.face(g) else {

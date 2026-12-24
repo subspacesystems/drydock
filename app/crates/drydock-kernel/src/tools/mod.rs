@@ -9,7 +9,7 @@
 
 use glam::DVec3;
 
-use crate::model::{BodyId, FaceMaterials, Model, ModelEdit, ModelError, UndoStack};
+use crate::model::{BodyId, FaceMaterials, Model, ModelEdit, ModelError, ModelRecord, UndoStack};
 use crate::sticky::{EdgeChain, StickyError};
 use crate::topology::CurveId;
 use crate::units::{ParseError, Unit};
@@ -80,11 +80,6 @@ fn draw_impl(
         return Ok((Vec::new(), None));
     }
 
-    let before = target
-        .model
-        .body(target.body)
-        .map(|body| body.geometry().validate())
-        .unwrap_or_default();
     let mut edit = ModelEdit::new();
     let mut chains = Vec::with_capacity(segments.len());
     let mut failure = None;
@@ -112,13 +107,23 @@ fn draw_impl(
     }
     if failure.is_none()
         && let Some(body) = target.model.body(target.body)
-        && body
-            .geometry()
-            .validate()
-            .iter()
-            .any(|violation| !before.contains(violation))
     {
-        failure = Some(StickyError::Degenerate);
+        let after = body.geometry().validate();
+        if !after.is_empty() {
+            // Only when the edit leaves a fault do we rebuild the geometry from before the
+            // line, by undoing its geometry records from the clone, to see whether the line
+            // made the fault.
+            let mut before = body.geometry().clone();
+            for record in edit.records.iter().rev() {
+                if let ModelRecord::Geometry(_, geometry) = record {
+                    let _ = before.apply(&geometry.inverse());
+                }
+            }
+            let before = before.validate();
+            if after.iter().any(|violation| !before.contains(violation)) {
+                failure = Some(StickyError::Degenerate);
+            }
+        }
     }
     if let Some(error) = failure {
         let _ = target.model.apply_edit(&edit.inverse());
