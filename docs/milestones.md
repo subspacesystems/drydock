@@ -21,6 +21,7 @@ In build order. Each milestone ends when every listed task is merged and Tyrel's
 | M14 | Cut lists, woodworking stock and the library client | Cut lists, boards and panels, woodworking stock, the library client | M13 |
 | M15 | macOS build, CI and Mac conventions | macOS build and CI on GitHub runners, ⌘ shortcuts, app menu, Mac data paths | M14 |
 | M16 | Linux packages (deb and rpm) | `.deb` and `.rpm` packages built in CI, installed menu entry and icons, guide under `/usr/share/doc` | M15 |
+| M17 | Mac packaging, signing and updates | universal `Drydock.app` in a `.dmg`, signed and notarized, with in-app updates | M15 |
 
 MVP = M0 to M5 (all High features).
 
@@ -571,6 +572,24 @@ From #64 (Tyrel, 2026-12-20): installable `.deb` (Ubuntu 24.04 LTS and newer, cu
 | `m16-pkg-docs` | `docs/releasing.md`, `app/packaging/INSTALL.md` and the guide's install page cover the packages and Linux updates | `m16-pkg-ci` |
 
 Done when: both packages build in CI, install and uninstall cleanly in Ubuntu 24.04, Debian, and Fedora containers, and the program starts from the installed path; the installed menu entry, icon and Help > User Guide work in the real window on Linux; docs describe install and updates.
+
+## M17: Mac packaging, signing and updates
+
+Phase 3 of #55. The unsigned part comes first; it is built in CI as an artifact and not published, because macOS refuses to open an unsigned download. Signing, notarization and updates need the Apple Developer ID secrets in the `release` environment (#67).
+
+| Task | What | Needs |
+| --- | --- | --- |
+| `m17-mac-bundle` | `app/packaging/macos/bundle.sh`: lays out `Drydock.app` (`Info.plist`, binary, user guide and licence files under `Contents/Resources`); test checks the tree and the plist | |
+| `m17-mac-icns` | `.icns` made from the existing icon artwork and placed in the bundle; test | `m17-mac-bundle` |
+| `m17-mac-guide` | Help > User Guide finds the guide under `Contents/Resources` when run from the bundle; test | `m17-mac-bundle` |
+| `m17-mac-dmg` | Script that joins the arm64 and x86_64 binaries with `lipo` and puts the bundle in a `.dmg`; test | `m17-mac-bundle` |
+| `m17-mac-ci-dmg` | The macOS job builds the universal `.dmg`, mounts it, runs `drydock --version` from it and uploads it as an artifact | `m17-mac-icns`, `m17-mac-guide`, `m17-mac-dmg` |
+| `m17-mac-sign` | Release job signs the bundle and `.dmg` with the Developer ID certificate (needs the secrets) | `m17-mac-ci-dmg` |
+| `m17-mac-notarize` | Release job notarizes and staples the `.dmg` and publishes it (needs the secrets) | `m17-mac-sign` |
+| `m17-mac-update` | The updater downloads the new `.dmg`, checks the update signature and replaces the bundle | `m17-mac-notarize` |
+| `m17-mac-docs` | `docs/releasing.md`, `app/packaging/INSTALL.md` and the guide's install page cover the Mac installer and updates | `m17-mac-update` |
+
+Done when: the release workflow publishes a signed, notarized, universal `.dmg`; on a Mac it opens without a Gatekeeper warning, the program starts from Applications with its icon, Help > User Guide works, and an installed version updates to the next; docs describe install and updates.
 
 ## Future (unscheduled)
 
