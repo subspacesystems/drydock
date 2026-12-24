@@ -62,14 +62,19 @@ fn fill(ctx: &mut Context, size: &Size, log: &mut Edit) {
         let mut horizontal = Vec::with_capacity(n * (n + 1));
         for y in 0..=n {
             for x in 0..n {
-                horizontal
-                    .push(ctx.insert_edge(vs[at(x, y)], vs[at(x + 1, y)], log).unwrap());
+                horizontal.push(
+                    ctx.insert_edge(vs[at(x, y)], vs[at(x + 1, y)], log)
+                        .unwrap(),
+                );
             }
         }
         let mut vertical = Vec::with_capacity(n * (n + 1));
         for y in 0..n {
             for x in 0..=n {
-                vertical.push(ctx.insert_edge(vs[at(x, y)], vs[at(x, y + 1)], log).unwrap());
+                vertical.push(
+                    ctx.insert_edge(vs[at(x, y)], vs[at(x, y + 1)], log)
+                        .unwrap(),
+                );
             }
         }
         for y in 0..n {
@@ -135,11 +140,8 @@ pub fn placed(size: &Size) -> Model {
         })
         .unwrap();
     for i in 0..size.copies {
-        let transform = DMat4::from_translation(DVec3::new(
-            i as f64 * (size.squares + 1) as f64,
-            0.0,
-            0.0,
-        ));
+        let transform =
+            DMat4::from_translation(DVec3::new(i as f64 * (size.squares + 1) as f64, 0.0, 0.0));
         model
             .add_instance(
                 BodyId::Root,

@@ -138,10 +138,7 @@ pub fn infer_timings(size: &Size, samples: usize) -> Vec<Timing> {
 pub fn draw_timings(size: &Size, samples: usize) -> Vec<Timing> {
     let stacked = stacked(size);
     let mut timings = Vec::new();
-    for (line, word) in [
-        (short_line(size), "short"),
-        (long_line(size), "long"),
-    ] {
+    for (line, word) in [(short_line(size), "short"), (long_line(size), "long")] {
         timings.push(measure(
             &format!("add_edge {word}"),
             samples,
@@ -185,12 +182,12 @@ impl Gpu {
     pub fn open() -> Option<Gpu> {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let adapter = pollster::block_on(
-            instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
-        )
-        .ok()?;
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .ok()?;
         let name = adapter.get_info().name;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
         let renderer = Renderer::new(&device);
         Some(Gpu {
             adapter: name,
@@ -246,7 +243,10 @@ pub fn scene_timings(size: &Size, samples: usize, gpu: Option<&Gpu>) -> Vec<Timi
                 document
             },
             |document| {
-                black_box(gpu.renderer.upload(&gpu.device, &gpu.queue, &document.scene))
+                black_box(
+                    gpu.renderer
+                        .upload(&gpu.device, &gpu.queue, &document.scene),
+                )
             },
         ));
     }
@@ -261,7 +261,9 @@ fn document(model: Model) -> Document {
 
 /// A Markdown table with a row per timing, milliseconds to three decimals.
 pub fn table(timings: &[Timing]) -> String {
-    let mut out = String::from("| Case | Median (ms) | Fastest (ms) | Slowest (ms) |\n| --- | --: | --: | --: |\n");
+    let mut out = String::from(
+        "| Case | Median (ms) | Fastest (ms) | Slowest (ms) |\n| --- | --: | --: | --: |\n",
+    );
     for timing in timings {
         out.push_str(&format!(
             "| {} | {:.3} | {:.3} | {:.3} |\n",
