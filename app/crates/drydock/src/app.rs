@@ -6,7 +6,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use drydock::background_ui;
@@ -21,10 +20,11 @@ use drydock::dock::{
     self, DockLayout, PanelEvent, PanelId, Side as DockSide, StackRow, apply_drop,
     drop_destination, panel_header,
 };
-use drydock::document::{Document, FileKind, native_path, resolve_texture_path};
+use drydock::document::{Document, resolve_texture_path};
 use drydock::editor::{Editor, TextureOp, Viewport as EditorViewport};
 use drydock::entity_info::{EntityInfoPanel, InfoAction, entity_info_panel};
 use drydock::file_dialogs::{DialogOutcome, OpenDialog, SaveDialog, SaveMode, SaveOutcome};
+use drydock::files::{self, Loading, Saved, UnitsPrompt, UnitsPurpose, file_name};
 use drydock::fit_check::{self, FitCheck, selected_pair};
 use drydock::floating::{floating_panel_window, raise_floating_panel};
 use drydock::guide_help::{self, SystemBrowser};
@@ -38,13 +38,8 @@ use drydock::library_panel::{
 use drydock::library_source::{LibrarySource, choose_library};
 use drydock::look::{self, Os};
 use drydock::materials_panel::{MaterialAction, MaterialsPanel, materials_panel};
-use drydock::mesh_export::{
-    self, ExportDialog, ExportFormat, ExportOptions, ExportOutcome, StlLayout,
-};
-use drydock::mesh_import::{self, MeshUnit, UnitsOutcome};
-use drydock::model_source::{
-    entry_for_path, import_component_from, import_meshes_from, local_source_for,
-};
+use drydock::mesh_export::{self, ExportDialog, ExportOptions, ExportOutcome};
+use drydock::mesh_import::{MeshUnit, UnitsOutcome};
 use drydock::open_buttons::OpenMode;
 use drydock::overlay::{self, Primitive};
 use drydock::panel_tool;
@@ -132,11 +127,6 @@ struct Gpu {
     scene: GpuScene,
     viewport: Option<Viewport>,
     texture: Option<egui::TextureId>,
-}
-
-struct Loading {
-    path: PathBuf,
-    result: Receiver<Result<Document, String>>,
 }
 
 pub struct App {
@@ -426,54 +416,30 @@ impl App {
 
     /// Open `path` on a background thread; `poll_loading` picks up the result.
     fn start_loading(&mut self, ctx: &egui::Context, path: PathBuf) {
-        let (sender, receiver) = mpsc::channel();
         let ctx = ctx.clone();
-        let thread_path = path.clone();
-        std::thread::spawn(move || {
-            let result = Document::open(&thread_path);
-            // The receiver is gone if another file was opened meanwhile.
-            let _ = sender.send(result);
-            ctx.request_repaint();
-        });
         self.error = None;
         self.saved = None;
         self.texture_note = None;
-        self.loading = Some(Loading {
-            path,
-            result: receiver,
-        });
+        self.loading = Some(Loading::start(path, None, move || ctx.request_repaint()));
     }
 
     /// Open the STL file at `path` with `unit` on a background thread, as `start_loading`.
     fn start_loading_mesh(&mut self, ctx: &egui::Context, path: PathBuf, unit: MeshUnit) {
-        let (sender, receiver) = mpsc::channel();
         let ctx = ctx.clone();
-        let thread_path = path.clone();
-        std::thread::spawn(move || {
-            let result = Document::open_mesh(&thread_path, unit);
-            // The receiver is gone if another file was opened meanwhile.
-            let _ = sender.send(result);
-            ctx.request_repaint();
-        });
         self.error = None;
         self.saved = None;
         self.texture_note = None;
-        self.loading = Some(Loading {
-            path,
-            result: receiver,
-        });
+        self.loading = Some(Loading::start(path, Some(unit), move || {
+            ctx.request_repaint()
+        }));
     }
 
     fn poll_loading(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         let Some(loading) = &self.loading else {
             return;
         };
-        let result = match loading.result.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => {
-                Err(format!("{}: loading failed", file_name(&loading.path)))
-            }
+        let Some(result) = loading.poll() else {
+            return;
         };
         self.loading = None;
         match result {
@@ -568,10 +534,7 @@ impl App {
 
     /// Add `path` to the recent files and store the list; a failed save is ignored.
     fn remember_recent(&mut self, path: &Path) {
-        self.recent.add(path);
-        if let Some(file) = &self.recent_file {
-            let _ = self.recent.save(file);
-        }
+        files::remember_recent(&mut self.recent, self.recent_file.as_deref(), path);
     }
 
     /// Bring the problem marks up to date with the open model, edit path, selection and
@@ -730,18 +693,18 @@ impl App {
     }
 
     fn open_dialog(&mut self, _ctx: &egui::Context, _frame: &eframe::Frame) {
-        let dir = self.open_folder();
+        let dir = files::start_folder(self.model.as_ref().map(|model| model.path.as_path()));
         self.picker.queue(PickRequest::open(OpenMode::Open, dir));
     }
 
     fn open_import_dialog(&mut self, _ctx: &egui::Context, _frame: &eframe::Frame) {
-        let dir = self.open_folder();
+        let dir = files::start_folder(self.model.as_ref().map(|model| model.path.as_path()));
         self.picker
             .queue(PickRequest::open(OpenMode::Component, dir));
     }
 
     fn open_models_dialog(&mut self, _ctx: &egui::Context, _frame: &eframe::Frame) {
-        let dir = self.open_folder();
+        let dir = files::start_folder(self.model.as_ref().map(|model| model.path.as_path()));
         self.picker.queue(PickRequest::open(OpenMode::Models, dir));
     }
 
@@ -769,31 +732,9 @@ impl App {
         self.export_note = Some(message);
     }
 
-    fn open_folder(&self) -> PathBuf {
-        self.model
-            .as_ref()
-            .and_then(|model| model.path.parent().map(Path::to_path_buf))
-            .filter(|dir| dir.is_dir())
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_else(|| PathBuf::from("."))
-    }
-
     /// Read `path` as a component source, add it to the open model and start placing it.
     fn import_component_file(&mut self, ctx: &egui::Context, frame: &eframe::Frame, path: &Path) {
-        let source = local_source_for(path);
-        let entry = entry_for_path(path);
-        let result = if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model) {
-            match document.kernel.as_mut() {
-                Some(model) => import_component_from(editor, model, &source, &entry).map(|_| ()),
-                None => Err(document
-                    .kernel_error
-                    .clone()
-                    .unwrap_or_else(|| format!("{}: no model", file_name(path)))),
-            }
-        } else {
-            Err(format!("{}: no open model", file_name(path)))
-        };
-        match result {
+        match files::import_component(self.editor.as_mut(), self.model.as_mut(), path) {
             Ok(()) => {
                 self.error = None;
                 self.refresh_document(ctx, frame);
@@ -810,20 +751,7 @@ impl App {
         path: &Path,
         unit: MeshUnit,
     ) {
-        let source = local_source_for(path);
-        let entry = entry_for_path(path);
-        let result = if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model) {
-            match document.kernel.as_mut() {
-                Some(model) => import_meshes_from(editor, model, &source, &entry, unit).map(|_| ()),
-                None => Err(document
-                    .kernel_error
-                    .clone()
-                    .unwrap_or_else(|| format!("{}: no model", file_name(path)))),
-            }
-        } else {
-            Err(format!("{}: no open model", file_name(path)))
-        };
-        match result {
+        match files::import_meshes(self.editor.as_mut(), self.model.as_mut(), path, unit) {
             Ok(()) => {
                 self.error = None;
                 self.refresh_document(ctx, frame);
@@ -836,19 +764,8 @@ impl App {
         let Some(document) = &self.model else {
             return;
         };
-        let dir = document
-            .path
-            .parent()
-            .map(Path::to_path_buf)
-            .filter(|dir| dir.is_dir())
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_else(|| PathBuf::from("."));
-        let name = native_path(&document.path)
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "model.drydock".to_owned());
-        self.picker
-            .queue(PickRequest::save(SaveMode::Model, dir, name));
+        let request = files::save_model_request(&document.path);
+        self.picker.queue(request);
     }
 
     /// Open the save dialog for an export, with a name from the document and the format.
@@ -861,22 +778,8 @@ impl App {
         let Some(document) = &self.model else {
             return;
         };
-        let dir = document
-            .path
-            .parent()
-            .map(Path::to_path_buf)
-            .filter(|dir| dir.is_dir())
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_else(|| PathBuf::from("."));
-        let name = mesh_export::default_export_name(&document.path, options.format, options.layout);
-        let mode = if options.format == ExportFormat::Stl
-            && options.layout == StlLayout::OneFilePerObject
-        {
-            SaveMode::ExportFolder(options)
-        } else {
-            SaveMode::Export(options)
-        };
-        self.picker.queue(PickRequest::save(mode, dir, name));
+        let request = files::export_request(&document.path, options);
+        self.picker.queue(request);
     }
 
     /// Write an export with the open document's kernel and the editor's selection.
@@ -884,19 +787,15 @@ impl App {
         let Some(document) = &self.model else {
             return;
         };
-        let Some(model) = document.kernel.as_ref() else {
-            self.error = Some(format!("{}: no model", file_name(&document.path)));
-            return;
-        };
         let selection = self
             .editor
             .as_ref()
             .map(|editor| editor.selection().to_vec())
             .unwrap_or_default();
-        match mesh_export::export(model, &selection, &options, path) {
-            Ok(report) => {
+        match files::export(document, &selection, &options, path) {
+            Ok(note) => {
                 self.error = None;
-                self.export_note = Some(mesh_export::status_message(&report, &options));
+                self.export_note = Some(note);
             }
             Err(message) => {
                 self.export_note = None;
@@ -916,12 +815,10 @@ impl App {
         match mode {
             OpenMode::Component => self.import_component_file(ctx, frame, &path),
             OpenMode::Models => {
-                if mesh_import::needs_units(&path) {
-                    self.units_prompt = Some(UnitsPrompt {
-                        path,
-                        purpose: UnitsPurpose::Import,
-                        unit: self.mesh_unit,
-                    });
+                if let Some(prompt) =
+                    UnitsPrompt::needed(&path, UnitsPurpose::Import, self.mesh_unit)
+                {
+                    self.units_prompt = Some(prompt);
                 } else {
                     self.import_mesh_file(ctx, frame, &path, MeshUnit::default());
                 }
@@ -941,12 +838,12 @@ impl App {
         match mode {
             SaveMode::Model => {
                 let state = self.undo_state();
-                let result = self.model.as_mut().map(|document| document.save_as(&path));
+                let result = self
+                    .model
+                    .as_mut()
+                    .map(|document| files::save_as(document, &path, state));
                 match result {
                     Some(Ok(written)) => {
-                        if let Some(document) = &mut self.model {
-                            document.mark_saved_at(state);
-                        }
                         self.error = None;
                         self.saved = Some(file_name(&written));
                         self.remember_recent(&written);
@@ -971,25 +868,22 @@ impl App {
         if self.loading.is_some() {
             return;
         }
-        let Some(document) = &self.model else {
-            return;
-        };
-        self.error = None;
-        self.saved = None;
-        if document.untitled || document.kind == FileKind::Dae {
-            self.open_save_dialog(ctx, frame);
+        if self.model.is_none() {
             return;
         }
-        let result = self.model.as_mut().map(Document::save);
+        self.error = None;
+        self.saved = None;
+        let state = self.undo_state();
+        let result = self
+            .model
+            .as_mut()
+            .map(|document| files::save(document, state));
         match result {
-            Some(Ok(path)) => {
-                let state = self.undo_state();
-                if let Some(document) = &mut self.model {
-                    document.mark_saved_at(state);
-                }
+            Some(Ok(Saved::Written(path))) => {
                 self.saved = Some(file_name(&path));
                 self.saved_now(ctx, frame);
             }
+            Some(Ok(Saved::NeedsName)) => self.open_save_dialog(ctx, frame),
             Some(Err(message)) => {
                 self.error = Some(message);
                 self.abandon_after_save();
@@ -1026,12 +920,9 @@ impl App {
             PendingAction::New => self.new_document(ctx, frame),
             PendingAction::Open(None) => self.open_dialog(ctx, frame),
             PendingAction::Open(Some(path)) => {
-                if mesh_import::needs_units(&path) {
-                    self.units_prompt = Some(UnitsPrompt {
-                        path,
-                        purpose: UnitsPurpose::Open,
-                        unit: self.mesh_unit,
-                    });
+                if let Some(prompt) = UnitsPrompt::needed(&path, UnitsPurpose::Open, self.mesh_unit)
+                {
+                    self.units_prompt = Some(prompt);
                 } else {
                     self.start_loading(ctx, path);
                 }
@@ -1488,23 +1379,8 @@ impl App {
         let Some(document) = &self.model else {
             return;
         };
-        let dir = document
-            .path
-            .parent()
-            .map(Path::to_path_buf)
-            .filter(|dir| dir.is_dir())
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_else(|| PathBuf::from("."));
-        let stem = document
-            .path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "model".to_owned());
-        self.picker.queue(PickRequest::save(
-            SaveMode::Csv,
-            dir,
-            format!("{stem}-cut-list.csv"),
-        ));
+        let request = files::csv_request(&document.path);
+        self.picker.queue(request);
     }
 
     /// Write the cut list as the window shows it (the same scope) to `path`.
@@ -1512,14 +1388,15 @@ impl App {
         let Some(table) = self.cut_list_table() else {
             return;
         };
-        match std::fs::write(path, cutlist_ui::to_csv(&table)) {
-            Ok(()) => {
+        let csv = cutlist_ui::to_csv(&table);
+        match files::write_csv(path, &csv) {
+            Ok(note) => {
                 self.error = None;
-                self.export_note = Some(format!("Saved {}", file_name(path)));
+                self.export_note = Some(note);
             }
-            Err(err) => {
+            Err(message) => {
                 self.export_note = None;
-                self.error = Some(format!("{}: {err}", path.display()));
+                self.error = Some(message);
             }
         }
     }
@@ -1759,17 +1636,10 @@ impl App {
                 self.app_confirm = Some(AppConfirm::ResetPanels);
             }
             Effect::OpenRecent(index) => {
-                let Some(path) = self.recent.paths().get(index).cloned() else {
-                    return;
-                };
-                if path.exists() {
-                    self.request(PendingAction::Open(Some(path)), ctx, frame);
-                } else {
-                    self.recent.remove(&path);
-                    if let Some(file) = &self.recent_file {
-                        let _ = self.recent.save(file);
-                    }
-                    self.error = Some(format!("Can't find {}", file_name(&path)));
+                match files::pick_recent(&mut self.recent, self.recent_file.as_deref(), index) {
+                    Some(Ok(path)) => self.request(PendingAction::Open(Some(path)), ctx, frame),
+                    Some(Err(message)) => self.error = Some(message),
+                    None => {}
                 }
             }
             Effect::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -2667,7 +2537,7 @@ impl App {
         ui.horizontal(|ui| {
             match (&self.loading, &self.model) {
                 (Some(loading), _) => {
-                    ui.label(format!("Loading {}...", file_name(&loading.path)));
+                    ui.label(format!("Loading {}...", file_name(loading.path())));
                 }
                 (None, Some(model)) => {
                     ui.label(file_name(&model.path));
@@ -4047,19 +3917,6 @@ struct TextPrompt {
     dialog: TextDialog,
 }
 
-/// The units choice waiting for an STL file.
-struct UnitsPrompt {
-    path: PathBuf,
-    purpose: UnitsPurpose,
-    unit: MeshUnit,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum UnitsPurpose {
-    Open,
-    Import,
-}
-
 /// The updater for this run, or `None` where updating is not offered.
 fn update_ui_for_new() -> Option<UpdateUi> {
     if !update_ui::supported() {
@@ -4357,12 +4214,6 @@ fn clipboard_text(count: usize, verb: &str) -> String {
     } else {
         format!("Drydock: {count} items {verb}")
     }
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
 }
 
 #[cfg(test)]
