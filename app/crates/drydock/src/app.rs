@@ -4,18 +4,15 @@
 //! The viewer window: an egui status bar around a viewport that shows the
 //! offscreen-rendered scene. Behaviour: `docs/specs/m0-app.md`.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+mod windows;
 
-use drydock::background_ui;
-use drydock::board_tool;
+use std::path::{Path, PathBuf};
+
 use drydock::chrome::{self, MenuState};
 use drydock::clearance_offset::selected_instances;
 use drydock::components_panel::{ComponentAction, ComponentsPanel, components_panel};
 use drydock::cursor_set;
-use drydock::cutlist_ui::{self, CutListDialog, CutListEvent, CutListTable};
-use drydock::dialog;
+use drydock::cutlist_ui::CutListDialog;
 use drydock::dock::{
     self, DockLayout, PanelEvent, PanelId, Side as DockSide, StackRow, apply_drop,
     drop_destination, panel_header,
@@ -23,7 +20,7 @@ use drydock::dock::{
 use drydock::document::{Document, resolve_texture_path};
 use drydock::editor::{Editor, TextureOp, Viewport as EditorViewport};
 use drydock::entity_info::{EntityInfoPanel, InfoAction, entity_info_panel};
-use drydock::file_dialogs::{DialogOutcome, OpenDialog, SaveDialog, SaveMode, SaveOutcome};
+use drydock::file_dialogs::{OpenDialog, SaveDialog, SaveMode};
 use drydock::files::{self, Loading, Saved, UnitsPrompt, UnitsPurpose, file_name};
 use drydock::fit_check::{self, FitCheck, selected_pair};
 use drydock::floating::{floating_panel_window, raise_floating_panel};
@@ -32,47 +29,36 @@ use drydock::hints::hint_label;
 use drydock::icons::{self, Icon};
 use drydock::input::{self, Button, Modifiers, Tool};
 use drydock::library_hint::{self, HintChoice, LibraryHint};
-use drydock::library_panel::{
-    self, LIBRARY_TITLE, LibraryPanel, LibraryTab, apply_batch, apply_fetched, batch_summary,
-};
-use drydock::library_source::{LibrarySource, choose_library};
+use drydock::library_panel::{LibraryPanel, LibraryTab};
 use drydock::look::{self, Os};
 use drydock::materials_panel::{MaterialAction, MaterialsPanel, materials_panel};
-use drydock::mesh_export::{self, ExportDialog, ExportOptions, ExportOutcome};
-use drydock::mesh_import::{MeshUnit, UnitsOutcome};
+use drydock::mesh_export::{self, ExportDialog, ExportOptions};
+use drydock::mesh_import::MeshUnit;
 use drydock::open_buttons::OpenMode;
 use drydock::overlay::{self, Primitive};
-use drydock::panel_tool;
 use drydock::picker::{
-    ModalGate, PickPurpose, PickRequest, Picker, Started, choose_backend, enable_main_window,
-    system_picker_available,
+    ModalGate, PickPurpose, PickRequest, Picker, Started, choose_backend, system_picker_available,
 };
 use drydock::portal;
-use drydock::print_setup::{
-    self, FitReport, PrintSettings, PrintSetupEvent, PrintSetupTexts, PrintSetupView,
-};
-use drydock::prompts::{self, UnsavedChoice};
+use drydock::print_setup::{self, PrintSettings};
 use drydock::recent::{RecentFiles, recent_file};
 use drydock::shading;
 use drydock::shadows_panel::{self, ShadowsEvent};
 use drydock::shortcuts;
 use drydock::solid_ui::{MarkTracker, mark_primitives, marked_scene, repair_message};
 use drydock::start::Fresh;
-use drydock::stock_ui::{self, StockDialog, StockEvent};
+use drydock::stock_ui::StockDialog;
 use drydock::sun_windows::SunWindows;
 use drydock::tags_panel::{TagAction, TagsPanel, default_tag_name, tags_panel};
-use drydock::text_tool::{TextDialog, TextOptions, TextOutcome};
+use drydock::text_tool::{TextDialog, TextOptions};
 use drydock::texture_fetch::{TextureJob, missing_textures, set_texture_files};
 use drydock::texture_handles;
 use drydock::texture_panel::{TextureForm, texture_position_section};
+use drydock::tool_windows::PrintSetup;
 use drydock::toolbars::{self, CustomizeState, Edge, Placement, ToolbarEvent, ToolbarLayout};
-use drydock::units_ui;
-use drydock::update_ui::{
-    self, Parts, ProcessLauncher, Step, UpdateEvent, UpdateSetting, UpdateUi,
-};
+use drydock::update_ui::{Step, UpdateUi};
 use drydock::viewstate::{Effect, ViewState, scene_bounds, zoom_pivot_at};
 use drydock_dae::{FlatScene, RestView};
-use drydock_kernel::cutlist::Scope;
 use drydock_kernel::editpath::EditPath;
 use drydock_kernel::model::{BodyId, Material, Model};
 use drydock_kernel::paint::Side;
@@ -81,14 +67,11 @@ use drydock_kernel::sun::ShadowSettings;
 use drydock_kernel::tools::plane::DrawPlane;
 use drydock_kernel::tools::scale;
 use drydock_kernel::topology::FaceId;
-use drydock_library::cache::{Cache, CacheConfig, CachedClient, SystemClock};
 use drydock_render::{GpuScene, Renderer, Style, Viewport};
-use drydock_update::Version;
 use drydock_view::Projection;
 use eframe::egui;
 use egui::{Color32, Event, MouseWheelUnit, PointerButton, Pos2, Rect, Sense, pos2};
 use glam::{DMat4, DVec2, DVec3};
-use wgpu::{Backend, DeviceType};
 
 /// Scroll distance in points that counts as one wheel notch (touchpads report points).
 const POINTS_PER_SCROLL_LINE: f64 = 50.0;
@@ -97,29 +80,6 @@ const ACCENT_COLOR: Color32 = Color32::from_rgb(230, 140, 25);
 const PREVIEW_COLOR: Color32 = Color32::from_rgb(55, 60, 70);
 /// The Rotate protractor's radius on screen before its start point is placed.
 const PROTRACTOR_PX: f64 = 48.0;
-
-/// The display name of a wgpu backend (`docs/specs/m4-ui-gpu-info.md`).
-fn backend_label(backend: Backend) -> &'static str {
-    match backend {
-        Backend::Vulkan => "Vulkan",
-        Backend::Metal => "Metal",
-        Backend::Dx12 => "DX12",
-        Backend::Gl => "GL",
-        Backend::BrowserWebGpu => "BrowserWebGpu",
-        Backend::Noop => "Noop",
-    }
-}
-
-/// The display name of a wgpu device type (`docs/specs/m4-ui-gpu-info.md`).
-fn device_type_label(device_type: DeviceType) -> &'static str {
-    match device_type {
-        DeviceType::Other => "other",
-        DeviceType::IntegratedGpu => "integrated GPU",
-        DeviceType::DiscreteGpu => "discrete GPU",
-        DeviceType::VirtualGpu => "virtual GPU",
-        DeviceType::Cpu => "CPU",
-    }
-}
 
 /// GPU state that lives as long as the window.
 struct Gpu {
@@ -142,16 +102,8 @@ pub struct App {
     library: LibraryPanel,
     /// The one-time notice that the Library exists.
     library_hint: LibraryHint,
-    /// The Tools > Print Setup window is showing.
-    print_setup_open: bool,
-    /// The print bed, outline and overhang angle kept between runs.
-    print_settings: PrintSettings,
-    /// Where `print_settings` is kept.
-    print_setup_file: Option<PathBuf>,
-    /// The Print Setup boxes' text.
-    print_setup_texts: PrintSetupTexts,
-    /// The last fits-the-bed result, with the selection and undo state it belongs to.
-    print_report: Option<(FitReport, Vec<Entity>, u64)>,
+    /// The Print Setup window: whether it shows, its settings and the last fit result.
+    print_setup: PrintSetup,
     /// The Shadows and Geolocation windows.
     sun_windows: SunWindows,
     /// The Make Component / Make Group name prompt is showing.
@@ -299,12 +251,12 @@ impl App {
             .as_deref()
             .map(PrintSettings::load)
             .unwrap_or_default();
-        let print_setup_texts =
-            PrintSetupTexts::for_view(&print_settings.bed, print_settings.overhang_degrees);
-        let updates = update_ui_for_new();
+        let print_setup = PrintSetup::new(print_settings, print_setup_file);
+        let updates = windows::update_ui_for_new();
         #[cfg(target_os = "macos")]
         let native_menu = {
-            let menu = drydock::app_menu_mac::install(&cc.egui_ctx, update_ui::supported());
+            let menu =
+                drydock::app_menu_mac::install(&cc.egui_ctx, drydock::update_ui::supported());
             if menu.is_some() {
                 drydock::app_menu::set_installed(&cc.egui_ctx, true);
             }
@@ -321,11 +273,7 @@ impl App {
             stock: StockDialog::default(),
             library: LibraryPanel::new(None),
             library_hint,
-            print_setup_open: false,
-            print_settings,
-            print_setup_file,
-            print_setup_texts,
-            print_report: None,
+            print_setup,
             sun_windows: SunWindows::new(),
             name_prompt: group_open.then(|| chrome::NamePrompt::new(true)),
             materials: MaterialsPanel::default(),
@@ -390,9 +338,9 @@ impl App {
             customize: CustomizeState::default(),
             move_copy_modifier: shortcuts::LoneModifier::default(),
         };
-        app.view.bed = app.print_settings.bed;
-        app.view.bed_visible = app.print_settings.show_bed;
-        app.view.overhang_degrees = app.print_settings.overhang_degrees;
+        app.view.bed = app.print_setup.settings.bed;
+        app.view.bed_visible = app.print_setup.settings.show_bed;
+        app.view.overhang_degrees = app.print_setup.settings.overhang_degrees;
         app.sun_windows.shadows_open = dialog_hook == "shadows";
         app.sun_windows.geo_open = dialog_hook == "geolocation";
         app.model_info_open = dialog_hook == "model-info";
@@ -403,7 +351,7 @@ impl App {
         if let Some(path) = file {
             app.start_loading(&cc.egui_ctx, path);
         } else {
-            let fresh = Fresh::new(&app.print_settings);
+            let fresh = Fresh::new(&app.print_setup.settings);
             app.view = fresh.view;
             app.editor = Some(fresh.editor);
             app.model = Some(fresh.document);
@@ -468,21 +416,6 @@ impl App {
         self.texture_job = Some(TextureJob::start(ctx, libraries, missing));
     }
 
-    /// The known library sources for a fetch, making the panel's source on first use.
-    fn library_sources(&mut self) -> Vec<Arc<LibrarySource>> {
-        if let Some(source) = self.library.source() {
-            return vec![source];
-        }
-        let Some(source) = make_library_source() else {
-            return Vec::new();
-        };
-        let source = Arc::new(source);
-        let open = self.library.open;
-        self.library = LibraryPanel::new(Some(source.clone()));
-        self.library.open = open;
-        vec![source]
-    }
-
     /// Take a finished texture job's result and re-upload the scene when files arrived.
     fn poll_texture_job(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         let fetched = self.texture_job.as_mut().and_then(TextureJob::poll);
@@ -508,7 +441,7 @@ impl App {
         let loaded_path = (!document.untitled).then(|| document.path.clone());
         self.fit = None;
         self.fit_note = None;
-        self.print_report = None;
+        self.print_setup.clear_report();
         self.view
             .set_bounds(scene_bounds(&document.scene), self.viewport_pt);
         self.editor = Some(Editor::new());
@@ -668,10 +601,10 @@ impl App {
 
     /// Replace the document with a new, empty one and a default view.
     fn new_document(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
-        let fresh = Fresh::new(&self.print_settings);
+        let fresh = Fresh::new(&self.print_setup.settings);
         self.fit = None;
         self.fit_note = None;
-        self.print_report = None;
+        self.print_setup.clear_report();
         self.view = fresh.view;
         self.editor = Some(fresh.editor);
         self.materials = MaterialsPanel::default();
@@ -1176,402 +1109,6 @@ impl App {
         }
     }
 
-    fn save_print_settings(&self) {
-        if let Some(file) = &self.print_setup_file {
-            let _ = self.print_settings.save(file);
-        }
-    }
-
-    fn current_print_report(&self) -> Option<&FitReport> {
-        let (report, selection, undo_state) = self.print_report.as_ref()?;
-        let current = self
-            .editor
-            .as_ref()
-            .map_or(&[][..], |editor| editor.selection());
-        (current == selection.as_slice() && self.undo_state() == *undo_state).then_some(report)
-    }
-
-    fn sync_print_report(&mut self) {
-        if self.current_print_report().is_none() {
-            self.print_report = None;
-        }
-    }
-
-    fn run_print_fit(&self) -> Option<FitReport> {
-        let editor = self.editor.as_ref()?;
-        let model = self.model.as_ref()?.kernel.as_ref()?;
-        let instances: Option<Vec<_>> = if editor.path().is_root() {
-            let ids: Vec<_> = editor
-                .selection()
-                .iter()
-                .filter_map(|entity| match *entity {
-                    Entity::Instance(id) => Some(id),
-                    _ => None,
-                })
-                .collect();
-            (!ids.is_empty()).then_some(ids)
-        } else {
-            None
-        };
-        Some(print_setup::fit_report(
-            model,
-            instances.as_deref(),
-            &self.view.bed,
-        ))
-    }
-
-    /// The scope the Cut List window covers now: the selected root-level instances when
-    /// "Selection only" is ticked and there are some, else the whole model.
-    fn cut_list_scope(&self) -> (Scope, bool) {
-        let selected = self
-            .editor
-            .as_ref()
-            .map(|editor| selected_instances(editor.selection()))
-            .unwrap_or_default();
-        let can_select = !selected.is_empty();
-        if can_select && self.cut_list.selection_only {
-            (Scope::Instances(selected), can_select)
-        } else {
-            (Scope::Model, can_select)
-        }
-    }
-
-    /// The text of the cut list tables for the open model, as the window shows them.
-    fn cut_list_table(&self) -> Option<CutListTable> {
-        let kernel = self.model.as_ref()?.kernel.as_ref()?;
-        let (scope, _) = self.cut_list_scope();
-        Some(cutlist_ui::cut_list_table(
-            kernel,
-            &scope,
-            Model::length_format(kernel),
-        ))
-    }
-
-    /// The Cut List window; the tables are made again every frame it shows, so it follows
-    /// edits and the selection.
-    fn cut_list_window(&mut self, ctx: &egui::Context) {
-        if !self.cut_list.open {
-            return;
-        }
-        let Some(table) = self.cut_list_table() else {
-            self.cut_list.open = false;
-            return;
-        };
-        let (_, can_select) = self.cut_list_scope();
-        let mut dialog = std::mem::take(&mut self.cut_list);
-        let event = cutlist_ui::cut_list_window(ctx, &mut dialog, can_select, &table);
-        self.cut_list = dialog;
-        if event == CutListEvent::SaveCsv {
-            self.open_csv_save_dialog();
-        }
-    }
-
-    /// The Stock window; the table is made again every frame it shows, so it follows edits.
-    fn stock_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
-        if !self.stock.open {
-            return;
-        }
-        let Some(model) = self
-            .model
-            .as_ref()
-            .and_then(|document| document.kernel.as_ref())
-        else {
-            self.stock.open = false;
-            return;
-        };
-        let mut dialog = std::mem::take(&mut self.stock);
-        let event = stock_ui::stock_window(ctx, &mut dialog, model);
-        self.stock = dialog;
-        if event == StockEvent::None {
-            return;
-        }
-        let mut changed = false;
-        if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
-            && let Some(model) = document.kernel.as_mut()
-        {
-            match event {
-                StockEvent::Add(item) => {
-                    if let Some(id) = editor.add_stock_item(model, item) {
-                        self.stock.selected = Some(id);
-                        changed = true;
-                    }
-                }
-                StockEvent::Set(id, item) => {
-                    changed = editor.set_stock_item(model, id, item);
-                }
-                StockEvent::Remove(id) => {
-                    changed = editor.remove_stock_item(model, id);
-                }
-                StockEvent::None => {}
-            }
-        }
-        if changed {
-            self.refresh_document(ctx, frame);
-        }
-    }
-
-    /// The Library window, its finished worker replies and the items they fetched.
-    fn library_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
-        if self.library.open && self.model.is_none() {
-            self.library.open = false;
-        }
-        library_panel::library_window(ctx, &mut self.library);
-        let fetched = self.library.poll();
-        let batch = self.library.take_batch();
-        let reached = self.library.take_reached();
-        let mut changed = false;
-        if !fetched.is_empty()
-            && let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
-            && let Some(model) = document.kernel.as_mut()
-        {
-            for item in fetched {
-                match apply_fetched(editor, model, item) {
-                    Ok(message) => {
-                        self.library.status = Some(message);
-                        changed = true;
-                    }
-                    Err(message) => self.library.set_error(&message),
-                }
-            }
-        }
-        if let Some(result) = batch
-            && let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
-            && let Some(model) = document.kernel.as_mut()
-        {
-            let report = apply_batch(editor, model, result);
-            self.library.status = Some(batch_summary(&report));
-            if !report.failed.is_empty() {
-                let message = report
-                    .failed
-                    .iter()
-                    .map(|(title, reason)| format!("{title}: {reason}"))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                self.library.set_error(&message);
-            }
-            if report.added > 0 {
-                changed = true;
-            }
-        }
-        if changed {
-            self.refresh_document(ctx, frame);
-            self.start_texture_fetch(ctx);
-        }
-        if reached && let Some(source) = self.library.source() {
-            let library_id = source.library().to_string();
-            let has_missing = self
-                .model
-                .as_ref()
-                .and_then(|document| document.kernel.as_ref())
-                .is_some_and(|model| {
-                    missing_textures(model)
-                        .iter()
-                        .any(|item| item.library == library_id)
-                });
-            if has_missing {
-                self.start_texture_fetch(ctx);
-            }
-        }
-    }
-
-    /// Ask for a file name for the cut list's CSV, in the model's folder.
-    fn open_csv_save_dialog(&mut self) {
-        let Some(document) = &self.model else {
-            return;
-        };
-        let request = files::csv_request(&document.path);
-        self.picker.queue(request);
-    }
-
-    /// Write the cut list as the window shows it (the same scope) to `path`.
-    fn write_cut_list_csv(&mut self, path: &Path) {
-        let Some(table) = self.cut_list_table() else {
-            return;
-        };
-        let csv = cutlist_ui::to_csv(&table);
-        match files::write_csv(path, &csv) {
-            Ok(note) => {
-                self.error = None;
-                self.export_note = Some(note);
-            }
-            Err(message) => {
-                self.export_note = None;
-                self.error = Some(message);
-            }
-        }
-    }
-
-    /// The Board tool's stock options, in a small window at the viewport's top right.
-    fn board_options_window(&mut self, ctx: &egui::Context) {
-        let Some(editor) = self.editor.as_mut() else {
-            return;
-        };
-        if editor.tool() != Tool::Board {
-            return;
-        }
-        let Some(model) = self
-            .model
-            .as_ref()
-            .and_then(|document| document.kernel.as_ref())
-        else {
-            return;
-        };
-        let mut picked = editor.board_stock(model);
-        let mut orientation = editor.board_orientation();
-        let mut changed = false;
-        let mut orientation_changed = false;
-        egui::Window::new("Board")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0))
-            .show(ctx, |ui| {
-                changed = board_tool::board_options_ui(ui, &mut picked, model);
-                orientation_changed = board_tool::board_orientation_ui(ui, &mut orientation);
-            });
-        if changed {
-            editor.set_board_stock(picked);
-        }
-        if orientation_changed {
-            editor.set_board_orientation(orientation);
-        }
-    }
-
-    /// The Panel tool's sheet options, in a small window at the viewport's top right.
-    fn panel_options_window(&mut self, ctx: &egui::Context) {
-        let Some(editor) = self.editor.as_mut() else {
-            return;
-        };
-        if editor.tool() != Tool::Panel {
-            return;
-        }
-        let Some(model) = self
-            .model
-            .as_ref()
-            .and_then(|document| document.kernel.as_ref())
-        else {
-            return;
-        };
-        let mut picked = editor.panel_stock(model);
-        let mut changed = false;
-        egui::Window::new("Panel")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0))
-            .show(ctx, |ui| {
-                changed = panel_tool::panel_options_ui(ui, &mut picked, model);
-            });
-        if changed {
-            editor.set_panel_stock(picked);
-        }
-    }
-
-    fn print_setup_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
-        if !self.print_setup_open {
-            return;
-        }
-        self.sync_print_report();
-        let mut texts = std::mem::take(&mut self.print_setup_texts);
-        let mut open = self.print_setup_open;
-        let event;
-        {
-            let view = PrintSetupView {
-                bed: self.view.bed,
-                show_bed: self.view.bed_visible,
-                overhang_degrees: self.view.overhang_degrees,
-                can_drop: self.editor.as_ref().is_some_and(|editor| {
-                    editor
-                        .selection()
-                        .iter()
-                        .any(|entity| matches!(entity, Entity::Instance(_)))
-                }),
-                report: self.current_print_report(),
-            };
-            event = print_setup::print_setup_window(ctx, &mut open, &mut texts, &view);
-        }
-        self.print_setup_texts = texts;
-        self.print_setup_open = open;
-        match event {
-            PrintSetupEvent::None => {}
-            PrintSetupEvent::SetBed(bed) => {
-                self.view.bed = bed;
-                self.print_settings.bed = bed;
-                self.print_setup_texts =
-                    PrintSetupTexts::for_view(&self.view.bed, self.view.overhang_degrees);
-                self.save_print_settings();
-                self.print_report = None;
-                self.dirty = true;
-            }
-            PrintSetupEvent::ShowBed(on) => {
-                self.view.bed_visible = on;
-                self.print_settings.show_bed = on;
-                self.save_print_settings();
-                self.dirty = true;
-            }
-            PrintSetupEvent::SetOverhang(degrees) => {
-                let effect = self.view.set_overhang_degrees(degrees);
-                self.print_settings.overhang_degrees = self.view.overhang_degrees;
-                self.save_print_settings();
-                if effect == Effect::ReuploadScene {
-                    self.show_scene(frame);
-                    self.dirty = true;
-                }
-            }
-            PrintSetupEvent::CheckFit => {
-                if let Some(report) = self.run_print_fit() {
-                    let selection = self
-                        .editor
-                        .as_ref()
-                        .map(|editor| editor.selection().to_vec())
-                        .unwrap_or_default();
-                    let undo_state = self.undo_state();
-                    self.print_report = Some((report, selection, undo_state));
-                }
-            }
-            PrintSetupEvent::DropToBed => {
-                let changed =
-                    if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model) {
-                        match document.kernel.as_mut() {
-                            Some(model) => editor.drop_to_bed(model),
-                            None => false,
-                        }
-                    } else {
-                        false
-                    };
-                if changed {
-                    self.refresh_document(ctx, frame);
-                }
-                self.print_report = None;
-            }
-        }
-    }
-
-    /// Open the Library window, optionally on a section, replacing a panel that has never
-    /// loaded a listing. Focuses the window when it was already open.
-    fn open_library(&mut self, ctx: &egui::Context, tab: Option<LibraryTab>) {
-        if self.model.is_none() {
-            return;
-        }
-        self.library_hint.mark_seen();
-        let was_open = self.library.open;
-        if self.library.listing().is_none() && !self.library.busy() {
-            self.library = LibraryPanel::new(make_library_source().map(Arc::new));
-        }
-        self.library.show_on(ctx, tab);
-        if was_open {
-            if ctx.embed_viewports() {
-                ctx.move_to_top(egui::LayerId::new(
-                    egui::Order::Middle,
-                    egui::Id::new(LIBRARY_TITLE),
-                ));
-            } else {
-                ctx.send_viewport_cmd_to(
-                    dialog::dialog_viewport_id(LIBRARY_TITLE),
-                    egui::ViewportCommand::Focus,
-                );
-            }
-        }
-    }
-
     fn apply(&mut self, action: input::Action, ctx: &egui::Context, frame: &eframe::Frame) {
         self.export_note = None;
         if matches!(
@@ -1651,7 +1188,7 @@ impl App {
                 self.show_editor_path(frame);
             }
             Effect::FitCheck | Effect::RecomputeFit => self.fit_effect(effect, frame),
-            Effect::PrintSetup => self.print_setup_open = true,
+            Effect::PrintSetup => self.print_setup.open = true,
             Effect::CutList => self.cut_list.open = self.model.is_some(),
             Effect::Stock => self.stock.open = self.model.is_some(),
             Effect::Library => self.open_library(ctx, None),
@@ -2600,7 +2137,7 @@ impl App {
                 ui.separator();
                 ui.label(text);
             }
-            if let Some(report) = self.current_print_report() {
+            if let Some(report) = self.print_setup.report(self.editor.as_ref()) {
                 ui.separator();
                 ui.label(&report.message);
             }
@@ -3459,7 +2996,7 @@ impl eframe::App for App {
         }
         self.poll_loading(&ctx, frame);
         self.poll_texture_job(&ctx, frame);
-        self.sync_print_report();
+        self.print_setup.sync_report(self.editor.as_ref());
         #[cfg(target_os = "macos")]
         {
             let chosen = self
@@ -3595,312 +3132,7 @@ impl eframe::App for App {
                 }
             }
         });
-        self.print_setup_window(&ctx, frame);
-        self.cut_list_window(&ctx);
-        self.stock_window(&ctx, frame);
-        self.library_window(&ctx, frame);
-        self.board_options_window(&ctx);
-        self.panel_options_window(&ctx);
-        chrome::about_window(&ctx, &mut self.about_open);
-        if self.customize_open {
-            let mut open = true;
-            let changed = toolbars::customize_window(
-                &ctx,
-                &mut open,
-                &mut self.toolbars,
-                &mut self.customize,
-            );
-            self.customize_open = open;
-            if changed {
-                self.save_toolbars();
-            }
-        }
-        if let Some(confirm) = self.app_confirm {
-            let (title, message, action) = match confirm {
-                AppConfirm::ResetToolbars => (
-                    "Reset Toolbars",
-                    "The toolbars go back to how they were installed and your own toolbars are deleted.",
-                    "Reset",
-                ),
-                AppConfirm::ResetPanels => (
-                    "Reset Panels",
-                    "Every panel goes back to its default place and size.",
-                    "Reset",
-                ),
-            };
-            if let Some(ok) =
-                dialog::confirm_dialog(&ctx, egui::Id::new("app-confirm"), title, message, action)
-            {
-                self.app_confirm = None;
-                if ok {
-                    match confirm {
-                        AppConfirm::ResetToolbars => {
-                            self.toolbars.reset();
-                            self.save_toolbars();
-                        }
-                        AppConfirm::ResetPanels => {
-                            self.dock.reset();
-                            self.shadows_preview = None;
-                            self.save_panels();
-                        }
-                    }
-                }
-            }
-        }
-        let mut freeform_changed = false;
-        if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
-            && let Some(question) = editor.freeform_question()
-            && let Some(make_freeform) = drydock::freeform::freeform_dialog(&ctx, &question)
-            && let Some(model) = document.kernel.as_mut()
-        {
-            freeform_changed = editor.answer_freeform(model, make_freeform);
-        }
-        if freeform_changed {
-            self.refresh_document(&ctx, frame);
-        }
-        let mut picked_unit = None;
-        let mut picked_background = None;
-        let mut geolocation = false;
-        if let Some(model) = &self.model {
-            let kernel = model.kernel.is_some();
-            let format = model
-                .kernel
-                .as_ref()
-                .map(Model::length_format)
-                .unwrap_or_default();
-            let background = model.kernel.as_ref().map(Model::background);
-            let mut lines = chrome::model_info_lines(&model.stats, kernel, format);
-            if let Some(state) = frame.wgpu_render_state() {
-                let info = state.adapter.get_info();
-                lines.push(chrome::adapter_line(
-                    &info.name,
-                    backend_label(info.backend),
-                    device_type_label(info.device_type),
-                ));
-            }
-            chrome::model_info_window_with(&ctx, &mut self.model_info_open, &lines, |ui| {
-                if kernel {
-                    ui.separator();
-                    picked_unit = units_ui::units_section(ui, format);
-                    if let Some(background) = background {
-                        ui.separator();
-                        picked_background = background_ui::background_section(ui, &background);
-                    }
-                    ui.separator();
-                }
-                if look::sized_button(ui, "Geolocation...", drydock::dialog::BUTTON_MIN_SIZE)
-                    .clicked()
-                {
-                    geolocation = true;
-                }
-            });
-        } else {
-            self.model_info_open = false;
-            self.sun_windows.close();
-        }
-        if let Some(format) = picked_unit {
-            let mut changed = false;
-            if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
-                && let Some(model) = document.kernel.as_mut()
-            {
-                changed = editor.set_length_format(model, format);
-            }
-            if changed {
-                self.refresh_document(&ctx, frame);
-            }
-        }
-        if let Some(background) = picked_background {
-            let mut changed = false;
-            if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
-                && let Some(model) = document.kernel.as_mut()
-            {
-                changed = editor.set_background(model, background);
-            }
-            if changed {
-                self.refresh_document(&ctx, frame);
-            }
-        }
-        if geolocation {
-            self.sun_windows.geo_open = true;
-        }
-        if let Some(prompt) = &mut self.name_prompt {
-            match chrome::name_prompt(&ctx, prompt) {
-                Some(chrome::PromptOutcome::Ok(name)) => {
-                    let group = prompt.group;
-                    self.name_prompt = None;
-                    let changed = if let (Some(editor), Some(document)) =
-                        (&mut self.editor, &mut self.model)
-                    {
-                        match document.kernel.as_mut() {
-                            Some(model) => editor.make_component(model, &name, group),
-                            None => false,
-                        }
-                    } else {
-                        false
-                    };
-                    if changed {
-                        self.refresh_document(&ctx, frame);
-                    }
-                    self.dirty = true;
-                }
-                Some(chrome::PromptOutcome::Cancel) => {
-                    self.name_prompt = None;
-                    self.dirty = true;
-                }
-                None => {}
-            }
-        }
-        if let Some(picked) = self
-            .picker
-            .poll_releasing(modal_open, || enable_main_window(frame))
-        {
-            match picked.path {
-                None => {
-                    if matches!(picked.purpose, PickPurpose::Save(_)) {
-                        self.cancel_after_save();
-                    }
-                }
-                Some(path) => match picked.purpose {
-                    PickPurpose::Open(mode) => self.finish_open(mode, path, &ctx, frame),
-                    PickPurpose::Save(mode) => self.finish_save(mode, path, &ctx, frame),
-                },
-            }
-        }
-        if let Some(dialog) = &mut self.dialog {
-            match dialog.show(&ctx) {
-                DialogOutcome::Open(path) => {
-                    let mode = dialog.mode;
-                    self.dialog = None;
-                    self.finish_open(mode, path, &ctx, frame);
-                }
-                DialogOutcome::Cancel => self.dialog = None,
-                DialogOutcome::Pending => {}
-            }
-        }
-        if let Some(prompt) = &mut self.units_prompt {
-            let file = file_name(&prompt.path);
-            let outcome = prompts::units_prompt(&ctx, &file, &mut prompt.unit);
-            match outcome {
-                Some(UnitsOutcome::Ok) => {
-                    let prompt = self.units_prompt.take().unwrap();
-                    self.mesh_unit = prompt.unit;
-                    match prompt.purpose {
-                        UnitsPurpose::Open => {
-                            self.start_loading_mesh(&ctx, prompt.path, prompt.unit)
-                        }
-                        UnitsPurpose::Import => {
-                            self.import_mesh_file(&ctx, frame, &prompt.path, prompt.unit)
-                        }
-                    }
-                }
-                Some(UnitsOutcome::Cancel) => self.units_prompt = None,
-                None => {}
-            }
-        }
-        let has_selection = self.editor.as_ref().is_some_and(|editor| {
-            editor
-                .selection()
-                .iter()
-                .any(|entity| matches!(entity, Entity::Instance(_)))
-        });
-        if let Some(prompt) = &mut self.text_dialog {
-            let outcome = prompts::text_prompt(&ctx, &mut prompt.dialog);
-            match outcome {
-                Some(TextOutcome::Ok) => {
-                    let prompt = self.text_dialog.take().unwrap();
-                    if let Some(options) = prompt.dialog.options() {
-                        self.text_options = Some(options.clone());
-                        if let (Some(editor), Some(document)) = (&mut self.editor, &self.model)
-                            && let Some(model) = document.kernel.as_ref()
-                        {
-                            editor.begin_text(model, options);
-                        }
-                        self.dirty = true;
-                    }
-                }
-                Some(TextOutcome::Cancel) => self.text_dialog = None,
-                None => {}
-            }
-        }
-        if let Some(prompt) = &mut self.export_dialog {
-            let outcome = prompts::export_prompt(&ctx, &mut prompt.dialog, has_selection);
-            match outcome {
-                Some(ExportOutcome::Ok) => {
-                    let prompt = self.export_dialog.take().unwrap();
-                    let options = prompt.dialog.options;
-                    if let Some(remembered) = self
-                        .export_options
-                        .iter_mut()
-                        .find(|remembered| remembered.format == options.format)
-                    {
-                        *remembered = options;
-                    } else {
-                        self.export_options.push(options);
-                    }
-                    self.open_export_save_dialog(&ctx, frame, options);
-                }
-                Some(ExportOutcome::Cancel) => self.export_dialog = None,
-                None => {}
-            }
-        }
-        if let Some(dialog) = &mut self.save_dialog {
-            match dialog.show(&ctx) {
-                SaveOutcome::Save(path) => {
-                    let mode = dialog.mode;
-                    self.save_dialog = None;
-                    self.finish_save(mode, path, &ctx, frame);
-                }
-                SaveOutcome::Cancel => {
-                    self.save_dialog = None;
-                    self.cancel_after_save();
-                }
-                SaveOutcome::Pending => {}
-            }
-        }
-        if let Some(action) = self.confirm.clone() {
-            let name = self
-                .model
-                .as_ref()
-                .map(|model| file_name(&model.path))
-                .unwrap_or_else(|| "this model".to_owned());
-            match prompts::unsaved_prompt(&ctx, &name) {
-                Some(UnsavedChoice::Save) => {
-                    self.save_before(&ctx, frame);
-                }
-                Some(UnsavedChoice::Discard) => {
-                    self.confirm = None;
-                    self.perform(action, &ctx, frame);
-                }
-                Some(UnsavedChoice::Cancel) => self.confirm = None,
-                None => {}
-            }
-        }
-        let update_event = self.updates.as_mut().and_then(|updates| updates.show(&ctx));
-        if let Some(UpdateEvent::Restart) = update_event {
-            let modified = self.model.as_ref().is_some_and(|model| model.modified);
-            let step = self
-                .updates
-                .as_mut()
-                .map(|updates| updates.begin_restart(modified))
-                .unwrap_or(Step::Stay);
-            self.update_step(step, &ctx, frame);
-        }
-        let restart_waiting = self.updates.as_ref().is_some_and(UpdateUi::restart_pending);
-        if restart_waiting && self.after_save.is_none() {
-            let name = self
-                .model
-                .as_ref()
-                .map(|model| file_name(&model.path))
-                .unwrap_or_else(|| "this model".to_owned());
-            if let Some(choice) = prompts::unsaved_prompt(&ctx, &name) {
-                let step = self
-                    .updates
-                    .as_mut()
-                    .map(|updates| updates.answer_unsaved(choice))
-                    .unwrap_or(Step::Stay);
-                self.update_step(step, &ctx, frame);
-            }
-        }
+        self.show_windows(&ctx, frame, modal_open);
         if self.picker.has_queued() {
             ctx.request_repaint();
         }
@@ -3915,130 +3147,6 @@ struct ExportPrompt {
 /// The 3D Text dialog waiting for its options.
 struct TextPrompt {
     dialog: TextDialog,
-}
-
-/// The updater for this run, or `None` where updating is not offered.
-fn update_ui_for_new() -> Option<UpdateUi> {
-    if !update_ui::supported() {
-        return None;
-    }
-    let var = |name: &str| std::env::var_os(name);
-    let settings_file = update_ui::settings_file(var);
-    let setting = settings_file
-        .as_deref()
-        .map(UpdateSetting::load)
-        .unwrap_or_default();
-    let key = match update_ui::BUILT_IN_KEY {
-        Some(key) => key.to_owned(),
-        None => update_ui::parse_key_file(include_str!("../../../packaging/update-key.pub"))
-            .map(|key| drydock_update::hex_encode(&key))
-            .unwrap_or_default(),
-    };
-    let built_in = update_ui::built_in_channel(update_ui::BUILT_IN_URL, &key);
-    let channel_bytes = update_ui::channel_file(var).and_then(|path| std::fs::read(path).ok());
-    let channel = update_ui::resolve_channel(built_in, channel_bytes.as_deref());
-    let download_dir = update_ui::download_dir(var)
-        .unwrap_or_else(|| std::env::temp_dir().join("drydock-update-downloads"));
-    Some(UpdateUi::new(Parts {
-        channel,
-        transport: update_transport(),
-        launcher: Box::new(ProcessLauncher),
-        settings_file,
-        download_dir,
-        running: Version::parse(drydock::chrome::VERSION).unwrap_or(Version {
-            major: 0,
-            minor: 0,
-            patch: 0,
-        }),
-        setting,
-        startup_delay: Duration::from_secs(20),
-        interval: Duration::from_secs(24 * 60 * 60),
-    }))
-}
-
-/// The transport for the library: the native one for the official library, or one that may use
-/// plain `http://` when `DRYDOCK_LIBRARY_URL` names a test library.
-fn library_transport(allow_http: bool) -> Arc<dyn drydock_net::Transport> {
-    if allow_http {
-        Arc::new(drydock_net::NativeTransport::new().allowing_http())
-    } else {
-        Arc::new(drydock_net::NativeTransport::new())
-    }
-}
-
-/// The library over its on-disk cache, or `None` when there is no place to keep it.
-fn make_library_source() -> Option<LibrarySource> {
-    let root = library_panel::library_root(
-        cfg!(windows),
-        std::env::var("XDG_CACHE_HOME").ok().as_deref(),
-        std::env::var("HOME").ok().as_deref(),
-        std::env::var("LOCALAPPDATA").ok().as_deref(),
-    )?;
-    std::fs::create_dir_all(root.join("cache")).ok()?;
-    std::fs::create_dir_all(root.join("files")).ok()?;
-    let env_url = std::env::var("DRYDOCK_LIBRARY_URL").ok();
-    let choice = choose_library(env_url.as_deref());
-    if let Some(env_url) = &env_url {
-        eprintln!(
-            "DRYDOCK_LIBRARY_URL={env_url:?}: using library {} at {}",
-            choice.id, choice.url
-        );
-    }
-    let cache = Cache::open(
-        &root.join("cache"),
-        &choice.id,
-        CacheConfig::default(),
-        Arc::new(SystemClock),
-    )
-    .ok()?;
-    let client = CachedClient::new(
-        library_transport(choice.allow_http),
-        &choice.url,
-        chrome::VERSION,
-        cache,
-    );
-    Some(LibrarySource::new(
-        Arc::new(client),
-        &choice.id,
-        chrome::VERSION,
-        root.join("files"),
-    ))
-}
-
-fn update_transport() -> std::sync::Arc<dyn drydock_update::Transport> {
-    #[cfg(windows)]
-    {
-        std::sync::Arc::new(drydock_update::WinHttpTransport::new())
-    }
-    #[cfg(not(windows))]
-    {
-        struct Offline;
-
-        impl drydock_update::Transport for Offline {
-            fn get(
-                &self,
-                _url: &str,
-                _headers: &[(String, String)],
-                _max_bytes: u64,
-            ) -> Result<Vec<u8>, drydock_update::TransportError> {
-                Err(drydock_update::TransportError::Offline)
-            }
-
-            fn download(
-                &self,
-                _url: &str,
-                _headers: &[(String, String)],
-                _max_bytes: u64,
-                _dest: &Path,
-                _cancel: &std::sync::atomic::AtomicBool,
-                _progress: &mut dyn FnMut(u64),
-            ) -> Result<(), drydock_update::TransportError> {
-                Err(drydock_update::TransportError::Offline)
-            }
-        }
-
-        std::sync::Arc::new(Offline)
-    }
 }
 
 /// What the user asked for that may need the document saved first.
