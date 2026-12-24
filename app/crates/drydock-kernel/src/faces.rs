@@ -393,10 +393,10 @@ fn find_bridges(adj: &BTreeMap<VertexId, Vec<(EdgeId, VertexId)>>) -> BTreeSet<E
                     if let Some(l) = low.get_mut(&pu) {
                         *l = (*l).min(lv);
                     }
-                    if lv > tin[&pu] {
-                        if let Some(pe) = parent {
-                            bridges.insert(pe);
-                        }
+                    if lv > tin[&pu]
+                        && let Some(pe) = parent
+                    {
+                        bridges.insert(pe);
                     }
                 }
             }
@@ -576,7 +576,8 @@ pub(crate) fn arrangement(ctx: &Context, plane: &Plane) -> Vec<Region> {
     let mut regions: Vec<Region> = Vec::new();
     // Each outline with its component, points, area and the box around its points grown by
     // `2 * LINEAR_TOL`, so a contour can skip an outline that cannot contain it.
-    let mut outline_info: Vec<(usize, usize, Vec<DVec2>, f64, (DVec2, DVec2))> = Vec::new();
+    type OutlineInfo = (usize, usize, Vec<DVec2>, f64, (DVec2, DVec2));
+    let mut outline_info: Vec<OutlineInfo> = Vec::new();
     type Contour = (Vec<Step>, Vec<DVec2>, usize, BTreeSet<EdgeId>);
     let mut contour_info: Vec<Contour> = Vec::new();
     for walk in walks {

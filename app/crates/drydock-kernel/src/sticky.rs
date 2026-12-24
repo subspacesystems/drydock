@@ -227,15 +227,16 @@ impl Context {
                 out.push(plane);
             }
         }
+        let face_planes: Vec<geom::Plane> = self
+            .faces()
+            .filter_map(|(_, face)| faces::face_plane_of(self, face))
+            .collect();
         for &e in &chain.edges {
             let Some(edge) = self.edge(e).copied() else {
                 continue;
             };
-            for (_, face) in self.faces() {
-                let Some(p) = faces::face_plane_of(self, face) else {
-                    continue;
-                };
-                if self.edge_lies_in(edge, &p)
+            for p in &face_planes {
+                if self.edge_lies_in(edge, p)
                     && let Some(cp) = faces::canonical_plane(p.point, p.normal)
                 {
                     push(&mut out, cp);
@@ -390,13 +391,10 @@ impl Context {
                 }
                 // A face with exactly these edges would use the region's lowest edge, so
                 // looking only at the faces of that edge finds it if it is there.
-                if self
-                    .faces_of_edge(region.lowest_edge)
-                    .iter()
-                    .any(|&fid| {
-                        self.face(fid).is_some_and(|f| faces::face_edges(f) == region.edges)
-                    })
-                {
+                if self.faces_of_edge(region.lowest_edge).iter().any(|&fid| {
+                    self.face(fid)
+                        .is_some_and(|f| faces::face_edges(f) == region.edges)
+                }) {
                     continue;
                 }
 
