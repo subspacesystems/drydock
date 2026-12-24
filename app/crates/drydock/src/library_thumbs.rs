@@ -110,14 +110,12 @@ pub enum ThumbState {
 }
 
 /// What a job sends back (private).
-#[allow(dead_code)]
 struct Done {
     hash: BlobHash,
     result: Result<ThumbImage, String>,
 }
 
 /// One kept entry (private).
-#[allow(dead_code)]
 enum Slot {
     Loading,
     Ready(egui::TextureHandle, [usize; 2]),
@@ -125,7 +123,6 @@ enum Slot {
 }
 
 /// The thumbnails of the window: textures by blob hash, at most `capacity` finished entries.
-#[allow(dead_code)]
 pub struct ThumbCache {
     capacity: usize,
     slots: HashMap<BlobHash, (Slot, u64)>,

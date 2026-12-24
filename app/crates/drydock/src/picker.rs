@@ -270,47 +270,8 @@ fn system_picker_available_linux() -> bool {
         "--object-path",
         "/org/freedesktop/portal/desktop",
     ];
-    gdbus_output(&args, Duration::from_secs(2)).is_some_and(|text| lists_file_chooser(&text))
-}
-
-#[cfg(target_os = "linux")]
-fn gdbus_output(args: &[&str], timeout: std::time::Duration) -> Option<String> {
-    use std::io::Read;
-    use std::process::{Command, Stdio};
-    use std::time::Instant;
-
-    let mut child = Command::new("gdbus")
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                if !status.success() {
-                    return None;
-                }
-                let mut text = String::new();
-                child.stdout.take()?.read_to_string(&mut text).ok()?;
-                return Some(text);
-            }
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return None;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
+    crate::helpers::gdbus_output(&args, Duration::from_secs(2))
+        .is_some_and(|text| lists_file_chooser(&text))
 }
 
 /// What [`Picker::start`] did with a request.

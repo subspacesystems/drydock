@@ -36,20 +36,16 @@ pub enum BoardOrientation {
 #[derive(Clone, Debug, Default)]
 pub struct BoardTool {
     /// The stock item picked in the options; it stays picked between boards.
-    #[allow(dead_code)] // used by the implementation
     pub(crate) stock: Option<StockId>,
     /// The start point (in the editing context's coordinates) and the normal of the face under
     /// it, when there was one, turned to face the viewer.
-    #[allow(dead_code)] // used by the implementation
     pub(crate) start: Option<(DVec3, Option<DVec3>)>,
     /// Where the pointer last was after the start (inference applied): the direction a typed
     /// length goes in.
-    #[allow(dead_code)] // used by the implementation
     pub(crate) toward: Option<DVec3>,
     /// The box of the board the pointer's position would make (length, width, thickness;
     /// `Model::board_size`), worked out when the pointer moves, for the preview. `None` without
     /// a start point, a length or a stock item.
-    #[allow(dead_code)] // used by the implementation
     pub(crate) size: Option<DVec3>,
     /// Flat or On edge; stays between boards (`reset` leaves it alone).
     pub(crate) orientation: BoardOrientation,
