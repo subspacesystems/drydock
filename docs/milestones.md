@@ -595,6 +595,7 @@ No new features: behaviour, file format and UI stay as they are. A refactor task
 | `m17-split-render` | Split the renderer into modules (setup, upload, drawing, shadows, headless) | |
 | `m17-split-menubar` | Move the menu bar and pop-up state out of `chrome.rs` | `m17-dead-code` |
 | `m17-infer-speed` | Faster inference on large models | `m17-bench` |
+| `m17-hover-app` | Hover without repeated work in the app: the camera worked out once per move, and face hover (push/pull, offset, shapes) from inference's cached copy | `m17-infer-speed`, `m17-split-editor-import` |
 | `m17-sticky-speed` | Faster drawing into dense geometry | `m17-bench` |
 | `m17-redraw-cache` | Cut list and 3D text preview are recomputed only when their inputs change | |
 
