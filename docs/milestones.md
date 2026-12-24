@@ -597,6 +597,7 @@ No new features: behaviour, file format and UI stay as they are. A refactor task
 | `m17-infer-speed` | Faster inference on large models | `m17-bench` |
 | `m17-sticky-speed` | Faster drawing into dense geometry | `m17-bench` |
 | `m17-redraw-cache` | Cut list and 3D text preview are recomputed only when their inputs change | |
+| `m17-readme` | Bring the README up to date (#69): install per package, the library, cut lists and stock; a test that fails when it falls behind the guide's pages or the release's files | |
 
 Done when: every row has merged; no source file in our own crates (vendored code aside) is over 2,500 lines, except where a later planning round records why; coverage is reported before and after and is higher after; the timings show what got faster; and in the real window, drawing, push/pull, move, open, save and the menus work as before.
 
