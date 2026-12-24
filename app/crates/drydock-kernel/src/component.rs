@@ -10,15 +10,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{DMat4, DVec3};
 
+use crate::copy::copy_face;
 use crate::geom;
 use crate::model::{
     BodyId, DefinitionInfo, FaceMaterials, Instance, InstanceId, Model, ModelEdit, ModelError,
-    ModelViolation, UndoStack,
+    ModelViolation, UndoStack, has_entity,
 };
 use crate::select::Entity;
 use crate::texture::moved_maps;
 use crate::tools::scale;
-use crate::topology::{EdgeId, EdgeUse, Face, FaceId, Loop, TopoError, VertexId};
+use crate::topology::{EdgeId, Face, FaceId, TopoError, VertexId};
 
 /// Why making a component was refused. The model and the undo stack are unchanged.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,26 +61,6 @@ fn rollback(model: &mut Model, edit: &ModelEdit) {
     let _ = model.apply_edit(&edit.inverse());
 }
 
-fn copy_loop(l: &Loop, edges: &BTreeMap<EdgeId, EdgeId>) -> Loop {
-    Loop {
-        uses: l
-            .uses
-            .iter()
-            .map(|u| EdgeUse {
-                edge: edges[&u.edge],
-                reversed: u.reversed,
-            })
-            .collect(),
-    }
-}
-
-fn copy_face(face: &Face, edges: &BTreeMap<EdgeId, EdgeId>) -> Face {
-    Face {
-        outer: copy_loop(&face.outer, edges),
-        inner: face.inner.iter().map(|l| copy_loop(l, edges)).collect(),
-    }
-}
-
 /// Move `selection` out of `body` into a new definition described by `info` (name made
 /// unique) and place one instance of it where the selection was. Returns the instance.
 pub fn make_component(
@@ -97,12 +78,10 @@ pub fn make_component(
         return Err(ComponentError::Model(ModelError::MissingBody(body)));
     }
     for &entity in selection {
-        let exists = model.body(body).is_some_and(|target| match entity {
-            Entity::Edge(id) => target.geometry().edge(id).is_some(),
-            Entity::Face(id) => target.geometry().face(id).is_some(),
-            Entity::Instance(id) => target.instance(id).is_some(),
-        });
-        if !exists {
+        if !model
+            .body(body)
+            .is_some_and(|target| has_entity(target, entity))
+        {
             return Err(ComponentError::Missing(entity));
         }
     }

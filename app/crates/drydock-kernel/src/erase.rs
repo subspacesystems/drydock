@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::model::{BodyId, InstanceId, Model, ModelEdit, ModelError, UndoStack};
+use crate::model::{BodyId, InstanceId, Model, ModelEdit, ModelError, UndoStack, has_entity};
 use crate::select::Entity;
 use crate::sticky::StickyError;
 use crate::topology::{EdgeId, FaceId};
@@ -40,12 +40,7 @@ pub fn erase(
         .body(body)
         .ok_or(EraseError::Model(ModelError::MissingBody(body)))?;
     for &entity in selection {
-        let present = match entity {
-            Entity::Edge(e) => current.geometry().edge(e).is_some(),
-            Entity::Face(f) => current.geometry().face(f).is_some(),
-            Entity::Instance(i) => current.instance(i).is_some(),
-        };
-        if !present {
+        if !has_entity(current, entity) {
             return Err(EraseError::Missing(entity));
         }
     }

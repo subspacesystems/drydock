@@ -10,10 +10,12 @@ use std::collections::BTreeSet;
 use glam::{DMat4, DVec3};
 
 use crate::geom;
-use crate::model::{BodyId, FaceMaterials, InstanceId, Model, ModelEdit, ModelError, UndoStack};
+use crate::model::{
+    BodyId, FaceMaterials, InstanceId, Model, ModelEdit, ModelError, UndoStack, has_entity,
+};
 use crate::select::Entity;
 use crate::texture::moved_maps;
-use crate::topology::{Context, EdgeUse, Face, FaceId, Loop, TopoError, VertexId, Violation};
+use crate::topology::{Context, Face, FaceId, TopoError, VertexId, Violation};
 
 /// Why a transform was refused. The model and the undo stack are unchanged.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,52 +54,6 @@ pub fn moved_vertices(ctx: &Context, selection: &[Entity]) -> BTreeSet<VertexId>
         }
     }
     out
-}
-
-fn bad_matrix(matrix: &DMat4) -> bool {
-    if matrix.to_cols_array().iter().any(|v| !v.is_finite()) {
-        return true;
-    }
-    if matrix.x_axis.w != 0.0
-        || matrix.y_axis.w != 0.0
-        || matrix.z_axis.w != 0.0
-        || matrix.w_axis.w != 1.0
-    {
-        return true;
-    }
-    matrix.determinant().abs() < 1e-9
-}
-
-fn has_entity(model: &Model, body: BodyId, entity: Entity) -> bool {
-    let Some(target) = model.body(body) else {
-        return false;
-    };
-    match entity {
-        Entity::Edge(id) => target.geometry().edge(id).is_some(),
-        Entity::Face(id) => target.geometry().face(id).is_some(),
-        Entity::Instance(id) => target.instance(id).is_some(),
-    }
-}
-
-fn reversed_loop(l: &Loop) -> Loop {
-    Loop {
-        uses: l
-            .uses
-            .iter()
-            .rev()
-            .map(|u| EdgeUse {
-                edge: u.edge,
-                reversed: !u.reversed,
-            })
-            .collect(),
-    }
-}
-
-fn reversed_face(face: &Face) -> Face {
-    Face {
-        outer: reversed_loop(&face.outer),
-        inner: face.inner.iter().rev().map(reversed_loop).collect(),
-    }
 }
 
 fn rollback(model: &mut Model, edit: &ModelEdit) {
@@ -175,11 +131,14 @@ pub fn transform(
     if selection.is_empty() {
         return Err(TransformError::Empty);
     }
-    if bad_matrix(&matrix) {
+    if geom::bad_matrix(&matrix) {
         return Err(TransformError::BadMatrix);
     }
     for &entity in selection {
-        if !has_entity(model, body, entity) {
+        if !model
+            .body(body)
+            .is_some_and(|target| has_entity(target, entity))
+        {
             return Err(TransformError::MissingEntity(entity));
         }
     }
@@ -286,7 +245,7 @@ pub fn transform(
                         }
                     }
                 }
-                (count > 0 && all_moved).then(|| (id, reversed_face(face)))
+                (count > 0 && all_moved).then(|| (id, face.reversed()))
             })
             .collect()
     } else {
