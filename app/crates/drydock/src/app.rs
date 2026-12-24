@@ -619,11 +619,6 @@ impl App {
         self.dirty = true;
     }
 
-    /// Upload the model's current scene again.
-    fn show_current_scene(&mut self, frame: &eframe::Frame) {
-        self.show_scene(frame);
-    }
-
     fn undo_state(&self) -> u64 {
         self.editor
             .as_ref()
@@ -1241,7 +1236,7 @@ impl App {
                 if self.fit.is_some() {
                     self.fit = None;
                     self.fit_note = None;
-                    self.show_current_scene(frame);
+                    self.show_scene(frame);
                     return;
                 }
                 let selection = self
@@ -1266,7 +1261,7 @@ impl App {
                     Some(Ok(fit)) => {
                         self.fit = Some(fit);
                         self.fit_note = None;
-                        self.show_current_scene(frame);
+                        self.show_scene(frame);
                     }
                     Some(Err(message)) => self.fit_note = Some((message, selection)),
                     None => {}
@@ -1283,7 +1278,7 @@ impl App {
                 };
                 if let Some(fit) = recomputed {
                     self.fit = Some(fit);
-                    self.show_current_scene(frame);
+                    self.show_scene(frame);
                 }
             }
             _ => {}
@@ -1640,7 +1635,7 @@ impl App {
                 self.print_settings.overhang_degrees = self.view.overhang_degrees;
                 self.save_print_settings();
                 if effect == Effect::ReuploadScene {
-                    self.show_current_scene(frame);
+                    self.show_scene(frame);
                     self.dirty = true;
                 }
             }
@@ -1823,7 +1818,7 @@ impl App {
                 }
             }
             Effect::ReuploadScene => {
-                self.show_current_scene(frame);
+                self.show_scene(frame);
                 self.dirty = true;
             }
             Effect::MakeComponent { group } => {
@@ -3677,7 +3672,7 @@ impl eframe::App for App {
             self.global_input(&ctx, frame);
             self.sync_editor_path(&ctx, frame);
             if self.sync_solid_marks() {
-                self.show_current_scene(frame);
+                self.show_scene(frame);
             }
         }
         let mut sun_changed = false;
@@ -3714,7 +3709,7 @@ impl eframe::App for App {
                 self.viewport_input(&ctx, frame, ui, rect, &response);
                 self.sync_editor_path(&ctx, frame);
                 if self.sync_solid_marks() {
-                    self.show_current_scene(frame);
+                    self.show_scene(frame);
                 }
             }
             self.paint_viewport(ui, frame, rect);
