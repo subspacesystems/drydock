@@ -16,6 +16,7 @@ use drydock_kernel::units;
 use eframe::egui;
 
 use crate::entity_info::InfoAction;
+use crate::helpers::{field_escape, name_field};
 
 /// The one selected board or panel: its instance, its definition and its values.
 #[derive(Clone, Debug, PartialEq)]
@@ -353,20 +354,6 @@ pub fn board_rows(
     if let Some(error) = &form.error {
         ui.colored_label(ui.visuals().error_fg_color, error);
     }
-}
-
-fn name_field(ui: &mut egui::Ui, label: &str, text: &mut String) -> egui::Response {
-    ui.horizontal(|ui| {
-        let label = ui.label(label);
-        ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY))
-            .labelled_by(label.id)
-    })
-    .inner
-}
-
-fn field_escape(ui: &egui::Ui, response: &egui::Response) -> bool {
-    (response.has_focus() || response.lost_focus())
-        && ui.input(|input| input.key_pressed(egui::Key::Escape))
 }
 
 fn commit_text(

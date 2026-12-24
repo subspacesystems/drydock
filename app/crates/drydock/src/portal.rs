@@ -106,53 +106,13 @@ fn read_scheme_linux() -> Option<u32> {
             "org.freedesktop.appearance",
             "color-scheme",
         ];
-        if let Some(text) = gdbus_output(&args, remaining)
+        if let Some(text) = crate::helpers::gdbus_output(&args, remaining)
             && let Some(scheme) = parse_read_reply(&text)
         {
             return Some(scheme);
         }
     }
     None
-}
-
-#[cfg(target_os = "linux")]
-fn gdbus_output(args: &[&str], timeout: std::time::Duration) -> Option<String> {
-    use std::io::Read;
-    use std::process::{Command, Stdio};
-    use std::time::Instant;
-
-    let mut child = Command::new("gdbus")
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                if !status.success() {
-                    return None;
-                }
-                let mut text = String::new();
-                child.stdout.take()?.read_to_string(&mut text).ok()?;
-                return Some(text);
-            }
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return None;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
 }
 
 #[cfg(target_os = "linux")]
