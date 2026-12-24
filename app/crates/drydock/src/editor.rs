@@ -10,16 +10,23 @@
 //! Move: `docs/specs/m3-app-move.md`, Scale and Flip: `docs/specs/m3-app-scale-flip.md`,
 //! Tape: `docs/specs/m3-app-tape.md`, Paint Bucket: `docs/specs/m4-app-paint.md`.
 
+mod board_draw;
+mod clipboard_ops;
 mod component_ops;
+mod import_ops;
+mod library_ops;
 mod move_tool;
 mod offset_tool;
 mod paint_tool;
 mod pushpull_tool;
 mod rotate_tool;
 mod scale_tool;
+mod stock_ops;
 mod tag_ops;
 mod tape_tool;
 mod texture_tool;
+
+pub use library_ops::existing_library_material;
 
 use scale_tool::format_factors;
 
@@ -27,24 +34,22 @@ use std::collections::BTreeSet;
 
 use crate::board_tool::{self, BoardTool};
 use crate::follow_tool::{FollowTool, Under};
-use crate::panel_tool::{self, PanelTool};
-use drydock_kernel::board::{BoardParams, PanelParams, PartParams};
+use crate::panel_tool::PanelTool;
+use drydock_kernel::board::{BoardParams, PartParams};
 use drydock_kernel::click::{self, ClickMods};
-use drydock_kernel::copy::{self, Clipboard, copy_selection};
+use drydock_kernel::copy::Clipboard;
 use drydock_kernel::editpath::EditPath;
 use drydock_kernel::erase::erase;
 use drydock_kernel::infer::{self, Inference, Probe, Snap};
-use drydock_kernel::meta::{SourceTarget, source_is_good};
 use drydock_kernel::model::{
-    BodyId, DefinitionId, Instance, InstanceId, Material, MaterialId, Model, ModelEdit, UndoStack,
+    BodyId, DefinitionId, Instance, MaterialId, Model, ModelEdit, UndoStack,
 };
-use drydock_kernel::paint::{self, Side};
+use drydock_kernel::paint::Side;
 use drydock_kernel::select::{self, BoxMode, Entity};
-use drydock_kernel::stock_items::StockId;
 use drydock_kernel::sun::{Geolocation, ShadowSettings};
 use drydock_kernel::tape::Guide;
 use drydock_kernel::text3d;
-use drydock_kernel::texture::{self, TextureMap};
+use drydock_kernel::texture::TextureMap;
 use drydock_kernel::tools::arc::ArcTool;
 use drydock_kernel::tools::arc3::Arc3Tool;
 use drydock_kernel::tools::circle::CircleTool;
@@ -107,25 +112,6 @@ pub fn plane_for_normal(n: DVec3) -> DrawPlane {
         let v = n.cross(u);
         DrawPlane { u, v }
     }
-}
-
-/// The material of `model` that a library material (`material` from `from`) becomes instead of
-/// being added: one whose source equals `from` (even if it was edited since), else
-/// `drydock_kernel::copy::reusable_material(model, material, Some(from))`. Used by
-/// `Editor::add_library_material`, `Editor::add_library_stock_with_material` and the Library
-/// window's "Add N to Model". Behaviour: `docs/specs/m14-library-material-reuse.md`.
-pub fn existing_library_material(
-    model: &Model,
-    material: &Material,
-    from: &drydock_kernel::meta::Source,
-) -> Option<MaterialId> {
-    if let Some((id, _)) = model
-        .materials()
-        .find(|(id, _)| model.source(SourceTarget::Material(*id)) == Some(from))
-    {
-        return Some(id);
-    }
-    copy::reusable_material(model, material, Some(from))
 }
 
 fn is_shape(tool: Tool) -> bool {
@@ -1606,82 +1592,6 @@ impl Editor {
         self.follow.path().to_vec()
     }
 
-    /// Board: the stock item the next board is made from (`board_tool::effective_stock` of the
-    /// one picked), `None` when the model has no board stock.
-    pub fn board_stock(&self, model: &Model) -> Option<StockId> {
-        board_tool::effective_stock(self.board.stock, model)
-    }
-
-    /// Board: pick the stock item (the options' combo box does this); it stays picked for the
-    /// next boards, and a model without it falls back as in `board_stock`.
-    pub fn set_board_stock(&mut self, stock: Option<StockId>) {
-        self.board.stock = stock;
-    }
-
-    /// Board: Flat or On edge, for the next boards.
-    pub fn board_orientation(&self) -> board_tool::BoardOrientation {
-        self.board.orientation
-    }
-
-    /// Board: pick Flat or On edge (the options window does this); it stays for the next boards.
-    pub fn set_board_orientation(&mut self, orientation: board_tool::BoardOrientation) {
-        self.board.orientation = orientation;
-    }
-
-    /// Board: the start point once clicked, in world coordinates.
-    pub fn board_start(&self) -> Option<DVec3> {
-        self.board.start.map(|(start, _)| self.to_world(start))
-    }
-
-    /// Board: the status-bar hint: `board_tool::NO_STOCK_TEXT` while the model has no board
-    /// stock, else `HINT_START` or `HINT_END`; `None` when the tool isn't Board.
-    pub fn board_hint(&self, model: &Model) -> Option<&'static str> {
-        if self.tool != Tool::Board {
-            return None;
-        }
-        if board_tool::effective_stock(self.board.stock, model).is_none() {
-            return Some(board_tool::NO_STOCK_TEXT);
-        }
-        Some(if self.board.start.is_some() {
-            board_tool::HINT_END
-        } else {
-            board_tool::HINT_START
-        })
-    }
-
-    /// Panel: the sheet stock item the next panel is made from (`panel_tool::effective_stock`
-    /// of the one picked), `None` when the model has no sheet stock.
-    pub fn panel_stock(&self, model: &Model) -> Option<StockId> {
-        panel_tool::effective_stock(self.panel.stock, model)
-    }
-
-    /// Panel: pick the sheet stock item (the options' combo box does this); it stays picked for
-    /// the next panels, and a model without it falls back as in `panel_stock`.
-    pub fn set_panel_stock(&mut self, stock: Option<StockId>) {
-        self.panel.stock = stock;
-    }
-
-    /// Panel: the first corner once clicked, in world coordinates.
-    pub fn panel_start(&self) -> Option<DVec3> {
-        self.panel.start.map(|start| self.to_world(start))
-    }
-
-    /// Panel: the status-bar hint: `panel_tool::NO_STOCK_TEXT` while the model has no sheet
-    /// stock, else `HINT_START` or `HINT_END`; `None` when the tool isn't Panel.
-    pub fn panel_hint(&self, model: &Model) -> Option<&'static str> {
-        if self.tool != Tool::Panel {
-            return None;
-        }
-        if panel_tool::effective_stock(self.panel.stock, model).is_none() {
-            return Some(panel_tool::NO_STOCK_TEXT);
-        }
-        Some(if self.panel.start.is_some() {
-            panel_tool::HINT_END
-        } else {
-            panel_tool::HINT_START
-        })
-    }
-
     /// Follow Me: what the status bar tells the user to do next; `None` for other tools.
     pub fn follow_hint(&self) -> Option<&'static str> {
         (self.tool == Tool::FollowMe).then(|| self.follow.hint())
@@ -1701,366 +1611,11 @@ impl Editor {
         self.hint = None;
     }
 
-    /// The clipboard, if something was copied or cut. Behaviour:
-    /// `docs/specs/m4-app-copy-paste.md`.
-    pub fn clipboard(&self) -> Option<&Clipboard> {
-        self.clipboard.as_ref()
-    }
-
-    /// Copy the selection of the open body to the clipboard. The model is untouched.
-    /// True when the clipboard was set.
-    pub fn copy(&mut self, model: &Model) -> bool {
-        self.idle_edit();
-        if self.selection.is_empty() {
-            self.message = Some("Select something to copy".to_string());
-            return false;
-        }
-        match copy::extract(model, self.body(model), &self.selection) {
-            Ok(clipboard) => {
-                self.clipboard = Some(clipboard);
-                self.message = None;
-                true
-            }
-            Err(_) => {
-                self.message = Some("Can't copy that".to_string());
-                false
-            }
-        }
-    }
-
-    /// Copy the selection to the clipboard, then erase it (one undo step "Cut"). True when
-    /// the model changed.
-    pub fn cut(&mut self, model: &mut Model) -> bool {
-        self.idle_edit();
-        if self.selection.is_empty() {
-            self.message = Some("Select something to cut".to_string());
-            return false;
-        }
-        let body = self.body(model);
-        let clipboard = match copy::extract(model, body, &self.selection) {
-            Ok(clipboard) => clipboard,
-            Err(_) => {
-                self.message = Some("Can't cut that".to_string());
-                return false;
-            }
-        };
-        match erase(model, body, &self.selection, &mut self.undo, "Cut") {
-            Ok(()) => {
-                self.clipboard = Some(clipboard);
-                self.message = None;
-                self.prune(model);
-                true
-            }
-            Err(_) => {
-                self.message = Some("Can't cut that".to_string());
-                false
-            }
-        }
-    }
-
-    /// Start pasting the clipboard: the Select tool is made current and the copy follows
-    /// the cursor until a click places it. True when pasting started.
-    pub fn paste(&mut self, model: &Model) -> bool {
-        let _ = model;
-        self.idle_edit();
-        let available = self
-            .clipboard
-            .as_ref()
-            .is_some_and(|clipboard| !clipboard.is_empty());
-        if !available {
-            self.message = Some("Nothing to paste".to_string());
-            return false;
-        }
-        self.set_tool(Tool::Select);
-        self.paste = Some(PasteState { point: None });
-        self.message = None;
-        true
-    }
-
-    /// Import `source` as a new component definition named `name` through the editor's undo
-    /// stack (one step labelled "Import Component"), then start placing it as
-    /// `place_definition` does. Returns the definition. `Err` is a one-line message (also
-    /// kept as the editor's message; `model_source::import_failure_message`) and nothing
-    /// changed. Behaviour: `docs/specs/m6-components-import-ui.md`,
-    /// `docs/specs/m10-import-component-tolerant.md`.
-    pub fn import_component(
-        &mut self,
-        model: &mut Model,
-        source: &Model,
-        name: &str,
-    ) -> Result<DefinitionId, String> {
-        let id =
-            match copy::import_component(model, source, name, &mut self.undo, "Import Component") {
-                Ok(id) => id,
-                Err(copy::CopyError::Empty) => {
-                    let message = "Nothing to import".to_string();
-                    self.message = Some(message.clone());
-                    return Err(message);
-                }
-                Err(error) => {
-                    let message = crate::model_source::import_failure_message(name, &error);
-                    self.message = Some(message.clone());
-                    return Err(message);
-                }
-            };
-        self.place_definition(model, id);
-        Ok(id)
-    }
-
-    /// [`Editor::import_component`], and in the same undo step (the label stays "Import
-    /// Component") the new definition's source is set to `from`. A `from` that
-    /// `drydock_kernel::meta::source_is_good` refuses is `Err("Can't import <name>: bad
-    /// library source")` (name as `import_failure_message` trims it), also kept as the message,
-    /// before anything changes. Every other error is `import_component`'s, with nothing
-    /// changed. Uses `UndoStack::extend_last`. Behaviour: `docs/specs/m14-library-source.md`.
-    pub fn import_component_sourced(
-        &mut self,
-        model: &mut Model,
-        source: &Model,
-        name: &str,
-        from: drydock_kernel::meta::Source,
-    ) -> Result<DefinitionId, String> {
-        let (id, _) = self.add_component_sourced(model, source, name, from)?;
-        self.place_definition(model, id);
-        Ok(id)
-    }
-
     /// Join every undo step pushed since the undo stack held `count` steps into one step
     /// labelled `label` (no-op when at most one step was added since). Uses the new
     /// `UndoStack::merge_since`.
     pub fn merge_undo_since(&mut self, count: usize, label: &str) {
         self.undo.merge_since(count, label);
-    }
-
-    /// Put a material that came from a library into `model`, as one undo step "Add Library
-    /// Material", and make it the Paint Bucket's current material. When a material of `model`
-    /// already has the source `from` (same library, item and version), nothing is added (no
-    /// undo step) and that material becomes the current one. Otherwise `material` is added under
-    /// a unique name (as `create_material` does) and gets the source `from` in the same step.
-    /// Returns the material's id. `Err` is a one-line message (also kept as the editor's
-    /// message) with nothing changed, when `from` is not a good source or the kernel refuses the
-    /// material. Behaviour: `docs/specs/m14-library-source.md`.
-    pub fn add_library_material(
-        &mut self,
-        model: &mut Model,
-        material: Material,
-        from: drydock_kernel::meta::Source,
-    ) -> Result<MaterialId, String> {
-        if !source_is_good(&from) {
-            return Err(self.fail("Can't add that material"));
-        }
-        let existing = existing_library_material(model, &material, &from);
-        if let Some(id) = existing
-            && model.material(id).is_some()
-        {
-            self.material = Some(id);
-            self.message = None;
-            return Ok(id);
-        }
-        let id =
-            match paint::create_material(model, material, &mut self.undo, "Add Library Material") {
-                Ok(id) => id,
-                Err(_) => return Err(self.fail("Can't add that material")),
-            };
-        let mut log = ModelEdit::new();
-        let _ = model.set_source(SourceTarget::Material(id), Some(from), &mut log);
-        let _ = self.undo.extend_last(log);
-        self.material = Some(id);
-        self.message = None;
-        Ok(id)
-    }
-
-    /// [`Editor::add_library_material`], then paint the material on the front side of every
-    /// selected face and on every selected group or component (`paint::paint` with
-    /// `Side::Front`, one undo step "Paint", pushed after the add step). The selection stays.
-    /// With nothing to paint (an empty selection, or only edges) the material is still added
-    /// and made current, and the result is `Ok`. Returns the material's id; `Err` as for
-    /// `add_library_material`. Behaviour: `docs/specs/m14-library-source.md`.
-    pub fn apply_library_material(
-        &mut self,
-        model: &mut Model,
-        material: Material,
-        from: drydock_kernel::meta::Source,
-    ) -> Result<MaterialId, String> {
-        let id = self.add_library_material(model, material, from)?;
-        let targets = self.selection.clone();
-        let body = self.body(model);
-        let _ = paint::paint(
-            model,
-            body,
-            &targets,
-            Side::Front,
-            Some(id),
-            &mut self.undo,
-            "Paint",
-        );
-        Ok(id)
-    }
-
-    /// [`Editor::add_library_stock`] with the stock item's default material: `material` (when
-    /// `Some`) is added as `add_library_material` adds it (reusing a model material with an
-    /// equal source) and becomes the new stock item's `material`, all in ONE undo step (one
-    /// `undo` removes the stock item and any material this call added). When a stock item of
-    /// `model` already has the item's source, nothing is added or changed. If the material is
-    /// refused, nothing is changed and `Err` is returned (the caller then adds the stock item
-    /// alone). Behaviour: `docs/specs/m14-library-stock-material.md`.
-    pub fn add_library_stock_with_material(
-        &mut self,
-        model: &mut Model,
-        item: drydock_kernel::stock_items::StockItem,
-        material: Option<(Material, drydock_kernel::meta::Source)>,
-    ) -> Result<drydock_kernel::stock_items::StockId, String> {
-        let Some(from) = item.source.clone() else {
-            return Err(self.fail("Can't add that stock item"));
-        };
-        if !source_is_good(&from) {
-            return Err(self.fail("Can't add that stock item"));
-        }
-        if let Some((id, _)) = model
-            .stock_items()
-            .find(|(_, other)| other.source.as_ref() == Some(&from))
-        {
-            self.message = None;
-            return Ok(id);
-        }
-        let Some((material, material_from)) = material else {
-            return self.add_library_stock(model, item);
-        };
-        if !source_is_good(&material_from) {
-            return Err(self.fail("Can't add that material"));
-        }
-        let existing = existing_library_material(model, &material, &material_from);
-        if let Some(id) = existing {
-            let mut item = item;
-            item.material = Some(id);
-            let mut log = ModelEdit::new();
-            return match model.add_stock_item(item, &mut log) {
-                Ok(stock_id) => {
-                    self.undo.push("Add Stock", log);
-                    self.material = Some(id);
-                    self.message = None;
-                    Ok(stock_id)
-                }
-                Err(_) => Err(self.fail("Can't add that stock item")),
-            };
-        }
-        if !drydock_kernel::stock_items::stock_item_is_good(&item) {
-            return Err(self.fail("Can't add that stock item"));
-        }
-        let good_color = material
-            .color
-            .iter()
-            .all(|c| c.is_finite() && (0.0..=1.0).contains(c));
-        if !good_color {
-            return Err(self.fail("Can't add that material"));
-        }
-        let mut material = material;
-        material.name = paint::unique_material_name(model, &material.name);
-        let mut log = ModelEdit::new();
-        let id = model.add_material(material, &mut log);
-        if log.is_empty() {
-            return Err(self.fail("Can't add that material"));
-        }
-        let mut item = item;
-        if model
-            .set_source(SourceTarget::Material(id), Some(material_from), &mut log)
-            .is_err()
-        {
-            let _ = model.apply_edit(&log.inverse());
-            return Err(self.fail("Can't add that material"));
-        }
-        item.material = Some(id);
-        match model.add_stock_item(item, &mut log) {
-            Ok(stock_id) => {
-                self.undo.push("Add Stock", log);
-                self.material = Some(id);
-                self.message = None;
-                Ok(stock_id)
-            }
-            Err(_) => {
-                let _ = model.apply_edit(&log.inverse());
-                Err(self.fail("Can't add that stock item"))
-            }
-        }
-    }
-
-    /// Put a stock item that came from a library into `model` as one undo step "Add Stock".
-    /// `item.source` must be `Some` and good, else `Err`. When a stock item of `model` already
-    /// has an equal source, nothing is added (no undo step) and its id is returned. Otherwise
-    /// the item is added as `add_stock_item` does. `Err` is a one-line message (also kept as the
-    /// editor's message) with nothing changed. Behaviour: `docs/specs/m14-library-source.md`.
-    pub fn add_library_stock(
-        &mut self,
-        model: &mut Model,
-        item: drydock_kernel::stock_items::StockItem,
-    ) -> Result<drydock_kernel::stock_items::StockId, String> {
-        let Some(from) = item.source.clone() else {
-            return Err(self.fail("Can't add that stock item"));
-        };
-        if !source_is_good(&from) {
-            return Err(self.fail("Can't add that stock item"));
-        }
-        if let Some((id, _)) = model
-            .stock_items()
-            .find(|(_, other)| other.source.as_ref() == Some(&from))
-        {
-            self.message = None;
-            return Ok(id);
-        }
-        let mut log = ModelEdit::new();
-        match model.add_stock_item(item, &mut log) {
-            Ok(id) => {
-                self.undo.push("Add Stock", log);
-                self.message = None;
-                Ok(id)
-            }
-            Err(_) => Err(self.fail("Can't add that stock item")),
-        }
-    }
-
-    /// Add everything in `source`'s root (the groups of an imported mesh file) to the root of
-    /// `model` where it was, through the editor's undo stack: one step labelled "Import
-    /// Mesh". Returns the number of instances `source`'s root holds. `Err` is a one-line
-    /// message (also kept as the editor's message), "Nothing to import" for an empty source,
-    /// and nothing changed. Behaviour: `docs/specs/m7-import-ui.md`.
-    pub fn import_groups(&mut self, model: &mut Model, source: &Model) -> Result<usize, String> {
-        let selection: Vec<Entity> = source
-            .root()
-            .instances()
-            .map(|(id, _)| Entity::Instance(id))
-            .collect();
-        let count = selection.len();
-        let clipboard = match copy::extract(source, BodyId::Root, &selection) {
-            Ok(clipboard) => clipboard,
-            Err(copy::CopyError::Empty) => {
-                let message = "Nothing to import".to_string();
-                self.message = Some(message.clone());
-                return Err(message);
-            }
-            Err(_) => {
-                let message = "Import failed".to_string();
-                self.message = Some(message.clone());
-                return Err(message);
-            }
-        };
-        match copy::insert(
-            model,
-            BodyId::Root,
-            &clipboard,
-            DMat4::IDENTITY,
-            &mut self.undo,
-            "Import Mesh",
-        ) {
-            Ok(_) => {
-                self.message = None;
-                Ok(count)
-            }
-            Err(_) => {
-                let message = "Import failed".to_string();
-                self.message = Some(message.clone());
-                Err(message)
-            }
-        }
     }
 
     /// Start placing 3D text: the Select tool is made current and the text follows the cursor
@@ -2170,92 +1725,6 @@ impl Editor {
             }
             Err(error) => {
                 self.message = Some(crate::text_tool::refusal(&error));
-                false
-            }
-        }
-    }
-
-    /// Whether a paste is waiting for its click.
-    pub fn pasting(&self) -> bool {
-        self.paste.is_some()
-    }
-
-    /// The clipboard's x/y middle at its lowest z: where a paste is held by the cursor.
-    fn paste_anchor(&self) -> Option<DVec3> {
-        let (min, max) = self.clipboard.as_ref()?.bounds()?;
-        Some(DVec3::new(
-            (min.x + max.x) * 0.5,
-            (min.y + max.y) * 0.5,
-            min.z,
-        ))
-    }
-
-    fn paste_offset(&self, point: DVec3) -> Option<DVec3> {
-        Some(point - self.paste_anchor()?)
-    }
-
-    /// Edges of the paste as a click would place it now (world coordinates); empty when
-    /// not pasting or the cursor has not been over the viewport yet.
-    pub fn paste_preview(&self) -> Vec<(DVec3, DVec3)> {
-        let Some(paste) = self.paste else {
-            return Vec::new();
-        };
-        let Some(point) = paste.point else {
-            return Vec::new();
-        };
-        let Some(offset) = self.paste_offset(point) else {
-            return Vec::new();
-        };
-        let Some(clipboard) = &self.clipboard else {
-            return Vec::new();
-        };
-        let root = clipboard.model().root();
-        let edges: Vec<(DVec3, DVec3)> = if root.instances().next().is_some() {
-            let Some((min, max)) = clipboard.bounds() else {
-                return Vec::new();
-            };
-            box_edges(Bounds { min, max })
-        } else {
-            root.geometry()
-                .edges()
-                .filter_map(|(_, edge)| {
-                    let a = root.geometry().vertex(edge.ends[0])?.position;
-                    let b = root.geometry().vertex(edge.ends[1])?.position;
-                    Some((a, b))
-                })
-                .collect()
-        };
-        edges
-            .into_iter()
-            .map(|(a, b)| (self.to_world(a + offset), self.to_world(b + offset)))
-            .collect()
-    }
-
-    fn click_paste(&mut self, model: &mut Model, view: &Viewport, cursor: DVec2) -> bool {
-        let Some(inf) = self.infer_move_at(model, view, cursor) else {
-            return false;
-        };
-        self.hint = Some(inf);
-        if let Some(paste) = self.paste.as_mut() {
-            paste.point = Some(inf.point);
-        }
-        let Some(offset) = self.paste_offset(inf.point) else {
-            return false;
-        };
-        let body = self.body(model);
-        let Some(clipboard) = self.clipboard.as_ref() else {
-            return false;
-        };
-        let matrix = DMat4::from_translation(offset);
-        match copy::insert(model, body, clipboard, matrix, &mut self.undo, "Paste") {
-            Ok(entities) => {
-                self.selection = entities;
-                self.paste = None;
-                self.message = None;
-                true
-            }
-            Err(_) => {
-                self.message = Some("Can't paste that".to_string());
                 false
             }
         }
@@ -2385,139 +1854,6 @@ impl Editor {
             }
             Err(_) => {
                 self.message = Some("Can't erase that".to_string());
-                false
-            }
-        }
-    }
-
-    /// Add a stock item as one undo step "Add Stock"; returns its id, or `None` with a
-    /// message when the model refuses it (`docs/specs/m14-stock-ui.md`).
-    pub fn add_stock_item(
-        &mut self,
-        model: &mut Model,
-        item: drydock_kernel::stock_items::StockItem,
-    ) -> Option<drydock_kernel::stock_items::StockId> {
-        let mut log = ModelEdit::new();
-        match model.add_stock_item(item, &mut log) {
-            Ok(id) => {
-                self.undo.push("Add Stock", log);
-                self.message = None;
-                Some(id)
-            }
-            Err(_) => {
-                self.message = Some("Can't add that stock item".to_string());
-                None
-            }
-        }
-    }
-
-    /// Replace a stock item as one undo step "Edit Stock". True when something changed
-    /// (nothing, and no step, when the item is the same); false with a message when refused.
-    pub fn set_stock_item(
-        &mut self,
-        model: &mut Model,
-        id: drydock_kernel::stock_items::StockId,
-        item: drydock_kernel::stock_items::StockItem,
-    ) -> bool {
-        let mut log = ModelEdit::new();
-        match model.set_stock_item(id, item, &mut log) {
-            Ok(()) => {
-                if log.is_empty() {
-                    return false;
-                }
-                self.undo.push("Edit Stock", log);
-                self.message = None;
-                true
-            }
-            Err(_) => {
-                self.message = Some("Can't edit that stock item".to_string());
-                false
-            }
-        }
-    }
-
-    /// Remove a stock item as one undo step "Remove Stock" (definitions made from it are
-    /// cleared in the same step). True when removed.
-    pub fn remove_stock_item(
-        &mut self,
-        model: &mut Model,
-        id: drydock_kernel::stock_items::StockId,
-    ) -> bool {
-        let mut log = ModelEdit::new();
-        match model.remove_stock_item(id, &mut log) {
-            Ok(_) => {
-                self.undo.push("Remove Stock", log);
-                self.message = None;
-                true
-            }
-            Err(_) => {
-                self.message = Some("Can't remove that stock item".to_string());
-                false
-            }
-        }
-    }
-
-    /// Make the definition made from a stock item, or from nothing with `None`, as one undo
-    /// step "Set Stock" ("Clear Stock" for `None`). True when something changed.
-    pub fn set_made_from(
-        &mut self,
-        model: &mut Model,
-        definition: DefinitionId,
-        stock: Option<drydock_kernel::stock_items::StockId>,
-    ) -> bool {
-        let mut log = ModelEdit::new();
-        match model.set_made_from(definition, stock, &mut log) {
-            Ok(()) => {
-                if log.is_empty() {
-                    return false;
-                }
-                let label = if stock.is_some() {
-                    "Set Stock"
-                } else {
-                    "Clear Stock"
-                };
-                self.undo.push(label, log);
-                self.message = None;
-                true
-            }
-            Err(_) => {
-                self.message = Some("Can't set the stock".to_string());
-                false
-            }
-        }
-    }
-
-    /// Give one board or panel instance new values, as one undo step "Edit Board" ("Edit Panel"
-    /// for a panel), through `Model::set_board_params` (it reuses the shared definition with
-    /// those values or makes one). False and no step when the values are its own already;
-    /// false with the message "Can't change that board" ("panel") and no change when the model
-    /// refuses. Stays selected.
-    pub fn set_board_params(
-        &mut self,
-        model: &mut Model,
-        instance: InstanceId,
-        params: &drydock_kernel::board::PartParams,
-    ) -> bool {
-        let mut log = ModelEdit::new();
-        match model.set_board_params(instance, params, &mut log) {
-            Ok(()) => {
-                if log.is_empty() {
-                    return false;
-                }
-                let label = match params {
-                    PartParams::Board(_) => "Edit Board",
-                    PartParams::Panel(_) => "Edit Panel",
-                };
-                self.undo.push(label, log);
-                self.message = None;
-                true
-            }
-            Err(_) => {
-                let message = match params {
-                    PartParams::Board(_) => "Can't change that board",
-                    PartParams::Panel(_) => "Can't change that panel",
-                };
-                self.message = Some(message.to_string());
                 false
             }
         }
@@ -2676,137 +2012,6 @@ impl Editor {
         self.message = None;
     }
 
-    /// Add one board from `start` to `end`, made from `stock`, as one undo step; `false` and
-    /// no change when the line has no length or the model refuses the board.
-    fn add_board_between(
-        &mut self,
-        model: &mut Model,
-        stock: StockId,
-        start: DVec3,
-        end: DVec3,
-        normal: Option<DVec3>,
-    ) -> bool {
-        let Some(transform) =
-            board_tool::board_transform_oriented(start, end, normal, self.board.orientation)
-        else {
-            return false;
-        };
-        let params = PartParams::Board(BoardParams::new(stock, (end - start).length()));
-        let body = self.body(model);
-        let mut edit = ModelEdit::new();
-        match model.add_board(body, &params, transform, &mut edit) {
-            Ok(instance) => {
-                self.undo.push(board_tool::LABEL, edit);
-                self.selection = vec![Entity::Instance(instance)];
-                self.board.reset();
-                self.arrow_lock = None;
-                self.shift_lock = None;
-                self.message = None;
-                true
-            }
-            Err(_) => {
-                self.message = Some("Can't add that board".to_string());
-                false
-            }
-        }
-    }
-
-    /// Panel: a click (`docs/specs/m14-panel-tool.md`, "Clicks"). True when the model changed.
-    fn click_panel(&mut self, model: &mut Model, view: &Viewport, cursor: DVec2) -> bool {
-        let Some(stock) = panel_tool::effective_stock(self.panel.stock, model) else {
-            self.message = Some(panel_tool::NO_STOCK_TEXT.to_string());
-            return false;
-        };
-        let (origin, dir) = self.body_ray(view, cursor);
-        let Some(inf) = self.infer_shape_at(model, view, cursor) else {
-            return false;
-        };
-        self.hint = Some(inf);
-        if self.panel.start.is_none() {
-            if self.shape_idle() {
-                self.pick_shape_plane(model, origin, dir);
-            }
-            self.panel.start = Some(self.shape_input_point(inf, origin, dir));
-            self.panel.cursor = None;
-            self.message = None;
-            return false;
-        }
-        let start = self.panel.start.expect("checked above");
-        let point = self.shape_input_point(inf, origin, dir);
-        self.add_panel_between(model, stock, start, point)
-    }
-
-    /// Add one panel on the rectangle from `start` to `b`, made from `stock`, as one undo step.
-    /// `false` and no change when the rectangle has no area or the model refuses the panel.
-    fn add_panel_between(
-        &mut self,
-        model: &mut Model,
-        stock: StockId,
-        start: DVec3,
-        b: DVec3,
-    ) -> bool {
-        let Some(placement) = panel_tool::panel_placement(start, b, self.panel.plane) else {
-            return false;
-        };
-        let params = PartParams::Panel(PanelParams::new(stock, placement.length, placement.width));
-        let body = self.body(model);
-        let mut edit = ModelEdit::new();
-        match model.add_board(body, &params, placement.transform, &mut edit) {
-            Ok(instance) => {
-                self.undo.push(panel_tool::LABEL, edit);
-                self.selection = vec![Entity::Instance(instance)];
-                self.panel.start = None;
-                self.panel.cursor = None;
-                self.message = None;
-                true
-            }
-            Err(_) => {
-                self.message = Some(panel_tool::TOO_BIG_TEXT.to_string());
-                false
-            }
-        }
-    }
-
-    /// Board: a click (`docs/specs/m14-board-tool.md`, "Clicks"). True when the model changed.
-    fn click_board(&mut self, model: &mut Model, view: &Viewport, cursor: DVec2) -> bool {
-        let Some(stock) = board_tool::effective_stock(self.board.stock, model) else {
-            self.message = Some(board_tool::NO_STOCK_TEXT.to_string());
-            return false;
-        };
-        let inf = match self.infer_at(model, view, cursor) {
-            Some(inf) => inf,
-            None if self.board.start.is_none() => {
-                let (origin, dir) = self.body_ray(view, cursor);
-                let point = origin + dir * (-origin.dot(dir));
-                Inference {
-                    point,
-                    snap: Snap::Along,
-                    axis: None,
-                }
-            }
-            None => return false,
-        };
-        self.hint = Some(inf);
-        match self.board.start {
-            None => {
-                let (_, dir) = self.body_ray(view, cursor);
-                let normal = self.face_under(model, view, cursor).map(|(_, _, normal)| {
-                    if normal.dot(dir) > 0.0 {
-                        -normal
-                    } else {
-                        normal
-                    }
-                });
-                self.board.start = Some((inf.point, normal));
-                self.board.toward = None;
-                self.board.size = None;
-                self.message = None;
-                false
-            }
-            Some((start, normal)) => self.add_board_between(model, stock, start, inf.point, normal),
-        }
-    }
-
     /// The face under the cursor at `cursor`, with where the ray met it and its front normal.
     fn face_under(
         &self,
@@ -2820,85 +2025,6 @@ impl Editor {
         let normal = ctx.face_plane(face)?.normal;
         let start = origin + unit_or(dir, DVec3::Z) * t;
         Some((face, start, normal))
-    }
-
-    fn enter_board(&mut self, text: String, model: &mut Model) -> bool {
-        let Some(stock) = board_tool::effective_stock(self.board.stock, model) else {
-            self.message = Some(board_tool::NO_STOCK_TEXT.to_string());
-            return false;
-        };
-        let Some((start, normal)) = self.board.start else {
-            self.message = Some(board_tool::HINT_START.to_string());
-            return false;
-        };
-        let Some(toward) = self.board.toward else {
-            self.message = Some("Move the pointer first".to_string());
-            return false;
-        };
-        let length = match units::parse_length(&text, model.length_format().input_unit()) {
-            Ok(length) if length > 0.0 => length,
-            _ => {
-                self.message = Some("Not a length".to_string());
-                return false;
-            }
-        };
-        let direction = toward - start;
-        if direction.length() <= TOL {
-            self.message = Some("Move the pointer first".to_string());
-            return false;
-        }
-        let end = start + direction.normalize() * length;
-        self.add_board_between(model, stock, start, end, normal)
-    }
-
-    fn enter_panel(&mut self, text: String, model: &mut Model) -> bool {
-        let Some(stock) = panel_tool::effective_stock(self.panel.stock, model) else {
-            self.message = Some(panel_tool::NO_STOCK_TEXT.to_string());
-            return false;
-        };
-        let Some(start) = self.panel.start else {
-            self.message = Some(panel_tool::HINT_START.to_string());
-            return false;
-        };
-        let values = match units::parse_lengths(&text, model.length_format().input_unit()) {
-            Ok(values) => values,
-            Err(_) => {
-                self.message = Some("Not a length".to_string());
-                return false;
-            }
-        };
-        if values.is_empty()
-            || values.len() > 2
-            || values
-                .iter()
-                .any(|value| !value.is_finite() || *value <= 0.0)
-        {
-            self.message = Some("Not a length".to_string());
-            return false;
-        }
-        let plane = self.panel.plane;
-        let (cu, cv) = match self.panel.cursor {
-            Some(cursor) => {
-                let d = cursor - start;
-                (d.dot(plane.u), d.dot(plane.v))
-            }
-            None => (0.0, 0.0),
-        };
-        let su = if cu < 0.0 { -1.0 } else { 1.0 };
-        let sv = if cv < 0.0 { -1.0 } else { 1.0 };
-        let (w, h) = match values.as_slice() {
-            [w] => {
-                if cv.abs() <= TOL {
-                    self.message = Some("Move the pointer first".to_string());
-                    return false;
-                }
-                (*w, cv.abs())
-            }
-            [w, h] => (*w, *h),
-            _ => unreachable!("length checked above"),
-        };
-        let b = start + plane.u * (w * su) + plane.v * (h * sv);
-        self.add_panel_between(model, stock, start, b)
     }
 
     fn inference_anchor(&self) -> Option<DVec3> {
