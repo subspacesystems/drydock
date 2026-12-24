@@ -5,7 +5,7 @@
 //! See docs/specs/m4-ui-status.md.
 
 use drydock::chrome::{
-    MenuState, menu_bar, model_info_lines, model_info_window, status_measurement,
+    MenuState, menu_bar, model_info_lines, model_info_window_with, status_measurement,
 };
 use drydock::document::Stats;
 use drydock::input::Action;
@@ -69,7 +69,7 @@ fn window_shows_every_line_and_close_clears_open() {
     let shown = lines.clone();
     let mut h = Harness::new_ui(move |ui| {
         let mut value = *flag.borrow();
-        model_info_window(ui.ctx(), &mut value, &shown);
+        model_info_window_with(ui.ctx(), &mut value, &shown, |_| {});
         *flag.borrow_mut() = value;
     });
     h.run();
@@ -87,7 +87,7 @@ fn window_draws_nothing_while_closed() {
     let lines = model_info_lines(&stats(), true, METERS);
     let mut h = Harness::new_ui(move |ui| {
         let mut open = false;
-        model_info_window(ui.ctx(), &mut open, &lines);
+        model_info_window_with(ui.ctx(), &mut open, &lines, |_| {});
         assert!(!open);
     });
     h.run();

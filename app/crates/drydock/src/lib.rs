@@ -35,6 +35,7 @@ pub mod freeform;
 pub mod geo_panel;
 pub mod globe;
 pub mod guide_help;
+pub mod helpers;
 pub mod hints;
 pub mod icons;
 pub mod input;

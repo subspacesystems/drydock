@@ -14,10 +14,11 @@ use glam::{DMat4, DVec3};
 use crate::board::PartParams;
 use crate::component::unique_definition_name;
 use crate::explode::{ExplodeError, explode_inner};
+use crate::geom;
 use crate::meta::{AttrValue, Source, SourceTarget};
 use crate::model::{
     Body, BodyId, DefinitionId, DefinitionInfo, FaceMaterials, Instance, InstanceId, Material,
-    MaterialId, Model, ModelEdit, ModelError, ModelRecord, ModelViolation, UndoStack,
+    MaterialId, Model, ModelEdit, ModelError, ModelRecord, ModelViolation, UndoStack, has_entity,
 };
 use crate::paint::unique_material_name;
 use crate::select::Entity;
@@ -77,15 +78,7 @@ impl Clipboard {
     }
 }
 
-fn has_entity(body: &Body, entity: Entity) -> bool {
-    match entity {
-        Entity::Edge(id) => body.geometry().edge(id).is_some(),
-        Entity::Face(id) => body.geometry().face(id).is_some(),
-        Entity::Instance(id) => body.instance(id).is_some(),
-    }
-}
-
-fn copy_loop(loop_: &Loop, edges: &BTreeMap<EdgeId, EdgeId>) -> Loop {
+pub(crate) fn copy_loop(loop_: &Loop, edges: &BTreeMap<EdgeId, EdgeId>) -> Loop {
     Loop {
         uses: loop_
             .uses
@@ -98,7 +91,7 @@ fn copy_loop(loop_: &Loop, edges: &BTreeMap<EdgeId, EdgeId>) -> Loop {
     }
 }
 
-fn copy_face(face: &Face, edges: &BTreeMap<EdgeId, EdgeId>) -> Face {
+pub(crate) fn copy_face(face: &Face, edges: &BTreeMap<EdgeId, EdgeId>) -> Face {
     Face {
         outer: copy_loop(&face.outer, edges),
         inner: face.inner.iter().map(|l| copy_loop(l, edges)).collect(),
@@ -568,24 +561,6 @@ pub fn extract(model: &Model, body: BodyId, selection: &[Entity]) -> Result<Clip
     Ok(Clipboard { model: clipboard })
 }
 
-fn bad_matrix(matrix: &DMat4) -> bool {
-    if matrix
-        .to_cols_array()
-        .iter()
-        .any(|value| !value.is_finite())
-    {
-        return true;
-    }
-    if matrix.x_axis.w != 0.0
-        || matrix.y_axis.w != 0.0
-        || matrix.z_axis.w != 0.0
-        || matrix.w_axis.w != 1.0
-    {
-        return true;
-    }
-    matrix.determinant().abs() < 1e-9
-}
-
 fn mapped_materials(
     materials: FaceMaterials,
     map: &BTreeMap<MaterialId, MaterialId>,
@@ -895,7 +870,7 @@ pub fn insert(
     if clipboard.is_empty() {
         return Err(CopyError::Empty);
     }
-    if bad_matrix(&matrix) {
+    if geom::bad_matrix(&matrix) {
         return Err(CopyError::BadMatrix);
     }
 

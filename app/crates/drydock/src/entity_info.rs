@@ -21,6 +21,7 @@ use drydock_kernel::units::Unit;
 use eframe::egui::{self, TextWrapMode};
 use glam::DVec3;
 
+use crate::helpers::{field_escape, name_field};
 use crate::solid_ui::{can_repair, status_rows_numbered};
 
 /// What the selection is.
@@ -653,20 +654,6 @@ fn number_row(ui: &mut egui::Ui, label: &str, value: &str) {
         ui.label(label);
         ui.monospace(value);
     });
-}
-
-fn name_field(ui: &mut egui::Ui, label: &str, text: &mut String) -> egui::Response {
-    ui.horizontal(|ui| {
-        let label = ui.label(label);
-        ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY))
-            .labelled_by(label.id)
-    })
-    .inner
-}
-
-fn field_escape(ui: &egui::Ui, response: &egui::Response) -> bool {
-    (response.has_focus() || response.lost_focus())
-        && ui.input(|input| input.key_pressed(egui::Key::Escape))
 }
 
 fn commit_definition(

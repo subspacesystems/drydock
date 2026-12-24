@@ -16,6 +16,7 @@ use crate::geom::{self, LINEAR_TOL};
 use crate::model::{BodyId, Model, ModelEdit, ModelError, UndoStack};
 use crate::topology::{
     Context, EdgeId, EdgeUse, Face, FaceId, Loop, Record, TopoError, VertexId, Violation,
+    face_loops,
 };
 
 /// Longest mitre, as a multiple of the distance. A corner whose mitre would be longer (an
@@ -66,21 +67,6 @@ struct LoopOffset {
     old_vertices: Vec<VertexId>,
     points: Vec<DVec3>,
     vertex_point: Vec<Option<usize>>,
-}
-
-fn face_loops(face: &Face) -> Vec<Loop> {
-    std::iter::once(&face.outer)
-        .chain(face.inner.iter())
-        .cloned()
-        .collect()
-}
-
-fn reverse_loop(loop_: &Loop) -> Loop {
-    let mut uses: Vec<EdgeUse> = loop_.uses.iter().rev().copied().collect();
-    for use_ in &mut uses {
-        use_.reversed = !use_.reversed;
-    }
-    Loop { uses }
 }
 
 fn offset_loop(
@@ -408,7 +394,7 @@ fn offset_face_impl(
                     face,
                     Face {
                         outer: old_outer.clone(),
-                        inner: vec![reverse_loop(&new_loops[0])],
+                        inner: vec![new_loops[0].reversed()],
                     },
                 );
                 ctx.apply(&readd)?;
@@ -424,7 +410,7 @@ fn offset_face_impl(
                 for (i, old_hole) in old_holes.iter().enumerate() {
                     hole_rings.push(ctx.insert_face(
                         Face {
-                            outer: reverse_loop(&new_loops[i + 1]),
+                            outer: new_loops[i + 1].reversed(),
                             inner: vec![old_hole.clone()],
                         },
                         log,
@@ -440,7 +426,7 @@ fn offset_face_impl(
                 let ring = ctx.insert_face(
                     Face {
                         outer: new_loops[0].clone(),
-                        inner: vec![reverse_loop(&old_outer)],
+                        inner: vec![old_outer.reversed()],
                     },
                     log,
                 )?;
@@ -451,7 +437,7 @@ fn offset_face_impl(
                     }
                     hole_rings.push(ctx.insert_face(
                         Face {
-                            outer: reverse_loop(old_hole),
+                            outer: old_hole.reversed(),
                             inner: vec![new_loops[i + 1].clone()],
                         },
                         log,
@@ -464,7 +450,7 @@ fn offset_face_impl(
                                 outer: if *same_way {
                                     new_hole.clone()
                                 } else {
-                                    reverse_loop(new_hole)
+                                    new_hole.reversed()
                                 },
                                 inner: data.inner.clone(),
                             },

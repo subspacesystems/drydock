@@ -16,6 +16,7 @@ use glam::{DMat4, DVec2};
 
 use crate::background::Background;
 use crate::meta::{Meta, MetaRecord, SourceTarget};
+use crate::select::Entity;
 use crate::stock_items::{StockId, StockItems, StockRecord};
 use crate::sun::{Geolocation, ShadowSettings};
 use crate::tags::{TagId, TagRecord, Tags};
@@ -269,6 +270,14 @@ impl Body {
             && self.instances.is_empty()
             && self.face_materials.is_empty()
             && self.guides.is_empty()
+    }
+}
+
+pub(crate) fn has_entity(body: &Body, entity: Entity) -> bool {
+    match entity {
+        Entity::Edge(id) => body.geometry().edge(id).is_some(),
+        Entity::Face(id) => body.geometry().face(id).is_some(),
+        Entity::Instance(id) => body.instance(id).is_some(),
     }
 }
 

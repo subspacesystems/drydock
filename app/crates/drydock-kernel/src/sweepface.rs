@@ -109,14 +109,6 @@ fn turn_degrees(a: DVec3, b: DVec3) -> f64 {
     a.dot(b).clamp(-1.0, 1.0).acos().to_degrees()
 }
 
-fn reverse_loop(loop_: &Loop) -> Loop {
-    let mut uses: Vec<EdgeUse> = loop_.uses.iter().rev().copied().collect();
-    for use_ in &mut uses {
-        use_.reversed = !use_.reversed;
-    }
-    Loop { uses }
-}
-
 fn use_between(
     ctx: &mut Context,
     a: VertexId,
@@ -657,8 +649,8 @@ fn build_open(
         && let Some(face) = ctx.face(profile).cloned()
     {
         let mut turned = face.clone();
-        turned.outer = reverse_loop(&face.outer);
-        turned.inner = face.inner.iter().map(reverse_loop).collect();
+        turned.outer = face.outer.reversed();
+        turned.inner = face.inner.iter().map(|l| l.reversed()).collect();
         let remove = Record::RemoveFace(profile, face);
         ctx.apply(&remove)?;
         log.records.push(remove);

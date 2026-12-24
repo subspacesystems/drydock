@@ -241,14 +241,6 @@ fn walk_loop(ctx: &Context, steps: &[Step]) -> Option<Loop> {
     Some(Loop { uses })
 }
 
-fn reverse_loop(mut loop_: Loop) -> Loop {
-    loop_.uses.reverse();
-    for use_ in &mut loop_.uses {
-        use_.reversed = !use_.reversed;
-    }
-    loop_
-}
-
 fn rotate_loop(loop_: &mut Loop) {
     if let Some(pos) = loop_
         .uses
@@ -271,8 +263,8 @@ pub(crate) fn region_face(ctx: &Context, region: &Region, flip: bool) -> Option<
         .map(|h| walk_loop(ctx, h))
         .collect::<Option<Vec<_>>>()?;
     if flip {
-        outer = reverse_loop(outer);
-        holes = holes.into_iter().map(reverse_loop).collect();
+        outer = outer.reversed();
+        holes = holes.into_iter().map(|l| l.reversed()).collect();
     }
     rotate_loop(&mut outer);
     for hole in &mut holes {

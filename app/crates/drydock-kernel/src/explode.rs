@@ -75,27 +75,6 @@ impl RefFace {
     }
 }
 
-fn reversed_loop(l: &Loop) -> Loop {
-    Loop {
-        uses: l
-            .uses
-            .iter()
-            .rev()
-            .map(|u| EdgeUse {
-                edge: u.edge,
-                reversed: !u.reversed,
-            })
-            .collect(),
-    }
-}
-
-fn reversed_face(face: &Face) -> Face {
-    Face {
-        outer: reversed_loop(&face.outer),
-        inner: face.inner.iter().rev().map(reversed_loop).collect(),
-    }
-}
-
 fn swap_materials(materials: FaceMaterials) -> FaceMaterials {
     FaceMaterials {
         front: materials.back,
@@ -416,7 +395,7 @@ pub(crate) fn explode_inner(
         for (face, _) in &source_faces {
             let mut mapped = mapped_face(face, &edge_map);
             if data.transform.determinant() < 0.0 {
-                mapped = reversed_face(&mapped);
+                mapped = mapped.reversed();
             }
             ctx.insert_face(mapped, log)?;
         }
@@ -523,7 +502,7 @@ pub(crate) fn explode_inner(
         for (id, face, reverse, materials) in &plans {
             if *reverse {
                 ctx.delete_face(*id, log)?;
-                let new = ctx.insert_face(reversed_face(face), log)?;
+                let new = ctx.insert_face(face.reversed(), log)?;
                 out.push((new, *materials));
             } else {
                 out.push((*id, *materials));

@@ -13,6 +13,7 @@ use crate::geom::{self, LINEAR_TOL};
 use crate::model::{BodyId, FaceMaterials, Model, ModelEdit, ModelError, UndoStack};
 use crate::topology::{
     Context, EdgeId, EdgeUse, Face, FaceId, Loop, Record, TopoError, VertexId, Violation,
+    face_loops,
 };
 
 /// Why a push/pull was refused. The model and the undo stack are unchanged.
@@ -41,21 +42,6 @@ pub struct PushPulled {
     pub sides: Vec<FaceId>,
     /// The face left at the old position, for a face that shared no edge with another face.
     pub base: Option<FaceId>,
-}
-
-fn face_loops(face: &Face) -> Vec<Loop> {
-    std::iter::once(&face.outer)
-        .chain(face.inner.iter())
-        .cloned()
-        .collect()
-}
-
-fn reverse_loop(loop_: &Loop) -> Loop {
-    let mut uses: Vec<EdgeUse> = loop_.uses.iter().rev().copied().collect();
-    for use_ in &mut uses {
-        use_.reversed = !use_.reversed;
-    }
-    Loop { uses }
 }
 
 fn use_ends(ctx: &Context, use_: EdgeUse) -> Option<(VertexId, VertexId)> {
@@ -257,7 +243,7 @@ pub(crate) fn push_pull_into(
 
     let reversed = isolated && distance < 0.0;
     let working: Vec<Loop> = if reversed {
-        loops.iter().map(reverse_loop).collect()
+        loops.iter().map(|l| l.reversed()).collect()
     } else {
         loops.clone()
     };
@@ -334,7 +320,7 @@ pub(crate) fn push_pull_into(
             ctx.delete_face(face, log)?;
 
             let base = if isolated {
-                let mut reversed_loops = working.iter().map(reverse_loop);
+                let mut reversed_loops = working.iter().map(|l| l.reversed());
                 let outer = reversed_loops.next().ok_or(TopoError::MissingFace(face))?;
                 Some(ctx.insert_face(
                     Face {

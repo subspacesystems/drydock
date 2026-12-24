@@ -519,12 +519,8 @@ pub fn adapter_line(name: &str, backend: &str, device_type: &str) -> String {
     format!("Graphics: {name}{details}")
 }
 
-/// The Model Info window while `open`, showing `lines`; its Close button clears `open`.
-pub fn model_info_window(ctx: &eframe::egui::Context, open: &mut bool, lines: &[String]) {
-    model_info_window_with(ctx, open, lines, |_| {});
-}
-
-/// [`model_info_window`] with `extra` drawing more widgets under the lines, above Close.
+/// The Model Info window while `open`, showing `lines`, with `extra` drawing more widgets under
+/// the lines, above Close; its Close button clears `open`.
 pub fn model_info_window_with(
     ctx: &eframe::egui::Context,
     open: &mut bool,

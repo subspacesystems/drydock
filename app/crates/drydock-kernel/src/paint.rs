@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use crate::model::{
     BodyId, FaceMaterials, Material, MaterialId, Model, ModelEdit, ModelError, UndoStack,
-    texture_size_is_good,
+    has_entity, texture_size_is_good,
 };
 use crate::select::Entity;
 use crate::topology::FaceId;
@@ -82,12 +82,7 @@ pub fn paint(
         return Err(PaintError::Model(ModelError::MissingMaterial(id)));
     }
     for &entity in targets {
-        let present = match entity {
-            Entity::Edge(e) => current.geometry().edge(e).is_some(),
-            Entity::Face(f) => current.geometry().face(f).is_some(),
-            Entity::Instance(i) => current.instance(i).is_some(),
-        };
-        if !present {
+        if !has_entity(current, entity) {
             return Err(PaintError::Missing(entity));
         }
     }

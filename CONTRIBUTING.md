@@ -53,6 +53,9 @@ cargo deny check licenses
 
 New behavior comes with tests. A bug fix comes with a test that fails without the fix.
 
+`packaging/coverage.sh` (needs `cargo-llvm-cov` and the `llvm-tools-preview` component) lists line
+coverage per file, lowest first, in `target/coverage/report.txt`.
+
 ## License
 
 By contributing you agree that your contribution is licensed under the GNU General Public License,

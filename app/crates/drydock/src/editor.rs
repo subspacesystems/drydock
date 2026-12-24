@@ -298,7 +298,6 @@ struct PasteState {
 /// 3D Text waiting for its click: what to place and the face under the cursor with the point
 /// on it (open body coordinates).
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // read once the 3D Text task lands (`docs/specs/m7-text-3d-ui.md`)
 struct TextState {
     options: crate::text_tool::TextOptions,
     hover: Option<(FaceId, DVec3)>,
@@ -366,7 +365,6 @@ pub struct Editor {
     clipboard: Option<Clipboard>,
     paste: Option<PasteState>,
     placing: Option<PlaceState>,
-    #[allow(dead_code)] // read once the 3D Text task lands
     text: Option<TextState>,
     texture_handles: Option<TextureHandleState>,
     path: EditPath,

@@ -272,7 +272,6 @@ pub fn apply_batch(editor: &mut Editor, model: &mut Model, result: BatchResult) 
 }
 
 /// What a worker thread sends back (private: [`LibraryPanel::poll`] turns it into state).
-#[allow(dead_code)]
 enum Reply {
     Search {
         serial: u64,
@@ -299,7 +298,6 @@ enum Reply {
 }
 
 /// The window's state. Everything that touches the library runs on a thread this starts.
-#[allow(dead_code)]
 pub struct LibraryPanel {
     /// The window is showing.
     pub open: bool,

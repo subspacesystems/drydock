@@ -39,7 +39,6 @@ pub struct FollowTool {
     profile: Option<FaceId>,
     path: Vec<EdgeId>,
     /// The face whose outline is `path`, when the path came from a face click.
-    #[allow(dead_code)] // used by the implementation
     path_face: Option<FaceId>,
     segments: Vec<(DVec3, DVec3)>,
     message: Option<String>,
