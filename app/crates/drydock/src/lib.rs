@@ -72,6 +72,7 @@ pub mod text_tool;
 pub mod texture_fetch;
 pub mod texture_handles;
 pub mod texture_panel;
+pub mod tool_windows;
 pub mod toolbars;
 pub mod units_ui;
 pub mod update_ui;
