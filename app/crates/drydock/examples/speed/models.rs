@@ -4,9 +4,7 @@
 //! Generated models and cursor positions for the speed example (`docs/specs/m17-bench.md`).
 //! Nothing here is random: the same size always gives the same model, ids included.
 
-// Only while this is a skeleton: delete this with the last `unimplemented!`.
-#![allow(unused)]
-
+use drydock::editor::SNAP_RADIUS_PX;
 use drydock_kernel::infer::Probe;
 use drydock_kernel::model::{BodyId, DefinitionInfo, Instance, Model, ModelEdit};
 use drydock_kernel::topology::{Context, EdgeUse, Edit, Face, Loop};
@@ -51,18 +49,111 @@ impl Size {
 /// Uses `insert_vertex`, `insert_edge` and `insert_face`, not `add_edge`, which would take
 /// minutes at full size.
 fn fill(ctx: &mut Context, size: &Size, log: &mut Edit) {
-    unimplemented!("m17-bench")
+    let n = size.squares;
+    for layer in 0..size.layers {
+        let z = layer as f64 * LAYER_GAP;
+        let mut vs = Vec::with_capacity((n + 1) * (n + 1));
+        for y in 0..=n {
+            for x in 0..=n {
+                vs.push(ctx.insert_vertex(DVec3::new(x as f64, y as f64, z), log));
+            }
+        }
+        let at = |x: usize, y: usize| y * (n + 1) + x;
+        let mut horizontal = Vec::with_capacity(n * (n + 1));
+        for y in 0..=n {
+            for x in 0..n {
+                horizontal
+                    .push(ctx.insert_edge(vs[at(x, y)], vs[at(x + 1, y)], log).unwrap());
+            }
+        }
+        let mut vertical = Vec::with_capacity(n * (n + 1));
+        for y in 0..n {
+            for x in 0..=n {
+                vertical.push(ctx.insert_edge(vs[at(x, y)], vs[at(x, y + 1)], log).unwrap());
+            }
+        }
+        for y in 0..n {
+            for x in 0..n {
+                let bottom = horizontal[y * n + x];
+                let top = horizontal[(y + 1) * n + x];
+                let left = vertical[y * (n + 1) + x];
+                let right = vertical[y * (n + 1) + x + 1];
+                // Even layers look up, odd ones down, so the overhang tint has faces to tint.
+                let uses = if layer % 2 == 0 {
+                    vec![
+                        EdgeUse::forward(bottom),
+                        EdgeUse::forward(right),
+                        EdgeUse::backward(top),
+                        EdgeUse::backward(left),
+                    ]
+                } else {
+                    vec![
+                        EdgeUse::forward(left),
+                        EdgeUse::forward(top),
+                        EdgeUse::backward(right),
+                        EdgeUse::backward(bottom),
+                    ]
+                };
+                ctx.insert_face(
+                    Face {
+                        outer: Loop { uses },
+                        inner: Vec::new(),
+                    },
+                    log,
+                )
+                .unwrap();
+            }
+        }
+    }
 }
 
 /// The stack as loose geometry in the root body.
 pub fn stacked(size: &Size) -> Model {
-    unimplemented!("m17-bench")
+    let mut model = Model::new();
+    let mut log = ModelEdit::new();
+    model
+        .edit_geometry(BodyId::Root, &mut log, |ctx, log| fill(ctx, size, log))
+        .unwrap();
+    model
 }
 
 /// The stack as one component, with `copies` instances side by side along x, one meter apart,
 /// the first at the origin. The root body has no geometry of its own.
 pub fn placed(size: &Size) -> Model {
-    unimplemented!("m17-bench")
+    let mut model = Model::new();
+    let mut log = ModelEdit::new();
+    let definition = model.add_definition(
+        DefinitionInfo {
+            name: "Stack".to_string(),
+            group: false,
+        },
+        &mut log,
+    );
+    model
+        .edit_geometry(BodyId::Definition(definition), &mut log, |ctx, log| {
+            fill(ctx, size, log)
+        })
+        .unwrap();
+    for i in 0..size.copies {
+        let transform = DMat4::from_translation(DVec3::new(
+            i as f64 * (size.squares + 1) as f64,
+            0.0,
+            0.0,
+        ));
+        model
+            .add_instance(
+                BodyId::Root,
+                Instance {
+                    definition,
+                    transform,
+                    name: format!("Stack {}", i + 1),
+                    material: None,
+                },
+                &mut log,
+            )
+            .unwrap();
+    }
+    model
 }
 
 /// What the cursor is over, seen straight down on the middle of the (first) stack.
@@ -89,7 +180,25 @@ fn project(p: DVec3) -> Option<DVec2> {
 /// The probe the app would make for `hover`: a parallel view straight down, the app's snap
 /// radius, no anchor and no lock.
 pub fn probe(hover: Hover, size: &Size) -> Probe<'static> {
-    unimplemented!("m17-bench")
+    let m = size.squares / 2;
+    let (x, y) = match hover {
+        Hover::Corner => (m as f64, m as f64),
+        Hover::Edge => (m as f64 + 0.25, m as f64),
+        Hover::Face => (m as f64 + 0.5, m as f64 + 0.5),
+        Hover::Ground => (-2.0, -2.0),
+    };
+    Probe {
+        cursor: DVec2::new(x, y) * PIXELS_PER_METER,
+        origin: DVec3::new(x, y, top(size) + 1.0),
+        dir: DVec3::new(0.0, 0.0, -1.0),
+        parallel: true,
+        project: &project,
+        radius: SNAP_RADIUS_PX,
+        anchor: None,
+        axes: [DVec3::X, DVec3::Y, DVec3::Z],
+        centers: &[],
+        lock: None,
+    }
 }
 
 /// Height of the top layer, where the lines are drawn.
@@ -99,11 +208,21 @@ fn top(size: &Size) -> f64 {
 
 /// A diagonal of the middle square of the top layer: one new edge, one face split in two.
 pub fn short_line(size: &Size) -> (DVec3, DVec3) {
-    unimplemented!("m17-bench")
+    let m = size.squares / 2;
+    let z = top(size);
+    (
+        DVec3::new(m as f64, m as f64, z),
+        DVec3::new(m as f64 + 1.0, m as f64 + 1.0, z),
+    )
 }
 
 /// Across the whole top layer through the middle of a row of squares, from outer edge to outer
 /// edge: splits `squares` faces and `squares + 1` edges.
 pub fn long_line(size: &Size) -> (DVec3, DVec3) {
-    unimplemented!("m17-bench")
+    let m = size.squares / 2;
+    let z = top(size);
+    (
+        DVec3::new(0.0, m as f64 + 0.5, z),
+        DVec3::new(size.squares as f64, m as f64 + 0.5, z),
+    )
 }
