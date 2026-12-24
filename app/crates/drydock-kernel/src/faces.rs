@@ -178,39 +178,109 @@ pub(crate) fn region_contains_2d(region: &Region, p: DVec2) -> bool {
             .all(|h| geom::point_in_polygon_2d(p, h, LINEAR_TOL) == Containment::Outside)
 }
 
-/// True when the region lies inside `face`, using the rules of the spec.
-pub(crate) fn region_inside_face(
-    ctx: &Context,
-    region: &Region,
-    face: &Face,
-    plane_normal: DVec3,
-) -> bool {
-    let f_edges = face_edges(face);
-    if let Some(step) = region.outline.iter().find(|s| !f_edges.contains(&s.edge)) {
-        // The face's loops are edges of the same arrangement, so an edge that isn't one of
-        // them lies wholly inside or wholly outside the face. Test its midpoint without a
-        // tolerance: a sliver region (a line passing just over `LINEAR_TOL` from a vertex)
-        // has its midpoint within `LINEAR_TOL` of the face's loop.
-        return point_inside_face_tol(ctx, face, step_midpoint(ctx, step), 0.0);
+/// A coplanar face worked out once, ready for region containment tests: the edge set, plane,
+/// axes, 2D loops and bounding box that `region_inside` needs are computed here, not again
+/// for every region of the plane (`docs/specs/m17-sticky-speed.md`).
+pub(crate) struct PreparedFace {
+    pub(crate) id: FaceId,
+    pub(crate) plane: Plane,
+    pub(crate) edges: BTreeSet<EdgeId>,
+    face: Face,
+    u: DVec3,
+    v: DVec3,
+    outer_2d: Vec<DVec2>,
+    holes_2d: Vec<Vec<DVec2>>,
+    box_min: DVec2,
+    box_max: DVec2,
+}
+
+impl PreparedFace {
+    /// Work out `face`, whose plane is `plane`, for containment tests against the regions of
+    /// that plane.
+    pub(crate) fn new(ctx: &Context, id: FaceId, face: &Face, plane: Plane) -> Self {
+        let (u, v) = geom::plane_basis(plane.normal);
+        let outer_2d = geom::to_plane_2d(&ctx.loop_points(&face.outer), plane.normal);
+        let holes_2d = face
+            .inner
+            .iter()
+            .map(|l| geom::to_plane_2d(&ctx.loop_points(l), plane.normal))
+            .collect();
+        let edges = face_edges(face);
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for &p in &outer_2d {
+            min_x = min_x.min(p.x);
+            max_x = max_x.max(p.x);
+            min_y = min_y.min(p.y);
+            max_y = max_y.max(p.y);
+        }
+        let grow = 2.0 * LINEAR_TOL;
+        Self {
+            id,
+            plane,
+            edges,
+            face: face.clone(),
+            u,
+            v,
+            outer_2d,
+            holes_2d,
+            box_min: DVec2::new(min_x - grow, min_y - grow),
+            box_max: DVec2::new(max_x + grow, max_y + grow),
+        }
     }
-    let Some(step) = region.outline.first() else {
-        return false;
-    };
-    let (Some(face_dir), Some(region_dir)) = (
-        face_use_direction(ctx, face, step.edge),
-        Some(step_direction(ctx, step)),
-    ) else {
-        return false;
-    };
-    let Some(face_plane) = face_plane_of(ctx, face) else {
-        return false;
-    };
-    let same_facing = face_plane.normal.dot(plane_normal) > 0.0;
-    let same_direction = face_dir.dot(region_dir) > 0.0;
-    if same_facing {
-        same_direction
-    } else {
-        !same_direction
+
+    /// True when `region` lies inside this face, using the rules of the spec.
+    pub(crate) fn region_inside(
+        &self,
+        ctx: &Context,
+        region: &Region,
+        plane_normal: DVec3,
+    ) -> bool {
+        if let Some(step) = region
+            .outline
+            .iter()
+            .find(|s| !self.edges.contains(&s.edge))
+        {
+            // The face's loops are edges of the same arrangement, so an edge that isn't one of
+            // them lies wholly inside or wholly outside the face. Test its midpoint without a
+            // tolerance: a sliver region (a line passing just over `LINEAR_TOL` from a vertex)
+            // has its midpoint within `LINEAR_TOL` of the face's loop. A midpoint outside the
+            // box around the outer loop cannot be inside the face, so test the box first.
+            let m = step_midpoint(ctx, step);
+            let pp = DVec2::new(m.dot(self.u), m.dot(self.v));
+            if pp.x < self.box_min.x
+                || pp.x > self.box_max.x
+                || pp.y < self.box_min.y
+                || pp.y > self.box_max.y
+            {
+                return false;
+            }
+            if geom::point_in_polygon_2d(pp, &self.outer_2d, 0.0) != Containment::Inside {
+                return false;
+            }
+            return self
+                .holes_2d
+                .iter()
+                .all(|h| geom::point_in_polygon_2d(pp, h, 0.0) == Containment::Outside);
+        }
+        let Some(step) = region.outline.first() else {
+            return false;
+        };
+        let (Some(face_dir), Some(region_dir)) = (
+            face_use_direction(ctx, &self.face, step.edge),
+            Some(step_direction(ctx, step)),
+        ) else {
+            return false;
+        };
+        let same_facing = self.plane.normal.dot(plane_normal) > 0.0;
+        let same_direction = face_dir.dot(region_dir) > 0.0;
+        if same_facing {
+            same_direction
+        } else {
+            !same_direction
+        }
     }
 }
 
