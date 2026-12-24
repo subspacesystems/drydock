@@ -586,9 +586,11 @@ No new features: behaviour, file format and UI stay as they are. A refactor task
 | `m17-coverage-report` | A script and CI job that report line coverage per file (`cargo llvm-cov`), so tests go where coverage is lowest | |
 | `m17-bench` | Repeatable timings on large generated models: inference, drawing into dense geometry, scene re-upload | |
 | `m17-split-editor-transform` | Move the move, rotate, scale, tape, push and offset code out of `editor.rs` into modules | `m17-dead-code` |
-| `m17-split-editor-content` | Move components, materials, tags, stock, clipboard and import code out of `editor.rs` | `m17-split-editor-transform` |
+| `m17-split-editor-content` | Move components, materials, texture and tag code out of `editor.rs` | `m17-split-editor-transform` |
+| `m17-split-editor-import` | Move stock, library, clipboard and import code out of `editor.rs` | `m17-split-editor-content` |
 | `m17-split-app-files` | Move loading, saving and file handling out of `app.rs` into the library crate, with tests | `m17-dead-code`, `m17-dedup-app` |
-| `m17-split-app-windows` | Move the library, print, cut list, toolbar and panel code out of `app.rs` | `m17-split-app-files` |
+| `m17-split-app-windows` | Move the library, print setup and cut list window code out of `app.rs` | `m17-split-app-files` |
+| `m17-split-app-panels` | Move the toolbar, panel and status bar code out of `app.rs` | `m17-split-app-windows` |
 | `m17-split-format` | Break the native-file reader's line handling into one function per record type | |
 | `m17-split-render` | Split the renderer into modules (setup, upload, drawing, shadows, headless) | |
 | `m17-split-menubar` | Move the menu bar and pop-up state out of `chrome.rs` | `m17-dead-code` |
