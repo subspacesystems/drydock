@@ -21,7 +21,8 @@ In build order. Each milestone ends when every listed task is merged and Tyrel's
 | M14 | Cut lists, woodworking stock and the library client | Cut lists, boards and panels, woodworking stock, the library client | M13 |
 | M15 | macOS build, CI and Mac conventions | macOS build and CI on GitHub runners, ⌘ shortcuts, app menu, Mac data paths | M14 |
 | M16 | Linux packages (deb and rpm) | `.deb` and `.rpm` packages built in CI, installed menu entry and icons, guide under `/usr/share/doc` | M15 |
-| M17 | Mac packaging, signing and updates | universal `Drydock.app` in a `.dmg`, signed and notarized, with in-app updates | M15 |
+| M17 | Tech debt | dead code gone, large files split, duplicates merged, better test coverage, faster large models | M16 |
+| M18 | Mac packaging, signing and updates (on hold) | universal `Drydock.app` in a `.dmg`, signed and notarized, with in-app updates | M15 |
 
 MVP = M0 to M5 (all High features).
 
@@ -523,11 +524,11 @@ From #55 (Tyrel, 2026-12-07): phases 1 and 2. Nobody on the project has a Mac, s
 - **Builds:** `aarch64-apple-darwin` and `x86_64-apple-darwin`, both on a GitHub Apple-silicon runner. Tests run natively on arm64.
 - **Platform code:** every `cfg` block for Linux and Windows gets a macOS branch (the per-OS `winit` dependency, picker, portal, desktop entry, updater, update UI, the vendored winit's transient parent). The X11 real-window tests skip on macOS; the `egui_kittest` tests run.
 - **Rendering:** the job finds out whether the runner gives wgpu a Metal adapter. Tests that need one skip on macOS only when there is none, each saying why.
-- **Updates:** no Mac installer yet, so the Mac build behaves like the Linux one for updates until M17.
+- **Updates:** no Mac installer yet, so the Mac build behaves like the Linux one for updates until M18.
 - **Screenshots:** the job uploads PNGs of the main window and the main dialogs as an artifact.
 - **Mac conventions:** shortcuts use ⌘ through egui's `command` modifier and menus show ⌘; an app menu with About Drydock, Settings and Quit (⌘Q); settings and recent files under `~/Library/Application Support/Drydock`; the guide opens in the default browser.
 - **Minutes:** the macOS job runs on pushes to main and by hand, not on every pull request (macOS minutes cost 10× on a private repo).
-- **Later (M17, moved from M16 on 2026-12-20):** the `.app` bundle with `Info.plist` and `.icns`, universal binary, `.dmg`, Developer ID signing, notarization and stapling, and Mac updates. Planned once Tyrel has the Apple Developer ID; nothing before that.
+- **Later (M18):** the `.app` bundle with `Info.plist` and `.icns`, universal binary, `.dmg`, Developer ID signing, notarization and stapling, and Mac updates. Planned once Tyrel has the Apple Developer ID; nothing before that.
 
 | Task | What | Needs |
 | --- | --- | --- |
@@ -573,23 +574,47 @@ From #64 (Tyrel, 2026-12-20): installable `.deb` (Ubuntu 24.04 LTS and newer, cu
 
 Done when: both packages build in CI, install and uninstall cleanly in Ubuntu 24.04, Debian, and Fedora containers, and the program starts from the installed path; the installed menu entry, icon and Help > User Guide work in the real window on Linux; docs describe install and updates.
 
-## M17: Mac packaging, signing and updates
+## M17: Tech debt
 
-**On hold (2026-12-24).** No task here is specced or queued until Tyrel says to resume.
+No new features: behaviour, file format and UI stay as they are. A refactor task adds tests for the behaviour it moves before moving it, and every existing test stays green. A speed task records timings before and after.
+
+| Task | What | Needs |
+| --- | --- | --- |
+| `m17-dead-code` | Remove stale `#[allow(dead_code)]` attributes, the code they hid if unused, and public wrappers with no caller | |
+| `m17-dedup-app` | One copy each of the helpers repeated in the app crate (D-Bus call output, info-window name fields) | |
+| `m17-dedup-kernel` | One copy each of the helpers repeated in the kernel (loop reversal, matrix and entity checks, face copy) | |
+| `m17-coverage-report` | A script and CI job that report line coverage per file (`cargo llvm-cov`), so tests go where coverage is lowest | |
+| `m17-bench` | Repeatable timings on large generated models: inference, drawing into dense geometry, scene re-upload | |
+| `m17-split-editor-transform` | Move the move, rotate, scale, tape, push and offset code out of `editor.rs` into modules | `m17-dead-code` |
+| `m17-split-editor-content` | Move components, materials, tags, stock, clipboard and import code out of `editor.rs` | `m17-split-editor-transform` |
+| `m17-split-app-files` | Move loading, saving and file handling out of `app.rs` into the library crate, with tests | `m17-dead-code`, `m17-dedup-app` |
+| `m17-split-app-windows` | Move the library, print, cut list, toolbar and panel code out of `app.rs` | `m17-split-app-files` |
+| `m17-split-format` | Break the native-file reader's line handling into one function per record type | |
+| `m17-split-render` | Split the renderer into modules (setup, upload, drawing, shadows, headless) | |
+| `m17-split-menubar` | Move the menu bar and pop-up state out of `chrome.rs` | `m17-dead-code` |
+| `m17-infer-speed` | Faster inference on large models | `m17-bench` |
+| `m17-sticky-speed` | Faster drawing into dense geometry | `m17-bench` |
+| `m17-redraw-cache` | Cut list and 3D text preview are recomputed only when their inputs change | |
+
+Done when: every row has merged; no source file in our own crates (vendored code aside) is over 2,500 lines, except where a later planning round records why; coverage is reported before and after and is higher after; the timings show what got faster; and in the real window, drawing, push/pull, move, open, save and the menus work as before.
+
+## M18: Mac packaging, signing and updates
+
+**On hold (2026-12-24, was M17).** No task here is specced or queued until Tyrel says to resume.
 
 Phase 3 of #55. The unsigned part comes first; it is built in CI as an artifact and not published, because macOS refuses to open an unsigned download. Signing, notarization and updates need the Apple Developer ID secrets in the `release` environment (#67).
 
 | Task | What | Needs |
 | --- | --- | --- |
-| `m17-mac-bundle` | `app/packaging/macos/bundle.sh`: lays out `Drydock.app` (`Info.plist`, binary, user guide and licence files under `Contents/Resources`); test checks the tree and the plist | |
-| `m17-mac-icns` | `.icns` made from the existing icon artwork and placed in the bundle; test | `m17-mac-bundle` |
-| `m17-mac-guide` | Help > User Guide finds the guide under `Contents/Resources` when run from the bundle; test | `m17-mac-bundle` |
-| `m17-mac-dmg` | Script that joins the arm64 and x86_64 binaries with `lipo` and puts the bundle in a `.dmg`; test | `m17-mac-bundle` |
-| `m17-mac-ci-dmg` | The macOS job builds the universal `.dmg`, mounts it, runs `drydock --version` from it and uploads it as an artifact | `m17-mac-icns`, `m17-mac-guide`, `m17-mac-dmg` |
-| `m17-mac-sign` | Release job signs the bundle and `.dmg` with the Developer ID certificate (needs the secrets) | `m17-mac-ci-dmg` |
-| `m17-mac-notarize` | Release job notarizes and staples the `.dmg` and publishes it (needs the secrets) | `m17-mac-sign` |
-| `m17-mac-update` | The updater downloads the new `.dmg`, checks the update signature and replaces the bundle | `m17-mac-notarize` |
-| `m17-mac-docs` | `docs/releasing.md`, `app/packaging/INSTALL.md` and the guide's install page cover the Mac installer and updates | `m17-mac-update` |
+| `m18-mac-bundle` | `app/packaging/macos/bundle.sh`: lays out `Drydock.app` (`Info.plist`, binary, user guide and licence files under `Contents/Resources`); test checks the tree and the plist | |
+| `m18-mac-icns` | `.icns` made from the existing icon artwork and placed in the bundle; test | `m18-mac-bundle` |
+| `m18-mac-guide` | Help > User Guide finds the guide under `Contents/Resources` when run from the bundle; test | `m18-mac-bundle` |
+| `m18-mac-dmg` | Script that joins the arm64 and x86_64 binaries with `lipo` and puts the bundle in a `.dmg`; test | `m18-mac-bundle` |
+| `m18-mac-ci-dmg` | The macOS job builds the universal `.dmg`, mounts it, runs `drydock --version` from it and uploads it as an artifact | `m18-mac-icns`, `m18-mac-guide`, `m18-mac-dmg` |
+| `m18-mac-sign` | Release job signs the bundle and `.dmg` with the Developer ID certificate (needs the secrets) | `m18-mac-ci-dmg` |
+| `m18-mac-notarize` | Release job notarizes and staples the `.dmg` and publishes it (needs the secrets) | `m18-mac-sign` |
+| `m18-mac-update` | The updater downloads the new `.dmg`, checks the update signature and replaces the bundle | `m18-mac-notarize` |
+| `m18-mac-docs` | `docs/releasing.md`, `app/packaging/INSTALL.md` and the guide's install page cover the Mac installer and updates | `m18-mac-update` |
 
 Done when: the release workflow publishes a signed, notarized, universal `.dmg`; on a Mac it opens without a Gatekeeper warning, the program starts from Applications with its icon, Help > User Guide works, and an installed version updates to the next; docs describe install and updates.
 
