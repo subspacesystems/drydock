@@ -575,6 +575,8 @@ Done when: both packages build in CI, install and uninstall cleanly in Ubuntu 24
 
 ## M17: Mac packaging, signing and updates
 
+**On hold (2026-12-24).** No task here is specced or queued until Tyrel says to resume.
+
 Phase 3 of #55. The unsigned part comes first; it is built in CI as an artifact and not published, because macOS refuses to open an unsigned download. Signing, notarization and updates need the Apple Developer ID secrets in the `release` environment (#67).
 
 | Task | What | Needs |
