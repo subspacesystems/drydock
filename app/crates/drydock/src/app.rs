@@ -38,9 +38,7 @@ use drydock::library_panel::{
 use drydock::library_source::{LibrarySource, choose_library};
 use drydock::look::{self, Os};
 use drydock::materials_panel::{MaterialAction, MaterialsPanel, materials_panel};
-use drydock::mesh_export::{
-    self, ExportDialog, ExportFormat, ExportOptions, ExportOutcome, StlLayout,
-};
+use drydock::mesh_export::{self, ExportDialog, ExportOptions, ExportOutcome};
 use drydock::mesh_import::{MeshUnit, UnitsOutcome};
 use drydock::open_buttons::OpenMode;
 use drydock::overlay::{self, Primitive};
