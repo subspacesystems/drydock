@@ -3,8 +3,10 @@
 
 use super::*;
 use drydock_kernel::component::make_component;
+use drydock_kernel::copy;
 use drydock_kernel::explode::explode;
-use drydock_kernel::model::DefinitionInfo;
+use drydock_kernel::meta::{SourceTarget, source_is_good};
+use drydock_kernel::model::{DefinitionInfo, InstanceId};
 
 impl Editor {
     /// Start placing an instance of component `id`: the Select tool is made current and the

@@ -6,6 +6,7 @@ use crate::texture_handles::{
     GRIP_PX, TextureHandles, plane_point_at, snap_corner, snap_point, snap_turn, tile_corners,
     turn_grip_point,
 };
+use drydock_kernel::texture;
 use glam::{DAffine2, DMat2};
 
 /// A right-handed orthonormal basis `(e1, e2)` of the plane with unit `normal`.

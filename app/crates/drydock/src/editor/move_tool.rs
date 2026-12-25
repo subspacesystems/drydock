@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Subspace Systems
 
 use super::*;
+use drydock_kernel::copy::copy_selection;
 use drydock_kernel::tools::translate::{MoveError, MoveStage};
 
 fn move_error_message(error: &MoveError) -> &'static str {

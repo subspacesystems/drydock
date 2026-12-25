@@ -12,9 +12,11 @@ drydock-render/ground_pass_horizon
 drydock-render/ground_shadow_pass
 drydock-render/overhang_render
 drydock-render/render
+drydock-render/render_error
 drydock-render/shadow_edges
 drydock-render/sky_ground
 drydock-render/solid_marks_render
+drydock-render/split_layout
 drydock-render/sun_light
 drydock-render/sun_shadows
 drydock-render/tags_hidden_render

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Subspace Systems
 
 use super::*;
+use drydock_kernel::model::Material;
+use drydock_kernel::paint;
 
 impl Editor {
     /// Add `material` (name made unique) as one undo step "New Material" and make it the

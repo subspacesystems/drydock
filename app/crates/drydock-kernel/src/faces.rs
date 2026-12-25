@@ -178,39 +178,109 @@ pub(crate) fn region_contains_2d(region: &Region, p: DVec2) -> bool {
             .all(|h| geom::point_in_polygon_2d(p, h, LINEAR_TOL) == Containment::Outside)
 }
 
-/// True when the region lies inside `face`, using the rules of the spec.
-pub(crate) fn region_inside_face(
-    ctx: &Context,
-    region: &Region,
-    face: &Face,
-    plane_normal: DVec3,
-) -> bool {
-    let f_edges = face_edges(face);
-    if let Some(step) = region.outline.iter().find(|s| !f_edges.contains(&s.edge)) {
-        // The face's loops are edges of the same arrangement, so an edge that isn't one of
-        // them lies wholly inside or wholly outside the face. Test its midpoint without a
-        // tolerance: a sliver region (a line passing just over `LINEAR_TOL` from a vertex)
-        // has its midpoint within `LINEAR_TOL` of the face's loop.
-        return point_inside_face_tol(ctx, face, step_midpoint(ctx, step), 0.0);
+/// A coplanar face worked out once, ready for region containment tests: the edge set, plane,
+/// axes, 2D loops and bounding box that `region_inside` needs are computed here, not again
+/// for every region of the plane (`docs/specs/m17-sticky-speed.md`).
+pub(crate) struct PreparedFace {
+    pub(crate) id: FaceId,
+    pub(crate) plane: Plane,
+    pub(crate) edges: BTreeSet<EdgeId>,
+    face: Face,
+    u: DVec3,
+    v: DVec3,
+    outer_2d: Vec<DVec2>,
+    holes_2d: Vec<Vec<DVec2>>,
+    box_min: DVec2,
+    box_max: DVec2,
+}
+
+impl PreparedFace {
+    /// Work out `face`, whose plane is `plane`, for containment tests against the regions of
+    /// that plane.
+    pub(crate) fn new(ctx: &Context, id: FaceId, face: &Face, plane: Plane) -> Self {
+        let (u, v) = geom::plane_basis(plane.normal);
+        let outer_2d = geom::to_plane_2d(&ctx.loop_points(&face.outer), plane.normal);
+        let holes_2d = face
+            .inner
+            .iter()
+            .map(|l| geom::to_plane_2d(&ctx.loop_points(l), plane.normal))
+            .collect();
+        let edges = face_edges(face);
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for &p in &outer_2d {
+            min_x = min_x.min(p.x);
+            max_x = max_x.max(p.x);
+            min_y = min_y.min(p.y);
+            max_y = max_y.max(p.y);
+        }
+        let grow = 2.0 * LINEAR_TOL;
+        Self {
+            id,
+            plane,
+            edges,
+            face: face.clone(),
+            u,
+            v,
+            outer_2d,
+            holes_2d,
+            box_min: DVec2::new(min_x - grow, min_y - grow),
+            box_max: DVec2::new(max_x + grow, max_y + grow),
+        }
     }
-    let Some(step) = region.outline.first() else {
-        return false;
-    };
-    let (Some(face_dir), Some(region_dir)) = (
-        face_use_direction(ctx, face, step.edge),
-        Some(step_direction(ctx, step)),
-    ) else {
-        return false;
-    };
-    let Some(face_plane) = face_plane_of(ctx, face) else {
-        return false;
-    };
-    let same_facing = face_plane.normal.dot(plane_normal) > 0.0;
-    let same_direction = face_dir.dot(region_dir) > 0.0;
-    if same_facing {
-        same_direction
-    } else {
-        !same_direction
+
+    /// True when `region` lies inside this face, using the rules of the spec.
+    pub(crate) fn region_inside(
+        &self,
+        ctx: &Context,
+        region: &Region,
+        plane_normal: DVec3,
+    ) -> bool {
+        if let Some(step) = region
+            .outline
+            .iter()
+            .find(|s| !self.edges.contains(&s.edge))
+        {
+            // The face's loops are edges of the same arrangement, so an edge that isn't one of
+            // them lies wholly inside or wholly outside the face. Test its midpoint without a
+            // tolerance: a sliver region (a line passing just over `LINEAR_TOL` from a vertex)
+            // has its midpoint within `LINEAR_TOL` of the face's loop. A midpoint outside the
+            // box around the outer loop cannot be inside the face, so test the box first.
+            let m = step_midpoint(ctx, step);
+            let pp = DVec2::new(m.dot(self.u), m.dot(self.v));
+            if pp.x < self.box_min.x
+                || pp.x > self.box_max.x
+                || pp.y < self.box_min.y
+                || pp.y > self.box_max.y
+            {
+                return false;
+            }
+            if geom::point_in_polygon_2d(pp, &self.outer_2d, 0.0) != Containment::Inside {
+                return false;
+            }
+            return self
+                .holes_2d
+                .iter()
+                .all(|h| geom::point_in_polygon_2d(pp, h, 0.0) == Containment::Outside);
+        }
+        let Some(step) = region.outline.first() else {
+            return false;
+        };
+        let (Some(face_dir), Some(region_dir)) = (
+            face_use_direction(ctx, &self.face, step.edge),
+            Some(step_direction(ctx, step)),
+        ) else {
+            return false;
+        };
+        let same_facing = self.plane.normal.dot(plane_normal) > 0.0;
+        let same_direction = face_dir.dot(region_dir) > 0.0;
+        if same_facing {
+            same_direction
+        } else {
+            !same_direction
+        }
     }
 }
 
@@ -278,57 +348,58 @@ pub(crate) fn region_face(ctx: &Context, region: &Region, flip: bool) -> Option<
 }
 
 fn find_bridges(adj: &BTreeMap<VertexId, Vec<(EdgeId, VertexId)>>) -> BTreeSet<EdgeId> {
-    fn dfs(
-        u: VertexId,
-        parent: Option<EdgeId>,
-        adj: &BTreeMap<VertexId, Vec<(EdgeId, VertexId)>>,
-        tin: &mut BTreeMap<VertexId, usize>,
-        low: &mut BTreeMap<VertexId, usize>,
-        bridges: &mut BTreeSet<EdgeId>,
-        timer: &mut usize,
-    ) {
-        tin.insert(u, *timer);
-        low.insert(u, *timer);
-        *timer += 1;
-        if let Some(neighbours) = adj.get(&u) {
-            for &(edge, v) in neighbours {
+    let mut tin: BTreeMap<VertexId, usize> = BTreeMap::new();
+    let mut low: BTreeMap<VertexId, usize> = BTreeMap::new();
+    let mut bridges = BTreeSet::new();
+    let mut timer = 0;
+    // Tarjan's bridge search as a loop with its own stack, so a very long outline does not
+    // take stack for every vertex. Each frame is a vertex being explored, the edge it was
+    // reached by (skipped once, as the parent edge of the recursion), and the next neighbour
+    // to look at.
+    let mut stack: Vec<(VertexId, Option<EdgeId>, usize)> = Vec::new();
+    for &start in adj.keys() {
+        if tin.contains_key(&start) {
+            continue;
+        }
+        tin.insert(start, timer);
+        low.insert(start, timer);
+        timer += 1;
+        stack.push((start, None, 0));
+        while !stack.is_empty() {
+            let (u, parent, idx) = *stack.last().unwrap();
+            let len = adj.get(&u).map_or(0, Vec::len);
+            if idx < len {
+                let (edge, v) = adj[&u][idx];
+                stack.last_mut().unwrap().2 = idx + 1;
                 if Some(edge) == parent {
                     continue;
                 }
-                if tin.contains_key(&v) {
-                    let tv = tin[&v];
+                if let Some(&tv) = tin.get(&v) {
                     if let Some(l) = low.get_mut(&u) {
                         *l = (*l).min(tv);
                     }
                 } else {
-                    dfs(v, Some(edge), adj, tin, low, bridges, timer);
-                    let lv = low[&v];
-                    if let Some(l) = low.get_mut(&u) {
+                    tin.insert(v, timer);
+                    low.insert(v, timer);
+                    timer += 1;
+                    stack.push((v, Some(edge), 0));
+                }
+            } else {
+                // Done with `u`: fold its low into the frame below and test the edge that
+                // reached it, exactly as the recursion did after the child call returned.
+                let (_, parent, _) = stack.pop().unwrap();
+                if let Some(&(pu, _, _)) = stack.last() {
+                    let lv = low[&u];
+                    if let Some(l) = low.get_mut(&pu) {
                         *l = (*l).min(lv);
                     }
-                    if lv > tin[&u] {
-                        bridges.insert(edge);
+                    if lv > tin[&pu]
+                        && let Some(pe) = parent
+                    {
+                        bridges.insert(pe);
                     }
                 }
             }
-        }
-    }
-
-    let mut tin = BTreeMap::new();
-    let mut low = BTreeMap::new();
-    let mut bridges = BTreeSet::new();
-    let mut timer = 0;
-    for &start in adj.keys() {
-        if !tin.contains_key(&start) {
-            dfs(
-                start,
-                None,
-                adj,
-                &mut tin,
-                &mut low,
-                &mut bridges,
-                &mut timer,
-            );
         }
     }
     bridges
@@ -503,7 +574,10 @@ pub(crate) fn arrangement(ctx: &Context, plane: &Plane) -> Vec<Region> {
     }
 
     let mut regions: Vec<Region> = Vec::new();
-    let mut outline_info: Vec<(usize, usize, Vec<DVec2>, f64)> = Vec::new();
+    // Each outline with its component, points, area and the box around its points grown by
+    // `2 * LINEAR_TOL`, so a contour can skip an outline that cannot contain it.
+    type OutlineInfo = (usize, usize, Vec<DVec2>, f64, (DVec2, DVec2));
+    let mut outline_info: Vec<OutlineInfo> = Vec::new();
     type Contour = (Vec<Step>, Vec<DVec2>, usize, BTreeSet<EdgeId>);
     let mut contour_info: Vec<Contour> = Vec::new();
     for walk in walks {
@@ -520,7 +594,27 @@ pub(crate) fn arrangement(ctx: &Context, plane: &Plane) -> Vec<Region> {
                 outline_points: walk.points.clone(),
                 hole_points: Vec::new(),
             });
-            outline_info.push((index, walk.component, walk.points, walk.area.abs()));
+            let mut min_x = f64::INFINITY;
+            let mut min_y = f64::INFINITY;
+            let mut max_x = f64::NEG_INFINITY;
+            let mut max_y = f64::NEG_INFINITY;
+            for &p in &walk.points {
+                min_x = min_x.min(p.x);
+                max_x = max_x.max(p.x);
+                min_y = min_y.min(p.y);
+                max_y = max_y.max(p.y);
+            }
+            let grow = 2.0 * LINEAR_TOL;
+            outline_info.push((
+                index,
+                walk.component,
+                walk.points,
+                walk.area.abs(),
+                (
+                    DVec2::new(min_x - grow, min_y - grow),
+                    DVec2::new(max_x + grow, max_y + grow),
+                ),
+            ));
         } else if walk.area < 0.0 {
             let edges: BTreeSet<EdgeId> = walk.steps.iter().map(|s| s.edge).collect();
             contour_info.push((walk.steps, walk.points, walk.component, edges));
@@ -532,8 +626,15 @@ pub(crate) fn arrangement(ctx: &Context, plane: &Plane) -> Vec<Region> {
             continue;
         };
         let mut best: Option<(f64, usize)> = None;
-        for (index, outline_comp, outline_points, area) in &outline_info {
+        for (index, outline_comp, outline_points, area, (box_min, box_max)) in &outline_info {
             if *outline_comp == comp {
+                continue;
+            }
+            if first.x < box_min.x
+                || first.x > box_max.x
+                || first.y < box_min.y
+                || first.y > box_max.y
+            {
                 continue;
             }
             if geom::point_in_polygon_2d(*first, outline_points, LINEAR_TOL) != Containment::Inside

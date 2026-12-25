@@ -45,6 +45,18 @@ printed:
 | scene tint | 3.059 | 2.952 | 3.219 |
 | scene upload | 4.923 | 4.793 | 5.016 |
 
+## After `m17-sticky-speed`
+
+Run on 2026-12-24, release build, default 5 samples, full size, on the same machine under the
+same load: once on `main`'s kernel (before) and once on this branch's (after).
+
+| Case | Before (ms) | After (ms) |
+| --- | --: | --: |
+| add_edge short | 520.457 | 20.536 |
+| draw_segments short | 735.418 | 125.734 |
+| add_edge long | 758.153 | 53.200 |
+| draw_segments long | 969.827 | 156.488 |
+
 ## After `m17-infer-speed`
 
 Run on 2026-12-24, release build, default 5 samples, full size on the same machine:
