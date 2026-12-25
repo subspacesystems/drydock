@@ -24,6 +24,7 @@ mod scale_tool;
 mod stock_ops;
 mod tag_ops;
 mod tape_tool;
+mod text_cache;
 mod texture_tool;
 
 pub use library_ops::existing_library_material;
@@ -317,6 +318,7 @@ pub struct Editor {
     paste: Option<PasteState>,
     placing: Option<PlaceState>,
     text: Option<TextState>,
+    text_cache: std::cell::RefCell<text_cache::TextCache>,
     texture_handles: Option<TextureHandleState>,
     path: EditPath,
     /// Cumulative world transforms of the path's steps; the last one maps the open body to
@@ -417,6 +419,7 @@ impl Editor {
             paste: None,
             placing: None,
             text: None,
+            text_cache: Default::default(),
             texture_handles: None,
             path: EditPath::root(),
             transforms: Vec::new(),
