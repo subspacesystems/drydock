@@ -224,9 +224,10 @@ impl Editor {
             return None;
         }
         let bounds = bounds(model, self.body(model), &self.selection)?;
+        let projector = view.projector();
         let mut best: Option<(f64, Handle)> = None;
         for handle in handles(&bounds) {
-            let Some(point) = view.project(self.to_world(bounds.point(handle))) else {
+            let Some(point) = projector.project(self.to_world(bounds.point(handle))) else {
                 continue;
             };
             let distance = point.distance(cursor);

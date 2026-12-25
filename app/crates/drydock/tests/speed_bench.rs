@@ -325,6 +325,10 @@ fn the_infer_cases() {
             "infer placed face",
             "infer placed ground",
             "infer placed first",
+            "infer stacked perspective",
+            "infer stacked parallel",
+            "infer placed perspective",
+            "infer placed parallel",
         ]
     );
     assert!(timings.iter().all(|t| t.samples.len() == 2));
@@ -408,6 +412,10 @@ fn the_recorded_timings_cover_every_case() {
         "infer placed face",
         "infer placed ground",
         "infer placed first",
+        "infer stacked perspective",
+        "infer stacked parallel",
+        "infer placed perspective",
+        "infer placed parallel",
         "add_edge short",
         "draw_segments short",
         "add_edge long",

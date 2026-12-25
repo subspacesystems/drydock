@@ -64,7 +64,7 @@ use drydock_kernel::tools::{Input, Target, ToolError};
 use drydock_kernel::topology::{EdgeId, FaceId};
 use drydock_kernel::transform;
 use drydock_kernel::units::{self, LengthFormat, Unit};
-use drydock_view::{Camera, Projection};
+use drydock_view::{Camera, Projection, Projector};
 use glam::{DMat4, DVec2, DVec3};
 
 use crate::input::{EditKey, Modifiers, Tool};
@@ -179,11 +179,39 @@ impl Viewport {
         }
     }
 
+    /// A `ScreenProjector` for this viewport as it is now.
+    pub fn projector(&self) -> ScreenProjector {
+        let (w, h) = self.size();
+        ScreenProjector {
+            camera: self.camera.projector(w / h),
+            width: w,
+            height: h,
+        }
+    }
+
     /// The pixel a world point appears at; `None` when it is behind a perspective camera.
     pub fn project(&self, p: DVec3) -> Option<DVec2> {
-        let (w, h) = self.size();
-        let (n, _) = self.camera.project(p, self.aspect())?;
-        let c = DVec2::new((n.x + 1.0) / 2.0 * w, (1.0 - n.y) / 2.0 * h);
+        self.projector().project(p)
+    }
+}
+
+/// `Viewport::project` with the camera worked out once, for projecting many points
+/// (`docs/specs/m17-hover-camera.md`).
+#[derive(Clone, Copy, Debug)]
+pub struct ScreenProjector {
+    camera: Projector,
+    width: f64,
+    height: f64,
+}
+
+impl ScreenProjector {
+    /// The same result as `Viewport::project` on the viewport this came from.
+    pub fn project(&self, p: DVec3) -> Option<DVec2> {
+        let (n, _) = self.camera.project(p)?;
+        let c = DVec2::new(
+            (n.x + 1.0) / 2.0 * self.width,
+            (1.0 - n.y) / 2.0 * self.height,
+        );
         c.is_finite().then_some(c)
     }
 }
@@ -473,7 +501,8 @@ impl Editor {
         lock: Option<DVec3>,
     ) -> Option<Inference> {
         let (origin, dir) = self.body_ray(view, cursor);
-        let project = |p: DVec3| view.project(self.to_world(p));
+        let projector = view.projector();
+        let project = |p: DVec3| projector.project(self.to_world(p));
         let centers: [DVec3; 0] = [];
         let axes = self.body_axes();
         let probe = Probe {
@@ -493,7 +522,8 @@ impl Editor {
 
     fn pick_with(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Entity> {
         let (origin, dir) = self.body_ray(view, cursor);
-        let project = |p: DVec3| view.project(self.to_world(p));
+        let projector = view.projector();
+        let project = |p: DVec3| projector.project(self.to_world(p));
         let centers: [DVec3; 0] = [];
         let axes = self.body_axes();
         let probe = Probe {
@@ -905,7 +935,8 @@ impl Editor {
         if self.tool != Tool::Select {
             return;
         }
-        let project = |p: DVec3| view.project(self.to_world(p));
+        let projector = view.projector();
+        let project = |p: DVec3| projector.project(self.to_world(p));
         let picked = select::box_select(
             model,
             self.body(model),
