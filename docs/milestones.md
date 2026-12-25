@@ -584,6 +584,7 @@ No new features: behaviour, file format and UI stay as they are. A refactor task
 | `m17-dedup-app` | One copy each of the helpers repeated in the app crate (D-Bus call output, info-window name fields) | |
 | `m17-dedup-kernel` | One copy each of the helpers repeated in the kernel (loop reversal, matrix and entity checks, face copy) | |
 | `m17-coverage-report` | A script and CI job that report line coverage per file (`cargo llvm-cov`), so tests go where coverage is lowest | |
+| `m17-coverage-fix` | The coverage job writes its report even when a window test's program was killed while saving its profile (its first run ended with no report) | `m17-coverage-report` |
 | `m17-bench` | Repeatable timings on large generated models: inference, drawing into dense geometry, scene re-upload | |
 | `m17-split-editor-transform` | Move the move, rotate, scale, tape, push and offset code out of `editor.rs` into modules | `m17-dead-code` |
 | `m17-split-editor-content` | Move components, materials, texture and tag code out of `editor.rs` | `m17-split-editor-transform` |
