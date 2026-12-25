@@ -11,7 +11,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_drydock");
+mod pkg_common;
+use pkg_common::{NO_COMPRESS, stand_in};
 
 fn app_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -63,6 +64,7 @@ fn build(cwd: &Path, args: &[&str]) -> Output {
         .arg("build-deb")
         .arg(script())
         .args(args)
+        .env(NO_COMPRESS, "1")
         .output()
         .expect("bash runs")
 }
@@ -86,7 +88,7 @@ fn built(test: &str) -> (PathBuf, PathBuf) {
             "--version",
             "1.2.3",
             "--binary",
-            BIN,
+            stand_in(),
             "--guide",
             guide.to_str().unwrap(),
             "--out",
@@ -158,7 +160,7 @@ fn last_stdout_line_is_the_package_path() {
             "--version",
             "1.2.3",
             "--binary",
-            BIN,
+            stand_in(),
             "--out",
             out_dir.to_str().unwrap(),
         ],
@@ -204,7 +206,7 @@ fn installed_size_covers_the_binary() {
     }
     let (_dir, deb) = built("size");
     let size: u64 = field(&deb, "Installed-Size").parse().unwrap();
-    let binary = std::fs::metadata(BIN).unwrap().len() / 1024;
+    let binary = std::fs::metadata(stand_in()).unwrap().len() / 1024;
     assert!(size >= binary, "{size} KiB < binary {binary} KiB");
 }
 
@@ -294,7 +296,7 @@ fn without_guide_no_guide_is_packed() {
             "--version",
             "1.2.3",
             "--binary",
-            BIN,
+            stand_in(),
             "--out",
             out_dir.to_str().unwrap(),
         ],
@@ -414,7 +416,7 @@ fn relative_paths_and_any_cwd_work() {
         return;
     }
     let dir = temp_dir("relative");
-    std::fs::copy(BIN, dir.join("prog")).unwrap();
+    std::fs::copy(stand_in(), dir.join("prog")).unwrap();
     std::fs::set_permissions(dir.join("prog"), PermissionsExt::from_mode(0o755)).unwrap();
     let out = build(
         &dir,
@@ -437,7 +439,7 @@ fn a_second_build_replaces_the_first() {
             "--version",
             "1.2.3",
             "--binary",
-            BIN,
+            stand_in(),
             "--out",
             out_dir.to_str().unwrap(),
         ],
@@ -456,13 +458,21 @@ fn usage_errors_exit_2_and_write_nothing() {
     let o = out_dir.to_str().unwrap();
     let cases: Vec<Vec<&str>> = vec![
         vec![],
-        vec!["--binary", BIN, "--out", o],
+        vec!["--binary", stand_in(), "--out", o],
         vec!["--version", "1.2.3", "--out", o],
-        vec!["--version", "1.2.3", "--binary", BIN],
-        vec!["--version", "1.2.3", "--binary", BIN, "--out"],
-        vec!["--version", "1.2", "--binary", BIN, "--out", o, "--bogus"],
-        vec!["--version", "v1.2.3", "--binary", BIN, "--out", o],
-        vec!["--version", "1.2.3-rc1", "--binary", BIN, "--out", o],
+        vec!["--version", "1.2.3", "--binary", stand_in()],
+        vec!["--version", "1.2.3", "--binary", stand_in(), "--out"],
+        vec![
+            "--version",
+            "1.2",
+            "--binary",
+            stand_in(),
+            "--out",
+            o,
+            "--bogus",
+        ],
+        vec!["--version", "v1.2.3", "--binary", stand_in(), "--out", o],
+        vec!["--version", "1.2.3-rc1", "--binary", stand_in(), "--out", o],
     ];
     for args in cases {
         let out = build(&dir, &args);
@@ -502,7 +512,7 @@ fn missing_inputs_exit_1_naming_the_path() {
             "--version",
             "1.2.3",
             "--binary",
-            BIN,
+            stand_in(),
             "--guide",
             no_guide.to_str().unwrap(),
             "--out",

@@ -15,6 +15,8 @@ drydock_<version>_amd64.deb, written to DIR (created if missing).
   --binary PATH     required; the drydock binary to pack
   --out DIR         required; where the .deb is written
   --guide DIR       a built user guide to include; without it, no guide
+
+Set DRYDOCK_PKG_NO_COMPRESS=1 (environment) to skip compression; for tests.
 EOF
 }
 
@@ -230,7 +232,13 @@ chmod 0755 "$debian_dir"
 chmod 0644 "$debian_dir/control"
 chmod 0755 "$debian_dir/postinst" "$debian_dir/postrm"
 
+# Tests can ask for no compression; anything else keeps the default.
+compression=-Zxz
+if [ "${DRYDOCK_PKG_NO_COMPRESS:-}" = 1 ]; then
+    compression=-Znone
+fi
+
 deb=$out/drydock_${version}_amd64.deb
-dpkg-deb --root-owner-group -Zxz --build "$tmp_root" "$deb"
+dpkg-deb --root-owner-group "$compression" --build "$tmp_root" "$deb"
 
 printf '%s\n' "$deb"
