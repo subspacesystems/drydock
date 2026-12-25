@@ -8,9 +8,12 @@
 //! instances are not entered.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::cmp::Ordering;
+use std::collections::{BTreeSet, HashMap};
+use std::ops::{ControlFlow, Range};
 use std::rc::Rc;
 
+use crate::boxtree::BoxTree;
 use crate::editpath::EditPath;
 use crate::geom::{self, Containment};
 use crate::model::{BodyId, DefinitionId, InstanceId, MaterialId, Model};
@@ -94,50 +97,16 @@ pub fn ray_face(ctx: &Context, origin: DVec3, dir: DVec3) -> Option<(FaceId, f64
 /// The inferred point for the cursor.
 pub fn infer(ctx: &Context, probe: &Probe) -> Option<Inference> {
     let d = valid_probe(probe)?;
-
-    if let (Some(anchor), Some(a)) = (probe.anchor, probe.lock.and_then(unit)) {
-        if let Some(hit) = point_categories(ctx, probe, d) {
-            let point = anchor + a * ((hit.point - anchor).dot(a));
-            return Some(inference(probe, hit.snap, point));
-        }
-        let point = match line_param(anchor, a, probe.origin, d) {
-            Some(s) if d.cross(a).length() >= 1e-9 => anchor + a * s,
-            _ => anchor,
-        };
-        return Some(inference(probe, Snap::Along, point));
-    }
-
-    if let Some(hit) = point_categories(ctx, probe, d)
-        .or_else(|| on_edge_best(ctx, probe, d))
-        .or_else(|| on_axis_best(ctx, probe, d))
-    {
-        return Some(inference(probe, hit.snap, hit.point));
-    }
-
-    if let Some((face, t)) = ray_face(ctx, probe.origin, d) {
-        let point = probe.origin + d * t;
-        return Some(inference(probe, Snap::OnFace(face), point));
-    }
-
-    if let Some(point) = ground_point(probe, d) {
-        return Some(inference(probe, Snap::Ground, point));
-    }
-
-    None
+    let flat = flatten_context(ctx);
+    infer_flat(&flat, &Source::Bare(ctx), probe, d)
 }
 
 /// The entity under the cursor: a visible edge within the snap radius, else the face the
 /// ray hits first.
 pub fn pick(ctx: &Context, probe: &Probe) -> Option<Entity> {
     let d = valid_probe(probe)?;
-    if let Some(Hit {
-        snap: Snap::OnEdge(edge),
-        ..
-    }) = on_edge_best(ctx, probe, d)
-    {
-        return Some(Entity::Edge(edge));
-    }
-    ray_face(ctx, probe.origin, d).map(|(face, _)| Entity::Face(face))
+    let flat = flatten_context(ctx);
+    pick_flat(&flat, &Source::Bare(ctx), probe, d)
 }
 
 // -- input -------------------------------------------------------------------------
@@ -180,9 +149,15 @@ fn in_range(probe: &Probe, p: DVec3) -> Option<f64> {
 
 // -- ray/face ----------------------------------------------------------------------
 
-/// Distance along the unit ray to `face`, when the ray hits its interior or boundary.
-fn face_t(ctx: &Context, face_id: FaceId, origin: DVec3, d: DVec3) -> Option<f64> {
-    let plane = ctx.face_plane(face_id)?;
+/// Distance from `origin` along the unit ray `d` to the polygon on `plane`, when the ray hits
+/// its interior or boundary.
+fn polygon_ray_t(
+    plane: geom::Plane,
+    outer: &[DVec3],
+    inner: &[Vec<DVec3>],
+    origin: DVec3,
+    d: DVec3,
+) -> Option<f64> {
     let denom = d.dot(plane.normal);
     if denom.abs() < 1e-12 {
         return None;
@@ -192,11 +167,9 @@ fn face_t(ctx: &Context, face_id: FaceId, origin: DVec3, d: DVec3) -> Option<f64
         return None;
     }
 
-    let face = ctx.face(face_id)?;
     let hit = origin + d * t;
     let hit2 = geom::to_plane_2d(&[hit], plane.normal)[0];
-
-    let outer = geom::to_plane_2d(&ctx.loop_points(&face.outer), plane.normal);
+    let outer = geom::to_plane_2d(outer, plane.normal);
     if !matches!(
         geom::point_in_polygon_2d(hit2, &outer, 1e-9),
         Containment::Inside | Containment::Boundary
@@ -204,8 +177,8 @@ fn face_t(ctx: &Context, face_id: FaceId, origin: DVec3, d: DVec3) -> Option<f64
         return None;
     }
 
-    for hole in &face.inner {
-        let points = geom::to_plane_2d(&ctx.loop_points(hole), plane.normal);
+    for hole in inner {
+        let points = geom::to_plane_2d(hole, plane.normal);
         if geom::point_in_polygon_2d(hit2, &points, 1e-9) == Containment::Inside {
             return None;
         }
@@ -214,54 +187,17 @@ fn face_t(ctx: &Context, face_id: FaceId, origin: DVec3, d: DVec3) -> Option<f64
     Some(t)
 }
 
-// -- hidden points -----------------------------------------------------------------
-
-fn faces_touching_vertex(ctx: &Context, vertex: VertexId) -> BTreeSet<FaceId> {
-    let mut faces = BTreeSet::new();
-    for edge in ctx.edges_of_vertex(vertex) {
-        for face in ctx.faces_of_edge(edge) {
-            faces.insert(face);
-        }
-    }
-    faces
-}
-
-fn faces_touching_edge(ctx: &Context, edge: EdgeId) -> BTreeSet<FaceId> {
-    ctx.faces_of_edge(edge).into_iter().collect()
-}
-
-fn is_hidden(
-    ctx: &Context,
-    probe: &Probe,
-    d: DVec3,
-    p: DVec3,
-    touching: &BTreeSet<FaceId>,
-) -> bool {
-    let s = if probe.parallel {
-        p - d * depth(probe, p, d)
-    } else {
-        probe.origin
-    };
-    let diff = p - s;
-    let length = diff.length();
-    if length <= TOL {
-        return false;
-    }
-    let Some(view) = unit(diff) else {
-        return false;
-    };
-    let limit = length - TOL;
-    for (id, _) in ctx.faces() {
-        if touching.contains(&id) {
-            continue;
-        }
-        if let Some(t) = face_t(ctx, id, s, view)
-            && t < limit
-        {
-            return true;
-        }
-    }
-    false
+/// Distance along the unit ray to `face`, when the ray hits its interior or boundary.
+fn face_t(ctx: &Context, face_id: FaceId, origin: DVec3, d: DVec3) -> Option<f64> {
+    let face = ctx.face(face_id)?;
+    let outer = ctx.loop_points(&face.outer);
+    let plane = geom::fit_plane(&outer)?;
+    let inner: Vec<Vec<DVec3>> = face
+        .inner
+        .iter()
+        .map(|loop_| ctx.loop_points(loop_))
+        .collect();
+    polygon_ray_t(plane, &outer, &inner, origin, d)
 }
 
 // -- candidates --------------------------------------------------------------------
@@ -306,193 +242,6 @@ fn better(a: &Hit, b: &Hit) -> bool {
     } else {
         a.id < b.id
     }
-}
-
-fn consider(best: &mut Option<Hit>, hit: Hit) {
-    if best.as_ref().is_none_or(|b| better(&hit, b)) {
-        *best = Some(hit);
-    }
-}
-
-fn endpoint_best(ctx: &Context, probe: &Probe, d: DVec3) -> Option<Hit> {
-    let mut best = None;
-    for (id, vertex) in ctx.vertices() {
-        let p = vertex.position;
-        let dep = depth(probe, p, d);
-        if dep.is_nan() || dep <= 0.0 {
-            continue;
-        }
-        let Some(screen) = in_range(probe, p) else {
-            continue;
-        };
-        let touching = faces_touching_vertex(ctx, id);
-        if is_hidden(ctx, probe, d, p, &touching) {
-            continue;
-        }
-        consider(
-            &mut best,
-            Hit {
-                snap: Snap::Endpoint(id),
-                point: p,
-                screen,
-                depth: dep,
-                owner: Owner::Root,
-                context: 0,
-                id: id.0,
-            },
-        );
-    }
-    best
-}
-
-fn midpoint_best(ctx: &Context, probe: &Probe, d: DVec3) -> Option<Hit> {
-    let mut best = None;
-    for (id, edge) in ctx.edges() {
-        let (Some(a), Some(b)) = (
-            ctx.vertex(edge.ends[0]).map(|v| v.position),
-            ctx.vertex(edge.ends[1]).map(|v| v.position),
-        ) else {
-            continue;
-        };
-        let p = (a + b) / 2.0;
-        let dep = depth(probe, p, d);
-        if dep.is_nan() || dep <= 0.0 {
-            continue;
-        }
-        let Some(screen) = in_range(probe, p) else {
-            continue;
-        };
-        let touching = faces_touching_edge(ctx, id);
-        if is_hidden(ctx, probe, d, p, &touching) {
-            continue;
-        }
-        consider(
-            &mut best,
-            Hit {
-                snap: Snap::Midpoint(id),
-                point: p,
-                screen,
-                depth: dep,
-                owner: Owner::Root,
-                context: 0,
-                id: id.0,
-            },
-        );
-    }
-    best
-}
-
-fn center_best(ctx: &Context, probe: &Probe, d: DVec3) -> Option<Hit> {
-    let mut best = None;
-    let empty = BTreeSet::new();
-    for (i, &p) in probe.centers.iter().enumerate() {
-        let dep = depth(probe, p, d);
-        if dep.is_nan() || dep <= 0.0 {
-            continue;
-        }
-        let Some(screen) = in_range(probe, p) else {
-            continue;
-        };
-        if is_hidden(ctx, probe, d, p, &empty) {
-            continue;
-        }
-        consider(
-            &mut best,
-            Hit {
-                snap: Snap::Center(i),
-                point: p,
-                screen,
-                depth: dep,
-                owner: Owner::Root,
-                context: 0,
-                id: i as u64,
-            },
-        );
-    }
-    best
-}
-
-fn on_edge_best(ctx: &Context, probe: &Probe, d: DVec3) -> Option<Hit> {
-    let mut best = None;
-    for (id, edge) in ctx.edges() {
-        let (Some(a), Some(b)) = (
-            ctx.vertex(edge.ends[0]).map(|v| v.position),
-            ctx.vertex(edge.ends[1]).map(|v| v.position),
-        ) else {
-            continue;
-        };
-        let Some(p) = segment_point_nearest_ray(a, b, probe.origin, d) else {
-            continue;
-        };
-        let dep = depth(probe, p, d);
-        if dep.is_nan() || dep <= 0.0 {
-            continue;
-        }
-        let Some(screen) = in_range(probe, p) else {
-            continue;
-        };
-        let touching = faces_touching_edge(ctx, id);
-        if is_hidden(ctx, probe, d, p, &touching) {
-            continue;
-        }
-        consider(
-            &mut best,
-            Hit {
-                snap: Snap::OnEdge(id),
-                point: p,
-                screen,
-                depth: dep,
-                owner: Owner::Root,
-                context: 0,
-                id: id.0,
-            },
-        );
-    }
-    best
-}
-
-fn on_axis_best(ctx: &Context, probe: &Probe, d: DVec3) -> Option<Hit> {
-    let anchor = probe.anchor?;
-    let mut best = None;
-    let empty = BTreeSet::new();
-    for (i, &axis) in probe.axes.iter().enumerate() {
-        if d.cross(axis).length() < 1e-9 {
-            continue;
-        }
-        let Some(s) = line_param(anchor, axis, probe.origin, d) else {
-            continue;
-        };
-        let p = anchor + axis * s;
-        let dep = depth(probe, p, d);
-        if dep.is_nan() || dep <= 0.0 {
-            continue;
-        }
-        let Some(screen) = in_range(probe, p) else {
-            continue;
-        };
-        if is_hidden(ctx, probe, d, p, &empty) {
-            continue;
-        }
-        consider(
-            &mut best,
-            Hit {
-                snap: Snap::OnAxis(i),
-                point: p,
-                screen,
-                depth: dep,
-                owner: Owner::Root,
-                context: 0,
-                id: i as u64,
-            },
-        );
-    }
-    best
-}
-
-fn point_categories(ctx: &Context, probe: &Probe, d: DVec3) -> Option<Hit> {
-    endpoint_best(ctx, probe, d)
-        .or_else(|| midpoint_best(ctx, probe, d))
-        .or_else(|| center_best(ctx, probe, d))
 }
 
 // -- ground and axis ---------------------------------------------------------------
@@ -571,36 +320,31 @@ fn segment_point_nearest_ray(a: DVec3, b: DVec3, origin: DVec3, d: DVec3) -> Opt
 
 // -- flattened geometry ------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct FaceKey {
-    context: u64,
-    face: FaceId,
-}
-
 struct FlatVertex {
     id: VertexId,
     pos: DVec3,
-    owner: Owner,
     context: u64,
-    touching: BTreeSet<FaceKey>,
 }
 
 struct FlatEdge {
     id: EdgeId,
     a: DVec3,
     b: DVec3,
-    owner: Owner,
     context: u64,
-    touching: BTreeSet<FaceKey>,
 }
 
 struct FlatFace {
     id: FaceId,
-    owner: Owner,
     context: u64,
     plane: geom::Plane,
     outer: Vec<DVec3>,
     inner: Vec<Vec<DVec3>>,
+}
+
+#[derive(Clone, Copy)]
+struct FlatContext {
+    owner: Owner,
+    body: BodyId,
 }
 
 #[derive(Default)]
@@ -608,211 +352,258 @@ struct Flat {
     vertices: Vec<FlatVertex>,
     edges: Vec<FlatEdge>,
     faces: Vec<FlatFace>,
-    next_context: u64,
+    contexts: Vec<FlatContext>,
+    tree: BoxTree,
 }
 
-fn flatten(model: &Model) -> Flat {
-    let mut flat = Flat {
-        next_context: 1,
-        ..Flat::default()
-    };
-    gather_flat_body(
-        model,
-        BodyId::Root,
-        DMat4::IDENTITY,
-        Owner::Root,
-        0,
-        &mut Vec::new(),
-        &mut flat,
-    );
-    flat
+impl Flat {
+    fn owner(&self, context: u64) -> Owner {
+        self.contexts
+            .get(context as usize)
+            .map_or(Owner::Root, |c| c.owner)
+    }
 }
 
-struct CachedFlat {
-    key: (u64, u64),
-    flat: Rc<Flat>,
+struct SourceFace {
+    id: FaceId,
+    outer: Range<usize>,
+    inner: Vec<Range<usize>>,
 }
 
-thread_local! {
-    static FLAT_CACHE: RefCell<Option<CachedFlat>> = const { RefCell::new(None) };
+struct SourceBody {
+    vertices: Vec<(VertexId, DVec3)>,
+    edges: Vec<(EdgeId, usize, usize)>,
+    faces: Vec<SourceFace>,
+    points: Vec<DVec3>,
 }
 
-fn cached_flat(model: &Model) -> Rc<Flat> {
-    let key = model.cache_key();
-    FLAT_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        if let Some(cached) = cache.as_ref()
-            && cached.key == key
-        {
-            return Rc::clone(&cached.flat);
+impl SourceBody {
+    fn read(ctx: &Context) -> SourceBody {
+        let mut vertices = Vec::new();
+        let mut index = HashMap::new();
+        for (id, vertex) in ctx.vertices() {
+            index.insert(id, vertices.len());
+            vertices.push((id, vertex.position));
         }
-        let flat = Rc::new(flatten(model));
-        *cache = Some(CachedFlat {
-            key,
-            flat: Rc::clone(&flat),
-        });
-        flat
-    })
-}
 
-fn gather_own_geometry(
-    model: &Model,
-    body: BodyId,
-    xform: DMat4,
-    owner: Owner,
-    context: u64,
-    flat: &mut Flat,
-) {
-    let Some(b) = model.body(body) else {
-        return;
-    };
-    let ctx = b.geometry();
+        let mut edges = Vec::new();
+        for (id, edge) in ctx.edges() {
+            let (Some(&a), Some(&b)) = (index.get(&edge.ends[0]), index.get(&edge.ends[1])) else {
+                continue;
+            };
+            edges.push((id, a, b));
+        }
 
-    for (id, face) in ctx.faces() {
-        let outer: Vec<DVec3> = ctx
-            .loop_points(&face.outer)
-            .into_iter()
-            .map(|p| xform.transform_point3(p))
-            .collect();
-        let Some(plane) = geom::fit_plane(&outer) else {
-            continue;
-        };
-        let inner: Vec<Vec<DVec3>> = face
-            .inner
-            .iter()
-            .map(|l| {
-                ctx.loop_points(l)
-                    .into_iter()
-                    .map(|p| xform.transform_point3(p))
-                    .collect()
-            })
-            .collect();
-        flat.faces.push(FlatFace {
-            id,
-            owner,
-            context,
-            plane,
-            outer,
-            inner,
-        });
-    }
-
-    for (id, edge) in ctx.edges() {
-        let (Some(a), Some(b)) = (ctx.vertex(edge.ends[0]), ctx.vertex(edge.ends[1])) else {
-            continue;
-        };
-        let touching = ctx
-            .faces_of_edge(id)
-            .into_iter()
-            .map(|face| FaceKey { context, face })
-            .collect();
-        flat.edges.push(FlatEdge {
-            id,
-            a: xform.transform_point3(a.position),
-            b: xform.transform_point3(b.position),
-            owner,
-            context,
-            touching,
-        });
-    }
-
-    for (id, vertex) in ctx.vertices() {
-        let mut touching = BTreeSet::new();
-        for edge in ctx.edges_of_vertex(id) {
-            for face in ctx.faces_of_edge(edge) {
-                touching.insert(FaceKey { context, face });
+        let mut points = Vec::new();
+        let mut faces = Vec::new();
+        for (id, face) in ctx.faces() {
+            let start = points.len();
+            points.extend(ctx.loop_points(&face.outer));
+            let outer = start..points.len();
+            let mut inner = Vec::with_capacity(face.inner.len());
+            for loop_ in &face.inner {
+                let start = points.len();
+                points.extend(ctx.loop_points(loop_));
+                inner.push(start..points.len());
             }
+            faces.push(SourceFace { id, outer, inner });
         }
-        flat.vertices.push(FlatVertex {
-            id,
-            pos: xform.transform_point3(vertex.position),
-            owner,
-            context,
-            touching,
-        });
+
+        SourceBody {
+            vertices,
+            edges,
+            faces,
+            points,
+        }
     }
 }
 
-fn gather_flat_body(
-    model: &Model,
-    body: BodyId,
-    xform: DMat4,
-    owner: Owner,
-    context: u64,
-    path: &mut Vec<DefinitionId>,
-    flat: &mut Flat,
-) {
-    gather_own_geometry(model, body, xform, owner, context, flat);
+struct Flattener {
+    flat: Flat,
+    boxes: Vec<(DVec3, DVec3)>,
+    sources: HashMap<BodyId, Rc<SourceBody>>,
+}
 
-    for (id, inst) in model.visible_instances(body) {
-        if path.contains(&inst.definition) {
-            continue;
+impl Flattener {
+    fn new() -> Flattener {
+        Flattener {
+            flat: Flat::default(),
+            boxes: Vec::new(),
+            sources: HashMap::new(),
         }
-        path.push(inst.definition);
-        let child_owner = match owner {
-            Owner::Root => Owner::Instance(id),
-            Owner::Instance(root) => Owner::Instance(root),
-            Owner::Rest => Owner::Rest,
-        };
-        let child_context = flat.next_context;
-        flat.next_context += 1;
-        gather_flat_body(
-            model,
-            BodyId::Definition(inst.definition),
-            xform * inst.transform,
-            child_owner,
-            child_context,
-            path,
-            flat,
-        );
-        path.pop();
+    }
+
+    fn add_context(&mut self, owner: Owner, body: BodyId) -> u64 {
+        let context = self.flat.contexts.len() as u64;
+        self.flat.contexts.push(FlatContext { owner, body });
+        context
+    }
+
+    fn source(&mut self, model: &Model, body: BodyId) -> Option<Rc<SourceBody>> {
+        if let Some(source) = self.sources.get(&body) {
+            return Some(Rc::clone(source));
+        }
+        let ctx = model.body(body)?.geometry();
+        let source = Rc::new(SourceBody::read(ctx));
+        self.sources.insert(body, Rc::clone(&source));
+        Some(source)
+    }
+
+    fn source_of(&mut self, body: BodyId, ctx: &Context) -> Rc<SourceBody> {
+        if let Some(source) = self.sources.get(&body) {
+            return Rc::clone(source);
+        }
+        let source = Rc::new(SourceBody::read(ctx));
+        self.sources.insert(body, Rc::clone(&source));
+        source
+    }
+
+    fn add_geometry(&mut self, source: &SourceBody, xform: DMat4, context: u64) {
+        let positions: Vec<DVec3> = source
+            .vertices
+            .iter()
+            .map(|(_, p)| xform.transform_point3(*p))
+            .collect();
+        let points: Vec<DVec3> = source
+            .points
+            .iter()
+            .map(|p| xform.transform_point3(*p))
+            .collect();
+
+        for face in &source.faces {
+            let outer: Vec<DVec3> = points[face.outer.clone()].to_vec();
+            let Some(plane) = geom::fit_plane(&outer) else {
+                continue;
+            };
+            let inner: Vec<Vec<DVec3>> = face
+                .inner
+                .iter()
+                .map(|range| points[range.clone()].to_vec())
+                .collect();
+            let mut lo = DVec3::splat(f64::INFINITY);
+            let mut hi = DVec3::splat(f64::NEG_INFINITY);
+            for &p in &outer {
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+            let grow = DVec3::splat(TOL + geom::max_plane_deviation(&outer, &plane));
+            self.boxes.push((lo - grow, hi + grow));
+            self.flat.faces.push(FlatFace {
+                id: face.id,
+                context,
+                plane,
+                outer,
+                inner,
+            });
+        }
+
+        for &(id, a, b) in &source.edges {
+            self.flat.edges.push(FlatEdge {
+                id,
+                a: positions[a],
+                b: positions[b],
+                context,
+            });
+        }
+
+        for (i, &(id, _)) in source.vertices.iter().enumerate() {
+            self.flat.vertices.push(FlatVertex {
+                id,
+                pos: positions[i],
+                context,
+            });
+        }
+    }
+
+    fn gather_body(
+        &mut self,
+        model: &Model,
+        body: BodyId,
+        xform: DMat4,
+        owner: Owner,
+        context: u64,
+        path: &mut Vec<DefinitionId>,
+    ) {
+        if let Some(source) = self.source(model, body) {
+            self.add_geometry(&source, xform, context);
+        }
+        for (id, instance) in model.visible_instances(body) {
+            let definition = instance.definition;
+            if path.contains(&definition) {
+                continue;
+            }
+            path.push(definition);
+            let child_owner = match owner {
+                Owner::Root => Owner::Instance(id),
+                Owner::Instance(root) => Owner::Instance(root),
+                Owner::Rest => Owner::Rest,
+            };
+            let child_body = BodyId::Definition(definition);
+            let child_context = self.add_context(child_owner, child_body);
+            let transform = xform * instance.transform;
+            self.gather_body(
+                model,
+                child_body,
+                transform,
+                child_owner,
+                child_context,
+                path,
+            );
+            path.pop();
+        }
+    }
+
+    fn gather_rest(
+        &mut self,
+        model: &Model,
+        body: BodyId,
+        xform: DMat4,
+        context: u64,
+        path: &mut Vec<DefinitionId>,
+    ) {
+        if let Some(source) = self.source(model, body) {
+            self.add_geometry(&source, xform, context);
+        }
+        for (_, instance) in model.visible_instances(body) {
+            let definition = instance.definition;
+            if path.contains(&definition) {
+                continue;
+            }
+            path.push(definition);
+            let child_body = BodyId::Definition(definition);
+            let child_context = self.add_context(Owner::Rest, child_body);
+            let transform = xform * instance.transform;
+            self.gather_rest(model, child_body, transform, child_context, path);
+            path.pop();
+        }
+    }
+
+    fn finish(mut self) -> Flat {
+        self.flat.tree = BoxTree::new(self.boxes);
+        self.flat
     }
 }
 
-fn gather_flat_rest(
-    model: &Model,
-    body: BodyId,
-    xform: DMat4,
-    context: u64,
-    path: &mut Vec<DefinitionId>,
-    flat: &mut Flat,
-) {
-    gather_own_geometry(model, body, xform, Owner::Rest, context, flat);
-    for (_, inst) in model.visible_instances(body) {
-        if path.contains(&inst.definition) {
-            continue;
-        }
-        path.push(inst.definition);
-        let child_context = flat.next_context;
-        flat.next_context += 1;
-        gather_flat_rest(
-            model,
-            BodyId::Definition(inst.definition),
-            xform * inst.transform,
-            child_context,
-            path,
-            flat,
-        );
-        path.pop();
-    }
+fn flatten_context(ctx: &Context) -> Flat {
+    let mut flattener = Flattener::new();
+    let context = flattener.add_context(Owner::Root, BodyId::Root);
+    let source = flattener.source_of(BodyId::Root, ctx);
+    flattener.add_geometry(&source, DMat4::IDENTITY, context);
+    flattener.finish()
 }
 
 fn flatten_in(model: &Model, path: &EditPath, rest: bool) -> Option<Flat> {
     let open_body = path.body(model)?;
     let open_xform = path.transform(model)?;
-    let mut flat = Flat {
-        next_context: 1,
-        ..Flat::default()
-    };
-    let mut def_path = Vec::new();
-    gather_flat_body(
+    let mut flattener = Flattener::new();
+    let context = flattener.add_context(Owner::Root, open_body);
+    flattener.gather_body(
         model,
         open_body,
         DMat4::IDENTITY,
         Owner::Root,
-        0,
-        &mut def_path,
-        &mut flat,
+        context,
+        &mut Vec::new(),
     );
     if rest {
         let to_local = open_xform.inverse();
@@ -822,39 +613,26 @@ fn flatten_in(model: &Model, path: &EditPath, rest: bool) -> Option<Flat> {
         let mut body = BodyId::Root;
         let mut world = DMat4::IDENTITY;
         for &step in &path.steps {
-            let context = flat.next_context;
-            flat.next_context += 1;
-            gather_own_geometry(
-                model,
-                body,
-                to_local * world,
-                Owner::Rest,
-                context,
-                &mut flat,
-            );
-
+            let context = flattener.add_context(Owner::Rest, body);
+            if let Some(source) = flattener.source(model, body) {
+                flattener.add_geometry(&source, to_local * world, context);
+            }
             let b = model.body(body)?;
-            for (id, inst) in model.visible_instances(body) {
+            for (id, instance) in model.visible_instances(body) {
                 if id == step {
                     continue;
                 }
-                let child_context = flat.next_context;
-                flat.next_context += 1;
-                gather_flat_rest(
-                    model,
-                    BodyId::Definition(inst.definition),
-                    to_local * world * inst.transform,
-                    child_context,
-                    &mut Vec::new(),
-                    &mut flat,
-                );
+                let child_body = BodyId::Definition(instance.definition);
+                let child_context = flattener.add_context(Owner::Rest, child_body);
+                let transform = to_local * world * instance.transform;
+                flattener.gather_rest(model, child_body, transform, child_context, &mut Vec::new());
             }
             let instance = b.instance(step)?;
             world *= instance.transform;
             body = BodyId::Definition(instance.definition);
         }
     }
-    Some(flat)
+    Some(flattener.finish())
 }
 
 struct CachedFlatIn {
@@ -886,55 +664,55 @@ fn cached_flat_in(model: &Model, path: &EditPath, rest: bool) -> Option<Rc<Flat>
 }
 
 fn flat_face_t(face: &FlatFace, origin: DVec3, d: DVec3) -> Option<f64> {
-    let plane = face.plane;
-    let denom = d.dot(plane.normal);
-    if denom.abs() < 1e-12 {
-        return None;
-    }
-    let t = -plane.signed_distance(origin) / denom;
-    if !t.is_finite() || t <= 1e-9 {
-        return None;
-    }
+    polygon_ray_t(face.plane, &face.outer, &face.inner, origin, d)
+}
 
-    let hit = origin + d * t;
-    let hit2 = geom::to_plane_2d(&[hit], plane.normal)[0];
-    let outer = geom::to_plane_2d(&face.outer, plane.normal);
-    if !matches!(
-        geom::point_in_polygon_2d(hit2, &outer, 1e-9),
-        Containment::Inside | Containment::Boundary
-    ) {
-        return None;
-    }
-    for hole in &face.inner {
-        let points = geom::to_plane_2d(hole, plane.normal);
-        if geom::point_in_polygon_2d(hit2, &points, 1e-9) == Containment::Inside {
-            return None;
+enum Source<'a> {
+    Model(&'a Model),
+    Bare(&'a Context),
+}
+
+impl<'a> Source<'a> {
+    fn context(&self, flat: &Flat, context: u64) -> Option<&'a Context> {
+        match *self {
+            Source::Model(model) => flat
+                .contexts
+                .get(context as usize)
+                .and_then(|c| model.body(c.body))
+                .map(|b| b.geometry()),
+            Source::Bare(ctx) => (context == 0).then_some(ctx),
         }
     }
-    Some(t)
 }
 
 fn flat_ray_face(flat: &Flat, origin: DVec3, dir: DVec3) -> Option<(&FlatFace, f64)> {
     let d = unit(dir)?;
-    let mut best: Option<(&FlatFace, f64)> = None;
-    for face in &flat.faces {
+    let mut best: Option<(usize, f64)> = None;
+    flat.tree.along_ray(origin, d, f64::INFINITY, |index| {
+        let face = &flat.faces[index];
         let Some(t) = flat_face_t(face, origin, d) else {
-            continue;
+            return ControlFlow::Continue(best.map_or(f64::INFINITY, |(_, bt)| bt));
         };
         let better = match best {
             None => true,
-            Some((best_face, best_t)) => {
+            Some((best_index, best_t)) => {
+                let best_face = &flat.faces[best_index];
                 t < best_t
                     || (t == best_t
-                        && (face.owner, face.context, face.id)
-                            < (best_face.owner, best_face.context, best_face.id))
+                        && (flat.owner(face.context), face.context, face.id)
+                            < (
+                                flat.owner(best_face.context),
+                                best_face.context,
+                                best_face.id,
+                            ))
             }
         };
         if better {
-            best = Some((face, t));
+            best = Some((index, t));
         }
-    }
-    best
+        ControlFlow::Continue(best.map_or(f64::INFINITY, |(_, bt)| bt))
+    });
+    best.map(|(index, t)| (&flat.faces[index], t))
 }
 
 fn flat_is_hidden(
@@ -942,7 +720,8 @@ fn flat_is_hidden(
     probe: &Probe,
     d: DVec3,
     p: DVec3,
-    touching: &BTreeSet<FaceKey>,
+    context: u64,
+    touching: &BTreeSet<FaceId>,
 ) -> bool {
     let s = if probe.parallel {
         p - d * depth(probe, p, d)
@@ -958,24 +737,71 @@ fn flat_is_hidden(
         return false;
     };
     let limit = length - TOL;
-    for face in &flat.faces {
-        if touching.contains(&FaceKey {
-            context: face.context,
-            face: face.id,
-        }) {
-            continue;
+    let mut hidden = false;
+    flat.tree.along_ray(s, view, limit, |index| {
+        let face = &flat.faces[index];
+        if face.context == context && touching.contains(&face.id) {
+            return ControlFlow::Continue(limit);
         }
-        if let Some(t) = flat_face_t(face, s, view)
-            && t < limit
-        {
-            return true;
+        if flat_face_t(face, s, view).is_some_and(|t| t < limit) {
+            hidden = true;
+            return ControlFlow::Break(());
         }
-    }
-    false
+        ControlFlow::Continue(limit)
+    });
+    hidden
 }
 
-fn flat_endpoint_best(flat: &Flat, probe: &Probe, d: DVec3) -> Option<Hit> {
-    let mut best = None;
+fn touching_faces(flat: &Flat, source: &Source, hit: &Hit) -> BTreeSet<FaceId> {
+    match hit.snap {
+        Snap::Endpoint(vertex) => {
+            let mut faces = BTreeSet::new();
+            if let Some(ctx) = source.context(flat, hit.context) {
+                for edge in ctx.edges_of_vertex(vertex) {
+                    for face in ctx.faces_of_edge(edge) {
+                        faces.insert(face);
+                    }
+                }
+            }
+            faces
+        }
+        Snap::Midpoint(edge) | Snap::OnEdge(edge) => source
+            .context(flat, hit.context)
+            .map(|ctx| ctx.faces_of_edge(edge).into_iter().collect())
+            .unwrap_or_default(),
+        _ => BTreeSet::new(),
+    }
+}
+
+fn hit_order(a: &Hit, b: &Hit) -> Ordering {
+    if better(a, b) {
+        Ordering::Less
+    } else if better(b, a) {
+        Ordering::Greater
+    } else {
+        Ordering::Equal
+    }
+}
+
+fn first_visible(
+    flat: &Flat,
+    source: &Source,
+    probe: &Probe,
+    d: DVec3,
+    mut candidates: Vec<Hit>,
+) -> Option<Hit> {
+    candidates.sort_by(hit_order);
+    for hit in candidates {
+        let touching = touching_faces(flat, source, &hit);
+        if !flat_is_hidden(flat, probe, d, hit.point, hit.context, &touching) {
+            return Some(hit);
+        }
+    }
+    None
+}
+
+fn flat_endpoint_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Hit> {
+    let mut candidates = Vec::new();
     for vertex in &flat.vertices {
         let p = vertex.pos;
         let dep = depth(probe, p, d);
@@ -985,27 +811,21 @@ fn flat_endpoint_best(flat: &Flat, probe: &Probe, d: DVec3) -> Option<Hit> {
         let Some(screen) = in_range(probe, p) else {
             continue;
         };
-        if flat_is_hidden(flat, probe, d, p, &vertex.touching) {
-            continue;
-        }
-        consider(
-            &mut best,
-            Hit {
-                snap: Snap::Endpoint(vertex.id),
-                point: p,
-                screen,
-                depth: dep,
-                owner: vertex.owner,
-                context: vertex.context,
-                id: vertex.id.0,
-            },
-        );
+        candidates.push(Hit {
+            snap: Snap::Endpoint(vertex.id),
+            point: p,
+            screen,
+            depth: dep,
+            owner: flat.owner(vertex.context),
+            context: vertex.context,
+            id: vertex.id.0,
+        });
     }
-    best
+    first_visible(flat, source, probe, d, candidates)
 }
 
-fn flat_midpoint_best(flat: &Flat, probe: &Probe, d: DVec3) -> Option<Hit> {
-    let mut best = None;
+fn flat_midpoint_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Hit> {
+    let mut candidates = Vec::new();
     for edge in &flat.edges {
         let p = (edge.a + edge.b) / 2.0;
         let dep = depth(probe, p, d);
@@ -1015,28 +835,21 @@ fn flat_midpoint_best(flat: &Flat, probe: &Probe, d: DVec3) -> Option<Hit> {
         let Some(screen) = in_range(probe, p) else {
             continue;
         };
-        if flat_is_hidden(flat, probe, d, p, &edge.touching) {
-            continue;
-        }
-        consider(
-            &mut best,
-            Hit {
-                snap: Snap::Midpoint(edge.id),
-                point: p,
-                screen,
-                depth: dep,
-                owner: edge.owner,
-                context: edge.context,
-                id: edge.id.0,
-            },
-        );
+        candidates.push(Hit {
+            snap: Snap::Midpoint(edge.id),
+            point: p,
+            screen,
+            depth: dep,
+            owner: flat.owner(edge.context),
+            context: edge.context,
+            id: edge.id.0,
+        });
     }
-    best
+    first_visible(flat, source, probe, d, candidates)
 }
 
-fn flat_center_best(flat: &Flat, probe: &Probe, d: DVec3) -> Option<Hit> {
-    let mut best = None;
-    let empty = BTreeSet::new();
+fn flat_center_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Hit> {
+    let mut candidates = Vec::new();
     for (i, &p) in probe.centers.iter().enumerate() {
         let dep = depth(probe, p, d);
         if dep.is_nan() || dep <= 0.0 {
@@ -1045,27 +858,21 @@ fn flat_center_best(flat: &Flat, probe: &Probe, d: DVec3) -> Option<Hit> {
         let Some(screen) = in_range(probe, p) else {
             continue;
         };
-        if flat_is_hidden(flat, probe, d, p, &empty) {
-            continue;
-        }
-        consider(
-            &mut best,
-            Hit {
-                snap: Snap::Center(i),
-                point: p,
-                screen,
-                depth: dep,
-                owner: Owner::Root,
-                context: 0,
-                id: i as u64,
-            },
-        );
+        candidates.push(Hit {
+            snap: Snap::Center(i),
+            point: p,
+            screen,
+            depth: dep,
+            owner: Owner::Root,
+            context: 0,
+            id: i as u64,
+        });
     }
-    best
+    first_visible(flat, source, probe, d, candidates)
 }
 
-fn flat_on_edge_best(flat: &Flat, probe: &Probe, d: DVec3) -> Option<Hit> {
-    let mut best = None;
+fn flat_on_edge_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Hit> {
+    let mut candidates = Vec::new();
     for edge in &flat.edges {
         let Some(p) = segment_point_nearest_ray(edge.a, edge.b, probe.origin, d) else {
             continue;
@@ -1077,29 +884,22 @@ fn flat_on_edge_best(flat: &Flat, probe: &Probe, d: DVec3) -> Option<Hit> {
         let Some(screen) = in_range(probe, p) else {
             continue;
         };
-        if flat_is_hidden(flat, probe, d, p, &edge.touching) {
-            continue;
-        }
-        consider(
-            &mut best,
-            Hit {
-                snap: Snap::OnEdge(edge.id),
-                point: p,
-                screen,
-                depth: dep,
-                owner: edge.owner,
-                context: edge.context,
-                id: edge.id.0,
-            },
-        );
+        candidates.push(Hit {
+            snap: Snap::OnEdge(edge.id),
+            point: p,
+            screen,
+            depth: dep,
+            owner: flat.owner(edge.context),
+            context: edge.context,
+            id: edge.id.0,
+        });
     }
-    best
+    first_visible(flat, source, probe, d, candidates)
 }
 
-fn flat_on_axis_best(flat: &Flat, probe: &Probe, d: DVec3) -> Option<Hit> {
+fn flat_on_axis_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Hit> {
     let anchor = probe.anchor?;
-    let mut best = None;
-    let empty = BTreeSet::new();
+    let mut candidates = Vec::new();
     for (i, &axis) in probe.axes.iter().enumerate() {
         if d.cross(axis).length() < 1e-9 {
             continue;
@@ -1115,76 +915,28 @@ fn flat_on_axis_best(flat: &Flat, probe: &Probe, d: DVec3) -> Option<Hit> {
         let Some(screen) = in_range(probe, p) else {
             continue;
         };
-        if flat_is_hidden(flat, probe, d, p, &empty) {
-            continue;
-        }
-        consider(
-            &mut best,
-            Hit {
-                snap: Snap::OnAxis(i),
-                point: p,
-                screen,
-                depth: dep,
-                owner: Owner::Root,
-                context: 0,
-                id: i as u64,
-            },
-        );
-    }
-    best
-}
-
-fn flat_point_categories(flat: &Flat, probe: &Probe, d: DVec3) -> Option<Hit> {
-    flat_endpoint_best(flat, probe, d)
-        .or_else(|| flat_midpoint_best(flat, probe, d))
-        .or_else(|| flat_center_best(flat, probe, d))
-}
-
-/// Like [`pick`], for the root body of `model` including the geometry inside instances (at any
-/// depth, with their transforms). A hit inside an instance is reported as the root-level
-/// instance that holds it, `Entity::Instance`.
-///
-/// Behaviour: `docs/specs/m2-pick-imported.md`.
-pub fn pick_model(model: &Model, probe: &Probe) -> Option<Entity> {
-    if model.visible_instances(BodyId::Root).next().is_none() {
-        return pick(model.root().geometry(), probe);
-    }
-    let d = valid_probe(probe)?;
-    let flat = cached_flat(model);
-    if let Some(Hit {
-        snap: Snap::OnEdge(edge),
-        owner,
-        ..
-    }) = flat_on_edge_best(&flat, probe, d)
-    {
-        return Some(match owner {
-            Owner::Root => Entity::Edge(edge),
-            Owner::Instance(id) => Entity::Instance(id),
-            Owner::Rest => return None,
+        candidates.push(Hit {
+            snap: Snap::OnAxis(i),
+            point: p,
+            screen,
+            depth: dep,
+            owner: Owner::Root,
+            context: 0,
+            id: i as u64,
         });
     }
-    flat_ray_face(&flat, probe.origin, d).map(|(face, _)| match face.owner {
-        Owner::Root => Entity::Face(face.id),
-        Owner::Instance(id) => Entity::Instance(id),
-        Owner::Rest => Entity::Face(face.id),
-    })
+    first_visible(flat, source, probe, d, candidates)
 }
 
-/// Like [`infer`], for the root body of `model` including the geometry inside instances:
-/// endpoints, midpoints, points on edges and on faces there snap like root geometry. Ids in
-/// `Snap` for geometry inside an instance are the ids in the definition's own context; callers
-/// use the kind and the point only.
-///
-/// Behaviour: `docs/specs/m2-pick-imported.md`.
-pub fn infer_model(model: &Model, probe: &Probe) -> Option<Inference> {
-    if model.visible_instances(BodyId::Root).next().is_none() {
-        return infer(model.root().geometry(), probe);
-    }
-    let d = valid_probe(probe)?;
-    let flat = cached_flat(model);
+fn flat_point_categories(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Hit> {
+    flat_endpoint_best(flat, source, probe, d)
+        .or_else(|| flat_midpoint_best(flat, source, probe, d))
+        .or_else(|| flat_center_best(flat, source, probe, d))
+}
 
+fn infer_flat(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Inference> {
     if let (Some(anchor), Some(a)) = (probe.anchor, probe.lock.and_then(unit)) {
-        if let Some(hit) = flat_point_categories(&flat, probe, d) {
+        if let Some(hit) = flat_point_categories(flat, source, probe, d) {
             let point = anchor + a * ((hit.point - anchor).dot(a));
             return Some(inference(probe, hit.snap, point));
         }
@@ -1195,14 +947,14 @@ pub fn infer_model(model: &Model, probe: &Probe) -> Option<Inference> {
         return Some(inference(probe, Snap::Along, point));
     }
 
-    if let Some(hit) = flat_point_categories(&flat, probe, d)
-        .or_else(|| flat_on_edge_best(&flat, probe, d))
-        .or_else(|| flat_on_axis_best(&flat, probe, d))
+    if let Some(hit) = flat_point_categories(flat, source, probe, d)
+        .or_else(|| flat_on_edge_best(flat, source, probe, d))
+        .or_else(|| flat_on_axis_best(flat, source, probe, d))
     {
         return Some(inference(probe, hit.snap, hit.point));
     }
 
-    if let Some((face, t)) = flat_ray_face(&flat, probe.origin, d) {
+    if let Some((face, t)) = flat_ray_face(flat, probe.origin, d) {
         let point = probe.origin + d * t;
         return Some(inference(probe, Snap::OnFace(face.id), point));
     }
@@ -1214,24 +966,12 @@ pub fn infer_model(model: &Model, probe: &Probe) -> Option<Inference> {
     None
 }
 
-/// Like [`pick_model`], for the body open at `path` (`docs/specs/m4-edit-path.md`). The probe
-/// is in the open body's coordinates. The open body's edges and faces are reported as
-/// themselves and geometry inside its instances as the instance of the open body that holds
-/// it. With `rest`, the rest of the model takes part too, and a hit on it gives `None` (a
-/// click outside the open instance). `None` when the path doesn't resolve or its transform
-/// can't be inverted.
-pub fn pick_in(model: &Model, path: &EditPath, rest: bool, probe: &Probe) -> Option<Entity> {
-    if path.is_root() {
-        return pick_model(model, probe);
-    }
-    open_transform(model, path)?;
-    let d = valid_probe(probe)?;
-    let flat = cached_flat_in(model, path, rest)?;
+fn pick_flat(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Entity> {
     if let Some(Hit {
         snap: Snap::OnEdge(edge),
         owner,
         ..
-    }) = flat_on_edge_best(&flat, probe, d)
+    }) = flat_on_edge_best(flat, source, probe, d)
     {
         return match owner {
             Owner::Root => Some(Entity::Edge(edge)),
@@ -1239,11 +979,54 @@ pub fn pick_in(model: &Model, path: &EditPath, rest: bool, probe: &Probe) -> Opt
             Owner::Rest => None,
         };
     }
-    flat_ray_face(&flat, probe.origin, d).and_then(|(face, _)| match face.owner {
+    flat_ray_face(flat, probe.origin, d).and_then(|(face, _)| match flat.owner(face.context) {
         Owner::Root => Some(Entity::Face(face.id)),
         Owner::Instance(id) => Some(Entity::Instance(id)),
         Owner::Rest => None,
     })
+}
+
+fn infer_at(model: &Model, path: &EditPath, rest: bool, probe: &Probe) -> Option<Inference> {
+    open_transform(model, path)?;
+    let d = valid_probe(probe)?;
+    let flat = cached_flat_in(model, path, rest)?;
+    infer_flat(&flat, &Source::Model(model), probe, d)
+}
+
+fn pick_at(model: &Model, path: &EditPath, rest: bool, probe: &Probe) -> Option<Entity> {
+    open_transform(model, path)?;
+    let d = valid_probe(probe)?;
+    let flat = cached_flat_in(model, path, rest)?;
+    pick_flat(&flat, &Source::Model(model), probe, d)
+}
+
+/// Like [`pick`], for the root body of `model` including the geometry inside instances (at any
+/// depth, with their transforms). A hit inside an instance is reported as the root-level
+/// instance that holds it, `Entity::Instance`.
+///
+/// Behaviour: `docs/specs/m2-pick-imported.md`.
+pub fn pick_model(model: &Model, probe: &Probe) -> Option<Entity> {
+    pick_at(model, &EditPath::root(), false, probe)
+}
+
+/// Like [`infer`], for the root body of `model` including the geometry inside instances:
+/// endpoints, midpoints, points on edges and on faces there snap like root geometry. Ids in
+/// `Snap` for geometry inside an instance are the ids in the definition's own context; callers
+/// use the kind and the point only.
+///
+/// Behaviour: `docs/specs/m2-pick-imported.md`.
+pub fn infer_model(model: &Model, probe: &Probe) -> Option<Inference> {
+    infer_at(model, &EditPath::root(), false, probe)
+}
+
+/// Like [`pick_model`], for the body open at `path` (`docs/specs/m4-edit-path.md`). The probe
+/// is in the open body's coordinates. The open body's edges and faces are reported as
+/// themselves and geometry inside its instances as the instance of the open body that holds
+/// it. With `rest`, the rest of the model takes part too, and a hit on it gives `None` (a
+/// click outside the open instance). `None` when the path doesn't resolve or its transform
+/// can't be inverted.
+pub fn pick_in(model: &Model, path: &EditPath, rest: bool, probe: &Probe) -> Option<Entity> {
+    pick_at(model, path, rest, probe)
 }
 
 struct MaterialHit {
@@ -1432,42 +1215,7 @@ pub fn material_in(
 /// placed where it shows. `None` when the path doesn't resolve or its transform can't be
 /// inverted.
 pub fn infer_in(model: &Model, path: &EditPath, rest: bool, probe: &Probe) -> Option<Inference> {
-    if path.is_root() {
-        return infer_model(model, probe);
-    }
-    open_transform(model, path)?;
-    let d = valid_probe(probe)?;
-    let flat = cached_flat_in(model, path, rest)?;
-
-    if let (Some(anchor), Some(a)) = (probe.anchor, probe.lock.and_then(unit)) {
-        if let Some(hit) = flat_point_categories(&flat, probe, d) {
-            let point = anchor + a * ((hit.point - anchor).dot(a));
-            return Some(inference(probe, hit.snap, point));
-        }
-        let point = match line_param(anchor, a, probe.origin, d) {
-            Some(s) if d.cross(a).length() >= 1e-9 => anchor + a * s,
-            _ => anchor,
-        };
-        return Some(inference(probe, Snap::Along, point));
-    }
-
-    if let Some(hit) = flat_point_categories(&flat, probe, d)
-        .or_else(|| flat_on_edge_best(&flat, probe, d))
-        .or_else(|| flat_on_axis_best(&flat, probe, d))
-    {
-        return Some(inference(probe, hit.snap, hit.point));
-    }
-
-    if let Some((face, t)) = flat_ray_face(&flat, probe.origin, d) {
-        let point = probe.origin + d * t;
-        return Some(inference(probe, Snap::OnFace(face.id), point));
-    }
-
-    if let Some(point) = ground_point(probe, d) {
-        return Some(inference(probe, Snap::Ground, point));
-    }
-
-    None
+    infer_at(model, path, rest, probe)
 }
 
 /// The open body and its world transform, unless the path doesn't resolve or the transform

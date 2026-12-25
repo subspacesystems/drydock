@@ -26,6 +26,7 @@
 
 pub mod background;
 pub mod board;
+mod boxtree;
 pub mod click;
 pub mod component;
 pub mod copy;
