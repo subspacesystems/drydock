@@ -7,6 +7,7 @@
 
 #![cfg(unix)]
 
+use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -166,7 +167,7 @@ fn cleans_tests_then_reports_the_workspace_without_vendor() {
     assert_eq!(
         log[2],
         format!(
-            "cargo llvm-cov report --lcov --output-path {}/lcov.info --ignore-filename-regex /vendor/",
+            "cargo llvm-cov report --failure-mode all --lcov --output-path {}/lcov.info --ignore-filename-regex /vendor/",
             out.display()
         )
     );
@@ -360,4 +361,169 @@ fn workflow_actions_are_pinned_to_commits() {
 #[test]
 fn contributing_names_the_script() {
     assert!(read(&repo().join("CONTRIBUTING.md")).contains("packaging/coverage.sh"));
+}
+
+// ---- a failure shows without a login (docs/specs/m17-coverage-fix.md) -------------------------
+
+/// The `run` script of the workflow step called `name`.
+fn step_script(name: &str) -> String {
+    let w = workflow();
+    let head = format!("      - name: {name}");
+    let mut lines = w.lines().skip_while(|l| l.trim_end() != head).skip(1);
+    let run = lines
+        .by_ref()
+        .take_while(|l| !l.starts_with("      - "))
+        .find_map(|l| l.trim_start().strip_prefix("run:"))
+        .unwrap_or_else(|| panic!("step `{name}` with a `run`"))
+        .trim();
+    let script = if run == "|" {
+        lines
+            .take_while(|l| l.is_empty() || l.starts_with("          "))
+            .map(|l| l.get(10..).unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        run.to_string()
+    };
+    assert!(!script.contains("${{"), "{script}");
+    script
+}
+
+/// A scratch `app/` with a stand-in `xvfb-run` that prints `out` to stdout, then `err` to
+/// stderr, and exits with `$STUB_STATUS`.
+struct Steps {
+    root: PathBuf,
+}
+
+impl Steps {
+    fn new(name: &str, out: &str, err: &str) -> Steps {
+        let root = std::env::temp_dir().join(format!(
+            "drydock-coverage-steps-{}-{name}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        for dir in ["app/target/coverage", "bin", "tmp"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        fs::write(root.join("out"), out).unwrap();
+        fs::write(root.join("err"), err).unwrap();
+        fs::write(root.join("summary"), "").unwrap();
+        let stub = root.join("bin/xvfb-run");
+        fs::write(
+            &stub,
+            "#!/usr/bin/env bash\necho \"$*\" > \"$STUB_DIR/args\"\ncat \"$STUB_DIR/out\"\n\
+             cat \"$STUB_DIR/err\" >&2\nexit \"${STUB_STATUS:-0}\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+        Steps { root }
+    }
+
+    /// Runs a workflow step's script as the runner does, in `app/`.
+    fn run(&self, step: &str, status: i32) -> Output {
+        let path = format!(
+            "{}:{}",
+            self.root.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        Command::new("bash")
+            .args(["-e", "-c", &step_script(step)])
+            .current_dir(self.root.join("app"))
+            .env("PATH", path)
+            .env("RUNNER_TEMP", self.root.join("tmp"))
+            .env("GITHUB_STEP_SUMMARY", self.root.join("summary"))
+            .env("STUB_DIR", &self.root)
+            .env("STUB_STATUS", status.to_string())
+            .output()
+            .unwrap()
+    }
+
+    fn summary(&self) -> String {
+        read(&self.root.join("summary"))
+    }
+}
+
+impl Drop for Steps {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn annotations(o: &Output) -> Vec<String> {
+    String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .filter(|l| l.starts_with("::error"))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn the_coverage_step_logs_outside_the_artifact_and_keeps_the_status() {
+    let steps = Steps::new("status", "from stdout\n", "from stderr\n");
+    for status in [0, 7] {
+        let o = steps.run("coverage", status);
+        assert_eq!(o.status.code(), Some(status), "{}", text(&o));
+        assert!(text(&o).contains("from stdout"), "still in the job log");
+        assert!(text(&o).contains("from stderr"), "still in the job log");
+    }
+    assert!(read(&steps.root.join("args")).contains("packaging/coverage.sh"));
+    let log = read(&steps.root.join("tmp/coverage.log"));
+    assert!(
+        log.contains("from stdout") && log.contains("from stderr"),
+        "{log}"
+    );
+    let kept: Vec<_> = fs::read_dir(steps.root.join("app/target/coverage"))
+        .unwrap()
+        .collect();
+    assert!(kept.is_empty(), "{kept:?}");
+}
+
+#[test]
+fn without_a_report_the_end_of_the_output_is_an_annotation() {
+    let out: String = (1..=100).map(|i| format!("out {i:03}\n")).collect();
+    let err = "\x1b[1m\x1b[31merror\x1b[0m: no profile can be merged\nat 50% done\r\n";
+    let steps = Steps::new("annotation", &out, err);
+    steps.run("coverage", 1);
+    let o = steps.run("Coverage summary", 0);
+    assert!(o.status.success(), "{}", text(&o));
+    let found = annotations(&o);
+    assert_eq!(found.len(), 1, "{}", text(&o));
+    let a = &found[0];
+    assert!(a.starts_with("::error::"), "{a}");
+    assert!(a.contains("out 090%0Aout 091"), "{a}");
+    assert!(
+        a.contains("error: no profile can be merged%0Aat 50%25 done"),
+        "{a}"
+    );
+    assert!(!a.contains("out 050"), "only the end: {a}");
+    assert!(!a.contains('\x1b') && !a.contains('\r'), "{a:?}");
+}
+
+#[test]
+fn with_a_report_there_is_a_summary_and_no_annotation() {
+    let steps = Steps::new("summary", "all good\n", "");
+    steps.run("coverage", 0);
+    fs::write(
+        steps.root.join("app/target/coverage/report.txt"),
+        "  50.0%  1/2  TOTAL\n",
+    )
+    .unwrap();
+    let o = steps.run("Coverage summary", 0);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(annotations(&o).is_empty(), "{}", text(&o));
+    assert!(
+        steps.summary().contains("50.0%  1/2  TOTAL"),
+        "{}",
+        steps.summary()
+    );
+}
+
+#[test]
+fn without_any_output_there_is_still_an_annotation() {
+    let steps = Steps::new("nothing", "", "");
+    let o = steps.run("Coverage summary", 0);
+    assert!(o.status.success(), "{}", text(&o));
+    let found = annotations(&o);
+    assert_eq!(found.len(), 1, "{}", text(&o));
+    assert!(found[0].starts_with("::error::"), "{found:?}");
 }
