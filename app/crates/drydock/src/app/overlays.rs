@@ -316,7 +316,7 @@ fn overlay_style(style: overlay::Style, theme: look::Theme) -> (Color32, f32) {
         overlay::Style::HandleGrabbed => (Color32::from_rgb(255, 255, 255), 2.0),
         overlay::Style::ProtractorRing => (Color32::from_rgb(120, 200, 210), 1.5),
         overlay::Style::ProtractorTick => (Color32::from_rgb(120, 200, 210), 1.0),
-        overlay::Style::ProtractorArm => (Color32::from_rgb(220, 240, 245), 1.5),
+        overlay::Style::ProtractorArm => (Color32::from_rgb(220, 240, 245), 2.0),
         overlay::Style::Guide => (Color32::from_rgb(160, 160, 160), 1.0),
         overlay::Style::GuidePoint => (Color32::from_rgb(220, 220, 220), 1.0),
         overlay::Style::Selected | overlay::Style::SelectedFace => (ACCENT_COLOR, 3.0),
