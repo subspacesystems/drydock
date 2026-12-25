@@ -14,7 +14,8 @@ use std::sync::OnceLock;
 
 use drydock::window_icon::APP_ID;
 
-const BIN: &str = env!("CARGO_BIN_EXE_drydock");
+mod pkg_common;
+use pkg_common::{NO_COMPRESS, stand_in};
 
 fn packaging() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/linux")
@@ -44,6 +45,7 @@ fn build(cwd: &Path, home: &Path, args: &[&str]) -> Output {
     Command::new("bash")
         .current_dir(cwd)
         .env("HOME", home)
+        .env(NO_COMPRESS, "1")
         .arg(packaging().join("build-rpm.sh"))
         .args(args)
         .output()
@@ -80,7 +82,7 @@ fn built_with_guide() -> &'static Built {
             &home,
             &[
                 "--binary",
-                BIN,
+                stand_in(),
                 "--version",
                 "1.2.3",
                 "--release",
@@ -197,7 +199,7 @@ fn owner_modes_and_digests_come_from_the_staged_tree() {
         return;
     }
     let b = built_with_guide();
-    let sum = Command::new("sha256sum").arg(BIN).output().unwrap();
+    let sum = Command::new("sha256sum").arg(stand_in()).output().unwrap();
     let bin_sum = String::from_utf8_lossy(&sum.stdout)
         .split_whitespace()
         .next()
@@ -333,7 +335,7 @@ fn building_leaves_nothing_behind_and_works_without_a_guide() {
         &home,
         &[
             "--binary",
-            BIN,
+            stand_in(),
             "--version",
             "0.9.0",
             "--out",
@@ -364,7 +366,7 @@ fn building_leaves_nothing_behind_and_works_without_a_guide() {
         &home,
         &[
             "--binary",
-            BIN,
+            stand_in(),
             "--version",
             "0.9.0",
             "--out",
@@ -386,18 +388,29 @@ fn bad_calls_fail_with_the_right_status_and_write_nothing() {
     let missing = dir.join("nope");
     let cases: Vec<(Vec<&str>, i32)> = vec![
         (vec![], 2),
-        (vec!["--binary", BIN, "--out", o], 2), // no version
-        (vec!["--binary", BIN, "--version", "1.2.3"], 2), // no out
-        (vec!["--version", "1.2.3", "--out", o], 2), // no binary
-        (
-            vec!["--binary", BIN, "--version", "1.2", "--out", o, "--bogus"],
-            2,
-        ),
-        (vec!["--binary", BIN, "--version", "1.2.x", "--out", o], 2),
+        (vec!["--binary", stand_in(), "--out", o], 2), // no version
+        (vec!["--binary", stand_in(), "--version", "1.2.3"], 2), // no out
+        (vec!["--version", "1.2.3", "--out", o], 2),   // no binary
         (
             vec![
                 "--binary",
-                BIN,
+                stand_in(),
+                "--version",
+                "1.2",
+                "--out",
+                o,
+                "--bogus",
+            ],
+            2,
+        ),
+        (
+            vec!["--binary", stand_in(), "--version", "1.2.x", "--out", o],
+            2,
+        ),
+        (
+            vec![
+                "--binary",
+                stand_in(),
                 "--version",
                 "1.2.3",
                 "--out",
@@ -407,7 +420,7 @@ fn bad_calls_fail_with_the_right_status_and_write_nothing() {
             ],
             2,
         ),
-        (vec!["--binary", BIN, "--version"], 2),
+        (vec!["--binary", stand_in(), "--version"], 2),
         (
             vec![
                 "--binary",
@@ -422,7 +435,7 @@ fn bad_calls_fail_with_the_right_status_and_write_nothing() {
         (
             vec![
                 "--binary",
-                BIN,
+                stand_in(),
                 "--version",
                 "1.2.3",
                 "--out",
@@ -533,7 +546,7 @@ echo fake > "$top/RPMS/x86_64/drydock-0.9.0-1.x86_64.rpm"
         .env("HOME", &home)
         .env("PATH", path)
         .arg(packaging().join("build-rpm.sh"))
-        .args(["--binary", BIN, "--version", "0.9.0", "--out"])
+        .args(["--binary", stand_in(), "--version", "0.9.0", "--out"])
         .arg(&out)
         .output()
         .expect("bash runs");
