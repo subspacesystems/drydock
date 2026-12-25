@@ -58,7 +58,10 @@ test_status=0
 "$cargo" llvm-cov --no-report --workspace --no-fail-fast || test_status=$?
 
 status=0
-"$cargo" llvm-cov report --lcov --output-path "$out/lcov.info" \
+# --failure-mode all: a killed test can leave a cut-short profile; without it one bad
+# profile fails the whole merge and no report is written. Bad ones are warned about
+# and skipped instead (docs/specs/m17-coverage-fix.md).
+"$cargo" llvm-cov report --failure-mode all --lcov --output-path "$out/lcov.info" \
     --ignore-filename-regex /vendor/ || status=$?
 if [ "$status" -ne 0 ]; then
     exit "$status"
