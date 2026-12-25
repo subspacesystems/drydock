@@ -44,3 +44,20 @@ printed:
 | scene rebuild | 50.923 | 50.379 | 54.007 |
 | scene tint | 3.059 | 2.952 | 3.219 |
 | scene upload | 4.923 | 4.793 | 5.016 |
+
+## After `m17-infer-speed`
+
+Run on 2026-12-24, release build, default 5 samples, full size on the same machine:
+
+| Case | Before (ms) | After (ms) |
+| --- | --: | --: |
+| infer stacked corner | 125.956 | 0.061 |
+| infer stacked edge | 130.845 | 0.786 |
+| infer stacked face | 26.310 | 0.742 |
+| infer stacked ground | 26.875 | 1.925 |
+| infer stacked first | 99.147 | 19.079 |
+| infer placed corner | 17.529 | 0.464 |
+| infer placed edge | 24.826 | 5.066 |
+| infer placed face | 11.974 | 5.111 |
+| infer placed ground | 12.092 | 5.108 |
+| infer placed first | 161.752 | 45.500 |

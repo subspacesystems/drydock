@@ -99,37 +99,30 @@ pub fn infer_timings(size: &Size, samples: usize) -> Vec<Timing> {
     let stacked = stacked(size);
     let placed = placed(size);
     let mut timings = Vec::new();
-    for hover in Hover::ALL {
-        let probe = probe(hover, size);
+    for (name, base) in [("stacked", &stacked), ("placed", &placed)] {
+        for hover in Hover::ALL {
+            let probe = probe(hover, size);
+            timings.push(measure(
+                &format!("infer {name} {}", hover_word(hover)),
+                samples,
+                || {
+                    let model = base.clone();
+                    // Warm the flattened copy's cache, so the samples only time inference.
+                    infer_in(&model, &EditPath::root(), true, &probe);
+                    model
+                },
+                |model| black_box(infer_in(model, &EditPath::root(), true, &probe)),
+            ));
+        }
+        // A fresh clone has a new cache key, so this includes the flattening.
+        let corner = probe(Hover::Corner, size);
         timings.push(measure(
-            &format!("infer stacked {}", hover_word(hover)),
+            &format!("infer {name} first"),
             samples,
-            || stacked.clone(),
-            |model| black_box(infer_in(model, &EditPath::root(), true, &probe)),
+            || base.clone(),
+            |model| black_box(infer_in(model, &EditPath::root(), true, &corner)),
         ));
     }
-    for hover in Hover::ALL {
-        let probe = probe(hover, size);
-        timings.push(measure(
-            &format!("infer placed {}", hover_word(hover)),
-            samples,
-            || {
-                let model = placed.clone();
-                // Warm the flattened copy's cache, so the samples only time inference.
-                infer_in(&model, &EditPath::root(), true, &probe);
-                model
-            },
-            |model| black_box(infer_in(model, &EditPath::root(), true, &probe)),
-        ));
-    }
-    // A fresh clone has a new cache key, so this includes the flattening.
-    let corner = probe(Hover::Corner, size);
-    timings.push(measure(
-        "infer placed first",
-        samples,
-        || placed.clone(),
-        |model| black_box(infer_in(model, &EditPath::root(), true, &corner)),
-    ));
     timings
 }
 
