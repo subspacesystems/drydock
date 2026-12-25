@@ -40,10 +40,7 @@ impl Editor {
 
     pub(super) fn move_push(&mut self, model: &mut Model, view: &Viewport, cursor: DVec2) {
         let (origin, dir) = self.body_ray(view, cursor);
-        self.push_hover = model
-            .body(self.body(model))
-            .and_then(|body| infer::ray_face(body.geometry(), origin, dir))
-            .map(|(face, _)| face);
+        self.push_hover = self.ray_face_at(model, origin, dir).map(|(face, _)| face);
         if self.push.is_none() {
             self.hint = None;
             return;

@@ -2,15 +2,15 @@
 
 The `speed` example (`app/crates/drydock/examples/speed/`) generates large models — the stack
 of grids of `docs/specs/m17-bench.md` — and times the paths that get slow on them: hover
-inference (`infer_in`), drawing one line (`Context::add_edge` and the whole `draw_segments`
-tool step), and what the app does to the scene after an edit (rebuild it, tint the overhangs,
-upload it to the GPU). It prints one row per case with the median, fastest and slowest of the
-samples, in milliseconds.
+inference (`infer_in`), the face under the cursor (`ray_face_in`), drawing one line
+(`Context::add_edge` and the whole `draw_segments` tool step), and what the app does to the
+scene after an edit (rebuild it, tint the overhangs, upload it to the GPU). It prints one row
+per case with the median, fastest and slowest of the samples, in milliseconds.
 
 From `app/`:
 
 ```sh
-cargo run --release -p drydock --example speed -- [--quick] [--samples N] [infer|draw|scene]...
+cargo run --release -p drydock --example speed -- [--quick] [--samples N] [infer|face|draw|scene]...
 ```
 
 `--quick` is the smallest useful run (seconds, even in a debug build), `--samples` the number
@@ -86,3 +86,17 @@ Run on 2026-12-25, release build, default 5 samples, full size on the same machi
 | infer placed parallel | 23.653 | 7.167 |
 
 These four cases include the camera's projection while the other `infer` cases do not.
+
+## After `m17-hover-face`
+
+Run on 2026-12-25, release build, default 5 samples, full size, on the same machine under the
+same load: once on `main`'s kernel (before) and once on this branch's (after).
+
+| Case | Before (ms) | After (ms) |
+| --- | --: | --: |
+| face stacked | 8.832 | 0.003 |
+| face stacked first | 7.972 | 13.120 |
+| face placed | 7.859 | 0.003 |
+| face placed first | 8.090 | 30.147 |
+
+The first move after an edit makes the copy, which inference then shares.
