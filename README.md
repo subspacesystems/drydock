@@ -1,9 +1,9 @@
 # Drydock
 
 Subspace Drydock is a free desktop 3D modeler for buildings, rooms, furniture, products and
-anything else you can draw. You sketch flat shapes and pull them into solids, much like drawing on
-paper with depth, and it is especially good at preparing models for 3D printing. It runs on Windows
-and Linux and is written in Rust.
+anything else you can draw. You sketch flat shapes and extrude them into solids, much like drawing
+on paper with depth, and it is especially good at preparing models for 3D printing. It runs on
+Windows and Linux and is written in Rust.
 
 ![A house with a gable roof, recessed windows, a door and three trees, with afternoon shadows](docs/images/drydock-house.png)
 
@@ -11,39 +11,114 @@ The model in the screenshots is [docs/examples/house.drydock](docs/examples/hous
 
 ## What it does
 
-- **Drawing:** lines, rectangles, circles and arcs (center or three-point) with inference snapping
-  and typed dimensions.
-- **Modeling:** Extrude (push/pull), Move, Rotate, Scale, Flip, Follow Me and Offset; groups and
-  reusable components; tags to show and hide parts of a model.
-- **Materials:** colors and textures, painted onto faces.
-- **Sun and shadows:** set a location, date and time and see the shadows move.
-- **3D printing:** check that a model is a printable solid, repair it, and export STL or 3MF.
-- **Files:** its own `.drydock` format ([docs/format.md](docs/format.md)); imports COLLADA (DAE),
-  STL and 3MF.
-- **Windows updates:** the Windows build finds, verifies and installs new releases itself.
+- **Drawing:** lines, rectangles, circles and arcs (center and three-point), snapping, typed
+  dimensions, and locks to an axis or a plane.
+- **Modeling:** Extrude, Offset, Follow Me, Move and copy, Rotate, Scale and Flip.
+- **Organizing:** groups, reusable components and tags.
+- **Measuring:** the Tape Measure tool with guides, and units and precision.
+- **Woodworking and building:** a stock list of boards and sheets, Board and Panel tools, miter
+  and bevel cuts, and a cut list of parts and materials, counted in sheets and board feet, with
+  CSV export.
+- **Library:** an online library of components, materials and stock, run by Subspace Systems,
+  opened with File > Library or `Ctrl+Shift+L`. Items are copied into your model, and items you
+  have seen before stay usable offline.
+- **Materials:** colors and textures painted onto faces, with texture positioning.
+- **Views:** standard views, perspective or parallel projection, and sun and shadows by place,
+  date and time.
+- **3D printing:** check and repair that a model is a printable solid, print setup, overhang
+  display, fit check, grow or shrink by a clearance, raised or cut-in 3D text, and STL and 3MF
+  export.
+- **Files:** its own `.drydock` format ([docs/format.md](docs/format.md)); opens and imports
+  COLLADA (DAE), STL and 3MF.
+- **Updates:** on Windows the program checks for new releases (this can be turned off) and
+  installs one when you press Download and update; on Linux, install the newer package.
 
 ![The Shadows panel: time of day, date, light and dark](docs/images/drydock-shadows.png)
 
-A user guide ships with the program (Help > User Guide, F1); its source is in
-[docs/guide](docs/guide/welcome.md).
+## User guide
+
+The user guide ships with the program: open it with Help > User Guide or press F1. Its pages are:
+
+- [Welcome](docs/guide/welcome.md)
+- [The Drydock window](docs/guide/window.md)
+- [Moving around](docs/guide/navigation.md)
+- [Selecting](docs/guide/selecting.md)
+- [Drawing](docs/guide/drawing.md)
+- [Extrude](docs/guide/extrude.md)
+- [Moving, rotating and scaling](docs/guide/modify.md)
+- [Measuring and units](docs/guide/measuring.md)
+- [Groups and components](docs/guide/groups.md)
+- [Cut List](docs/guide/cut-list.md)
+- [Stock](docs/guide/stock.md)
+- [Library](docs/guide/library.md)
+- [Materials and painting](docs/guide/materials.md)
+- [Files, import and export](docs/guide/files.md)
+- [3D printing](docs/guide/printing.md)
+- [Keyboard shortcuts](docs/guide/shortcuts.md)
+- [Updates](docs/guide/updates.md)
+- [Drydock on Linux](docs/guide/linux.md)
 
 ## Status
 
 Drydock is beta software. The features above work and are tested, but expect rough edges, and keep
 copies of models you care about. Bug reports are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
-## Download
+## Install
 
 Get the latest version from the
-[releases page](https://github.com/subspacesystems/drydock/releases/latest):
+[releases page](https://github.com/subspacesystems/drydock/releases/latest). In the commands
+below, `X.Y.Z` stands for the version number.
 
-- **Windows:** `drydock-X.Y.Z-setup.exe`. The installed program keeps itself up to date.
-  It's signed by Subspace Systems LLC. [app/packaging/INSTALL.md](app/packaging/INSTALL.md)
-  explains how to check the download and what to expect from Windows SmartScreen.
-- **Linux (x86-64):** `drydock-X.Y.Z-linux-x86_64.tar.gz`. Unpack it and run `./drydock`. Or build
-  from source (below).
+### Windows
 
-Each release lists SHA-256 checksums in `SHA256SUMS`.
+Download and run `drydock-X.Y.Z-setup.exe`. Running a newer installer upgrades in place. To remove
+Drydock, open Settings > Apps and remove "Subspace Drydock". The installer is signed by Subspace
+Systems LLC. Windows SmartScreen may still warn for a while: choose More info, check that the
+publisher is Subspace Systems LLC, then choose Run anyway.
+
+To check your download, run:
+
+```powershell
+Get-FileHash .\drydock-X.Y.Z-setup.exe -Algorithm SHA256
+```
+
+and compare the result with `SHA256SUMS` in the release.
+
+### Ubuntu 24.04 or newer, Debian
+
+```sh
+sudo apt install ./drydock_X.Y.Z_amd64.deb
+```
+
+To remove Drydock: `sudo apt remove drydock`.
+
+### Fedora
+
+```sh
+sudo dnf install ./drydock-X.Y.Z-1.x86_64.rpm
+```
+
+To remove Drydock: `sudo dnf remove drydock`.
+
+### openSUSE
+
+```sh
+sudo zypper install ./drydock-X.Y.Z-1.x86_64.rpm
+```
+
+To remove Drydock: `sudo zypper remove drydock`.
+
+### Other Linux (x86-64)
+
+Unpack `drydock-X.Y.Z-linux-x86_64.tar.gz` and run `./drydock` from the unpacked folder. To remove
+Drydock, delete the folder; [docs/guide/linux.md](docs/guide/linux.md) explains the menu entry and
+icons it creates.
+
+- **Checking a Linux download:** with `SHA256SUMS` in the same folder,
+  `sha256sum -c --ignore-missing SHA256SUMS` must report `OK` for your file.
+- **Upgrading on Linux:** install the newer package the same way. Models and settings are kept.
+
+For more detail, see [app/packaging/INSTALL.md](app/packaging/INSTALL.md).
 
 ## Build from source
 
