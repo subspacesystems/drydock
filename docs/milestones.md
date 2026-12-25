@@ -606,6 +606,9 @@ No new features: behaviour, file format and UI stay as they are. A refactor task
 | `m17-readme` | Bring the README up to date (#69): install per package, the library, cut lists and stock; a test that fails when it falls behind the guide's pages or the release's files | |
 | `m17-test-packaging` | Faster package tests (#72): the deb and rpm tests package a small stand-in program without compression instead of the full debug build | |
 | `m17-test-nextest` | The tests also pass under cargo-nextest (#72): each test in its own process, window tests one at a time | `m17-test-packaging` |
+| `m17-test-corpus-split` | The slowest test (#72), the corpus silhouette comparison, split into one test per model so they run side by side; nextest lists the slow tests at the end of a run | `m17-test-nextest` |
+| `m17-test-merge-kernel` | The kernel's 129 test programs become one (#72), so they link once; a test fails when a test file is left out | `m17-test-nextest` |
+| `m17-test-merge-app` | The app's test programs become one (#72), except window tests and tests that need their own process; the macOS test script follows | `m17-test-merge-kernel` |
 
 Done when: every row has merged; no source file in our own crates (vendored code aside) is over 2,500 lines, except where a later planning round records why; coverage is reported before and after and is higher after; the timings show what got faster; and in the real window, drawing, push/pull, move, open, save and the menus work as before.
 
