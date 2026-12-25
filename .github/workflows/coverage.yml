@@ -66,7 +66,9 @@ jobs:
       - name: coverage
         env:
           DRYDOCK_GUI_TESTS: "1"
-        run: xvfb-run -a -s "-screen 0 1280x800x24" packaging/coverage.sh
+        run: |
+          set -o pipefail
+          xvfb-run -a -s "-screen 0 1280x800x24" packaging/coverage.sh 2>&1 | tee "$RUNNER_TEMP/coverage.log"
       # A failing test still leaves the report behind.
       - name: Upload coverage report
         if: ${{ !cancelled() }}
@@ -85,4 +87,17 @@ jobs:
               cat target/coverage/report.txt
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+          elif [ -f "$RUNNER_TEMP/coverage.log" ]; then
+            # A run's log needs a login; its annotations don't. One line: strip
+            # colour codes, escape %, drop CRs, join the lines with %0A.
+            esc=$'\033'
+            cr=$'\r'
+            msg=$(tail -n 20 "$RUNNER_TEMP/coverage.log" \
+              | sed "s/${esc}\\[[0-9;]*m//g" \
+              | sed 's/%/%25/g' \
+              | sed "s/${cr}//g" \
+              | awk '{ printf "%s%s", (NR > 1 ? "%0A" : ""), $0 } END { print "" }')
+            printf '::error::%s\n' "$msg"
+          else
+            printf '::error::%s\n' 'no coverage output: the coverage step left no log'
           fi
