@@ -130,7 +130,8 @@ impl Editor {
             return None;
         }
         let (origin, dir) = self.body_ray(view, cursor);
-        let project = |p: DVec3| view.project(self.to_world(p));
+        let projector = view.projector();
+        let project = |p: DVec3| projector.project(self.to_world(p));
         let centers: [DVec3; 0] = [];
         let axes = self.body_axes();
         let probe = Probe {

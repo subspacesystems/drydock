@@ -7,16 +7,18 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use drydock::document::Document;
+use drydock::editor::SNAP_RADIUS_PX;
 use drydock::fit_check::display_scene;
 use drydock_dae::RestView;
 use drydock_kernel::editpath::EditPath;
-use drydock_kernel::infer::infer_in;
+use drydock_kernel::infer::{Probe, infer_in};
 use drydock_kernel::model::{BodyId, Model, ModelEdit, UndoStack};
 use drydock_kernel::tools::{Target, draw_segments};
 use drydock_kernel::units::Unit;
 use drydock_render::Renderer;
+use glam::DVec3;
 
-use crate::models::{Hover, Size, long_line, placed, probe, short_line, stacked};
+use crate::models::{Hover, Size, camera_view, long_line, placed, probe, short_line, stacked};
 
 /// Overhang angle for the tint case, degrees.
 const OVERHANG_DEGREES: f64 = 45.0;
@@ -122,6 +124,37 @@ pub fn infer_timings(size: &Size, samples: usize) -> Vec<Timing> {
             || base.clone(),
             |model| black_box(infer_in(model, &EditPath::root(), true, &corner)),
         ));
+    }
+    for (name, base) in [("stacked", &stacked), ("placed", &placed)] {
+        for (word, parallel) in [("perspective", false), ("parallel", true)] {
+            let (view, cursor) = camera_view(size, parallel);
+            let projector = view.projector();
+            let project = |p: DVec3| projector.project(p);
+            let (origin, dir) = view.ray(cursor);
+            let centers: [DVec3; 0] = [];
+            let probe = Probe {
+                cursor,
+                origin,
+                dir,
+                parallel,
+                project: &project,
+                radius: SNAP_RADIUS_PX,
+                anchor: None,
+                axes: [DVec3::X, DVec3::Y, DVec3::Z],
+                centers: &centers,
+                lock: None,
+            };
+            timings.push(measure(
+                &format!("infer {name} {word}"),
+                samples,
+                || {
+                    let model = base.clone();
+                    infer_in(&model, &EditPath::root(), true, &probe);
+                    model
+                },
+                |model| black_box(infer_in(model, &EditPath::root(), true, &probe)),
+            ));
+        }
     }
     timings
 }

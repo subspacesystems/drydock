@@ -91,14 +91,21 @@ impl Default for Camera {
 /// projecting many points. See `Camera::projector` (`docs/specs/m17-hover-camera.md`).
 #[derive(Clone, Copy, Debug)]
 pub struct Projector {
-    _private: (),
+    eye: DVec3,
+    forward: DVec3,
+    perspective: bool,
+    matrix: DMat4,
 }
 
 impl Projector {
     /// The same result as `Camera::project` with the projector's camera and aspect.
     pub fn project(&self, p: DVec3) -> Option<(DVec2, f64)> {
-        let _ = (self, p);
-        unimplemented!("m17-hover-camera")
+        let depth = (p - self.eye).dot(self.forward);
+        if self.perspective && depth <= 0.0 {
+            return None;
+        }
+        let clip = self.matrix * DVec4::new(p.x, p.y, p.z, 1.0);
+        Some((DVec2::new(clip.x / clip.w, clip.y / clip.w), depth))
     }
 }
 
@@ -162,21 +169,18 @@ impl Camera {
     /// World point to NDC (x, y) and view depth (distance along forward). `None` when
     /// the point is behind a perspective camera.
     pub fn project(&self, p: DVec3, aspect: f64) -> Option<(DVec2, f64)> {
-        let (forward, _, _) = self.basis();
-        let depth = (p - self.eye()).dot(forward);
-        if self.projection == Projection::Perspective && depth <= 0.0 {
-            return None;
-        }
-        let clip = self.projection_matrix(aspect, None)
-            * self.view_matrix()
-            * DVec4::new(p.x, p.y, p.z, 1.0);
-        Some((DVec2::new(clip.x / clip.w, clip.y / clip.w), depth))
+        self.projector(aspect).project(p)
     }
 
     /// A `Projector` for this camera as it is now, at `aspect`.
     pub fn projector(&self, aspect: f64) -> Projector {
-        let _ = (self, aspect);
-        unimplemented!("m17-hover-camera")
+        let (forward, _, _) = self.basis();
+        Projector {
+            eye: self.eye(),
+            forward,
+            perspective: self.projection == Projection::Perspective,
+            matrix: self.projection_matrix(aspect, None) * self.view_matrix(),
+        }
     }
 
     /// The point on the plane through the target, facing the camera, that appears at

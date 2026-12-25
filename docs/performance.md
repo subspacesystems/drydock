@@ -73,3 +73,16 @@ Run on 2026-12-24, release build, default 5 samples, full size on the same machi
 | infer placed face | 11.974 | 5.111 |
 | infer placed ground | 12.092 | 5.108 |
 | infer placed first | 161.752 | 45.500 |
+
+## After `m17-hover-camera`
+
+Run on 2026-12-25, release build, default 5 samples, full size on the same machine:
+
+| Case | Before (ms) | After (ms) |
+| --- | --: | --: |
+| infer stacked perspective | 5.777 | 1.999 |
+| infer stacked parallel | 5.895 | 1.803 |
+| infer placed perspective | 23.157 | 7.214 |
+| infer placed parallel | 23.653 | 7.167 |
+
+These four cases include the camera's projection while the other `infer` cases do not.
