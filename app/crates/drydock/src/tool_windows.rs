@@ -61,8 +61,8 @@ pub fn cut_list_window(
         dialog.open = false;
         return CutListEvent::None;
     };
-    let table = cut_list_table(model, editor, dialog.selection_only);
-    let (_, can_select) = cut_list_scope(editor, dialog.selection_only);
+    let (scope, can_select) = cut_list_scope(editor, dialog.selection_only);
+    let table = dialog.cache.get(model, &scope, Model::length_format(model));
     cutlist_ui::cut_list_window(ctx, dialog, can_select, &table)
 }
 
