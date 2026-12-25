@@ -694,6 +694,44 @@ pub fn apply_drop(layout: &mut DockLayout, id: PanelId, target: DropTarget, poin
     }
 }
 
+/// Make `rows`, the sizing rows of one column, match the panels `ids` docked in it: when
+/// the count differs every row starts again expanded with weight 1, otherwise the weights
+/// are kept. Each row is then collapsed exactly when its panel is in `layout`.
+pub fn sync_stack_rows(rows: &mut Vec<StackRow>, layout: &DockLayout, ids: &[PanelId]) {
+    let _ = (rows, layout, ids);
+    unimplemented!()
+}
+
+/// Whether a floating panel stored at `stored` and drawn at `drawn` was moved or resized:
+/// its corner or its size is more than 0.5 points off.
+pub fn float_changed(stored: Rect, drawn: Rect) -> bool {
+    let _ = (stored, drawn);
+    unimplemented!()
+}
+
+/// The area tinted while a dragged panel would dock on `side`: that column's rectangle from
+/// `columns` (the columns drawn this frame), or, with no such column, the `EDGE_ZONE` wide
+/// strip along that side of `screen`.
+pub fn drop_tint_rect(side: Side, screen: Rect, columns: &[(Side, Rect)]) -> Rect {
+    let _ = (side, screen, columns);
+    unimplemented!()
+}
+
+/// The vertical middles to give `drop_destination` for the panel `dragged` let go at
+/// `pointer`: those of the other panels docked in the column `drop_side` names, top to
+/// bottom, from their rectangles in `rects` (a panel with none is left out). Empty when the
+/// panel would float.
+pub fn drop_middles(
+    layout: &DockLayout,
+    screen: Rect,
+    pointer: Pos2,
+    dragged: PanelId,
+    rects: &[(PanelId, Rect)],
+) -> Vec<f32> {
+    let _ = (layout, screen, pointer, dragged, rects);
+    unimplemented!()
+}
+
 /// Smallest body (below the header) of an expanded docked panel, in points.
 pub const MIN_BODY: f32 = 60.0;
 
