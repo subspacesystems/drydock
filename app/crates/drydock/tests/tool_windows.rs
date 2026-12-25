@@ -96,6 +96,7 @@ fn cut_harness(model: Option<Model>, open: bool) -> Harness<'static, CutState> {
         dialog: CutListDialog {
             open,
             selection_only: false,
+            ..CutListDialog::default()
         },
         model,
         events: vec![],
