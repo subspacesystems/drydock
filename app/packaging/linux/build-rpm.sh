@@ -15,6 +15,8 @@ Pack the staged Linux file tree into an .rpm with rpmbuild.
   --out DIR       required; where the built .rpm is written
   --release N     package release (digits only; default: 1)
   --guide DIR     a built user guide, passed on to stage.sh
+
+Set DRYDOCK_PKG_NO_COMPRESS=1 (environment) to skip compression; for tests.
 EOF
 }
 
@@ -172,6 +174,10 @@ define_args=(
 )
 if [ -n "$guide" ]; then
     define_args+=(--define "drydock_guide $guide")
+fi
+# Tests can ask for no compression; anything else keeps rpm's default.
+if [ "${DRYDOCK_PKG_NO_COMPRESS:-}" = 1 ]; then
+    define_args+=(--define "_binary_payload w.ufdio")
 fi
 
 env \
