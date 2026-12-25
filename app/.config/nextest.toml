@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Subspace Systems
+
+# Run with: cargo nextest run --workspace
+# cargo-nextest does not run doctests; run them with cargo test --doc --workspace.
+# A new test file that opens a real window goes in the filter below.
+
+[test-groups]
+window = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = """
+binary_id(drydock::dialog_app_id_x11) |
+binary_id(drydock::dialog_fit) |
+binary_id(drydock::dialog_fit_scroll_x11) |
+binary_id(drydock::dialog_keep_position_x11) |
+binary_id(drydock::dialog_modal_x11) |
+binary_id(drydock::dialog_parent_x11) |
+binary_id(drydock::dialog_sun) |
+binary_id(drydock::dialog_window) |
+binary_id(drydock::files_window_x11) |
+binary_id(drydock::floating_panels) |
+binary_id(drydock::library_repaint_x11) |
+binary_id(drydock::menu_close_outside) |
+binary_id(drydock::menu_popups) |
+binary_id(drydock::modal_window_x11) |
+binary_id(drydock::popup_window) |
+binary_id(drydock::popup_window_x11) |
+binary_id(drydock::submenu_popups) |
+binary_id(drydock::title_fresh_doc) |
+binary_id(drydock::unsaved_save_x11) |
+binary_id(drydock::window_text_focus_x11)
+"""
+test-group = "window"
+threads-required = "num-test-threads"
