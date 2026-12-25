@@ -685,11 +685,19 @@ impl<'a> Source<'a> {
     }
 }
 
-fn flat_ray_face(flat: &Flat, origin: DVec3, dir: DVec3) -> Option<(&FlatFace, f64)> {
+fn flat_ray_face(
+    flat: &Flat,
+    origin: DVec3,
+    dir: DVec3,
+    own_only: bool,
+) -> Option<(&FlatFace, f64)> {
     let d = unit(dir)?;
     let mut best: Option<(usize, f64)> = None;
     flat.tree.along_ray(origin, d, f64::INFINITY, |index| {
         let face = &flat.faces[index];
+        if own_only && face.context != 0 {
+            return ControlFlow::Continue(best.map_or(f64::INFINITY, |(_, bt)| bt));
+        }
         let Some(t) = flat_face_t(face, origin, d) else {
             return ControlFlow::Continue(best.map_or(f64::INFINITY, |(_, bt)| bt));
         };
@@ -954,7 +962,7 @@ fn infer_flat(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<I
         return Some(inference(probe, hit.snap, hit.point));
     }
 
-    if let Some((face, t)) = flat_ray_face(flat, probe.origin, d) {
+    if let Some((face, t)) = flat_ray_face(flat, probe.origin, d, false) {
         let point = probe.origin + d * t;
         return Some(inference(probe, Snap::OnFace(face.id), point));
     }
@@ -979,10 +987,12 @@ fn pick_flat(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<En
             Owner::Rest => None,
         };
     }
-    flat_ray_face(flat, probe.origin, d).and_then(|(face, _)| match flat.owner(face.context) {
-        Owner::Root => Some(Entity::Face(face.id)),
-        Owner::Instance(id) => Some(Entity::Instance(id)),
-        Owner::Rest => None,
+    flat_ray_face(flat, probe.origin, d, false).and_then(|(face, _)| {
+        match flat.owner(face.context) {
+            Owner::Root => Some(Entity::Face(face.id)),
+            Owner::Instance(id) => Some(Entity::Instance(id)),
+            Owner::Rest => None,
+        }
     })
 }
 
@@ -1017,6 +1027,28 @@ pub fn pick_model(model: &Model, probe: &Probe) -> Option<Entity> {
 /// Behaviour: `docs/specs/m2-pick-imported.md`.
 pub fn infer_model(model: &Model, probe: &Probe) -> Option<Inference> {
     infer_at(model, &EditPath::root(), false, probe)
+}
+
+/// [`ray_face`] on the body open at `path`, from the cached copy [`infer_in`] uses: the same face
+/// and the same distance to the last bit. Only the open body's own faces count; geometry inside
+/// its instances and the rest of the model neither answer nor get in the way. The ray is in the
+/// open body's coordinates. `rest` doesn't change the answer: pass what `infer_in` gets, so both
+/// share one copy. `None` when nothing is hit or the path doesn't resolve.
+///
+/// Behaviour: `docs/specs/m17-hover-face.md`.
+pub fn ray_face_in(
+    model: &Model,
+    path: &EditPath,
+    rest: bool,
+    origin: DVec3,
+    dir: DVec3,
+) -> Option<(FaceId, f64)> {
+    if let Some(flat) = cached_flat_in(model, path, rest) {
+        return flat_ray_face(&flat, origin, dir, true).map(|(face, t)| (face.id, t));
+    }
+    let body = path.body(model)?;
+    let ctx = model.body(body)?.geometry();
+    ray_face(ctx, origin, dir)
 }
 
 /// Like [`pick_model`], for the body open at `path` (`docs/specs/m4-edit-path.md`). The probe

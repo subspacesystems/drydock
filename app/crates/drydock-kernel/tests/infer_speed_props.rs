@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Subspace Systems
 
 //! Inference answers exactly what the plain search in `infer_reference` answers
-//! (`docs/specs/m17-infer-speed.md`): same snap, same ids, same point to the last bit.
+//! (`docs/specs/m17-infer-speed.md`): same snap, same ids, same point to the last bit. And
+//! `ray_face_in` what `ray_face` answers on the open body (`docs/specs/m17-hover-face.md`).
 
 mod infer_reference;
 
@@ -436,12 +437,16 @@ fn agree_at(
 ) -> Result<(), TestCaseError> {
     let scene = Scene::of_model(model, path, rest).expect("the path is good");
     let aims = scene.aims();
+    let own = model.body(path.body(model).unwrap()).unwrap().geometry();
     for look in looks {
         look.with_probe(&aims, |probe| {
             let got = infer_in(model, path, rest, probe);
             prop_assert_eq!(got, scene.infer(probe), "infer {:?} {}", path, rest);
             let got = pick_in(model, path, rest, probe);
             prop_assert_eq!(got, scene.pick(probe), "pick {:?} {}", path, rest);
+            let got = ray_face_in(model, path, rest, probe.origin, probe.dir);
+            let want = ray_face(own, probe.origin, probe.dir);
+            prop_assert_eq!(got, want, "face {:?} {}", path, rest);
             Ok(())
         })?;
     }
@@ -555,6 +560,9 @@ fn face_hit(model: &Model, scene: &Scene, origin: DVec3, dir: DVec3) -> Option<D
     assert_eq!(got, scene.infer(&probe), "infer from {origin} along {dir}");
     let picked = pick_in(model, &EditPath::root(), true, &probe);
     assert_eq!(picked, scene.pick(&probe), "pick from {origin} along {dir}");
+    let face = ray_face_in(model, &EditPath::root(), true, origin, dir);
+    let want = ray_face(model.root().geometry(), origin, dir);
+    assert_eq!(face, want, "face from {origin} along {dir}");
     got.filter(|i| matches!(i.snap, Snap::OnFace(_)))
         .map(|i| i.point)
 }
