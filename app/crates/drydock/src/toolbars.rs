@@ -706,8 +706,21 @@ pub fn edge_rects(
     index: usize,
     edge: Edge,
 ) -> Vec<egui::Rect> {
-    let _ = (layout, drawn, index, edge);
-    unimplemented!()
+    let own_edge = match layout.toolbars().get(index).map(|t| t.placement) {
+        Some(Placement::Docked { edge, .. }) => Some(edge),
+        _ => None,
+    };
+    layout
+        .docked(edge)
+        .into_iter()
+        .filter(|&member| !(own_edge == Some(edge) && member == index))
+        .filter_map(|member| {
+            drawn
+                .iter()
+                .find(|(drawn, _)| *drawn == member)
+                .map(|(_, rect)| *rect)
+        })
+        .collect()
 }
 
 /// The rectangle of size `size` an outline is drawn at to show a toolbar landing at

@@ -7,7 +7,7 @@
 //!
 //! Behaviour: `docs/specs/m6-dock-layout.md`.
 
-use eframe::egui::{Pos2, Rect};
+use eframe::egui::{Pos2, Rect, pos2};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -698,23 +698,42 @@ pub fn apply_drop(layout: &mut DockLayout, id: PanelId, target: DropTarget, poin
 /// the count differs every row starts again expanded with weight 1, otherwise the weights
 /// are kept. Each row is then collapsed exactly when its panel is in `layout`.
 pub fn sync_stack_rows(rows: &mut Vec<StackRow>, layout: &DockLayout, ids: &[PanelId]) {
-    let _ = (rows, layout, ids);
-    unimplemented!()
+    if rows.len() != ids.len() {
+        *rows = ids
+            .iter()
+            .map(|_| StackRow {
+                collapsed: false,
+                weight: 1.0,
+            })
+            .collect();
+    }
+    for (row, id) in rows.iter_mut().zip(ids) {
+        row.collapsed = layout.panel(*id).collapsed;
+    }
 }
 
 /// Whether a floating panel stored at `stored` and drawn at `drawn` was moved or resized:
 /// its corner or its size is more than 0.5 points off.
 pub fn float_changed(stored: Rect, drawn: Rect) -> bool {
-    let _ = (stored, drawn);
-    unimplemented!()
+    (drawn.min - stored.min).length() > 0.5 || (drawn.size() - stored.size()).length() > 0.5
 }
 
 /// The area tinted while a dragged panel would dock on `side`: that column's rectangle from
 /// `columns` (the columns drawn this frame), or, with no such column, the `EDGE_ZONE` wide
 /// strip along that side of `screen`.
 pub fn drop_tint_rect(side: Side, screen: Rect, columns: &[(Side, Rect)]) -> Rect {
-    let _ = (side, screen, columns);
-    unimplemented!()
+    columns
+        .iter()
+        .find(|(other, _)| *other == side)
+        .map(|(_, rect)| *rect)
+        .unwrap_or_else(|| match side {
+            Side::Left => {
+                Rect::from_min_max(screen.min, pos2(screen.left() + EDGE_ZONE, screen.bottom()))
+            }
+            Side::Right => {
+                Rect::from_min_max(pos2(screen.right() - EDGE_ZONE, screen.top()), screen.max)
+            }
+        })
 }
 
 /// The vertical middles to give `drop_destination` for the panel `dragged` let go at
@@ -728,8 +747,22 @@ pub fn drop_middles(
     dragged: PanelId,
     rects: &[(PanelId, Rect)],
 ) -> Vec<f32> {
-    let _ = (layout, screen, pointer, dragged, rects);
-    unimplemented!()
+    layout
+        .drop_side(screen, pointer)
+        .map(|side| {
+            layout
+                .docked(side)
+                .into_iter()
+                .filter(|panel| *panel != dragged)
+                .filter_map(|panel| {
+                    rects
+                        .iter()
+                        .find(|(other, _)| *other == panel)
+                        .map(|(_, rect)| rect.center().y)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Smallest body (below the header) of an expanded docked panel, in points.
