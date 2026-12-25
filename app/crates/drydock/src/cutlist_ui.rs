@@ -8,6 +8,7 @@ use drydock_kernel::board::end_cut_text;
 use drydock_kernel::cutlist::{CutRow, MaterialLine, Scope, cut_list, materials_list};
 use drydock_kernel::model::{MaterialId, Model};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use drydock_kernel::units::{LengthFormat, format_with};
 use eframe::egui;
@@ -22,6 +23,35 @@ pub struct CutListDialog {
     pub open: bool,
     /// The "Selection only" box is ticked.
     pub selection_only: bool,
+    /// The tables the window last showed.
+    pub cache: CutListCache,
+}
+
+/// The last tables built and what they were built from (`docs/specs/m17-cutlist-cache.md`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CutListCache {
+    key: Option<((u64, u64), Scope, LengthFormat)>,
+    table: Arc<CutListTable>,
+    computed: u64,
+}
+
+impl CutListCache {
+    /// What `cut_list_table(model, scope, format)` returns, built only when the model (its
+    /// `cache_key`), `scope` or `format` differ from the last call.
+    pub fn get(&mut self, model: &Model, scope: &Scope, format: LengthFormat) -> Arc<CutListTable> {
+        let key = (model.cache_key(), scope.clone(), format);
+        if !self.key.as_ref().is_some_and(|current| *current == key) {
+            self.table = Arc::new(cut_list_table(model, scope, format));
+            self.key = Some(key);
+            self.computed += 1;
+        }
+        Arc::clone(&self.table)
+    }
+
+    /// How many times the tables have been built.
+    pub fn computed(&self) -> u64 {
+        self.computed
+    }
 }
 
 /// One line of the materials list as text.

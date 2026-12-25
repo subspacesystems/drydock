@@ -45,10 +45,7 @@ impl Editor {
 
     pub(super) fn move_offset(&mut self, model: &mut Model, view: &Viewport, cursor: DVec2) {
         let (origin, dir) = self.body_ray(view, cursor);
-        self.offset_hover = model
-            .body(self.body(model))
-            .and_then(|body| infer::ray_face(body.geometry(), origin, dir))
-            .map(|(face, _)| face);
+        self.offset_hover = self.ray_face_at(model, origin, dir).map(|(face, _)| face);
         let Some((face, edge_point, outward)) = self
             .offset
             .as_ref()

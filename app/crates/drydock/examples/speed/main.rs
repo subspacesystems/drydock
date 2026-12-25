@@ -5,16 +5,16 @@
 //! `docs/performance.md`). From `app/`:
 //!
 //! ```sh
-//! cargo run --release -p drydock --example speed -- [--quick] [--samples N] [infer|draw|scene]...
+//! cargo run --release -p drydock --example speed -- [--quick] [--samples N] [infer|face|draw|scene]...
 //! ```
 
 mod cases;
 mod models;
 
-use cases::{Gpu, draw_timings, infer_timings, scene_timings, table};
+use cases::{Gpu, draw_timings, face_timings, infer_timings, scene_timings, table};
 use models::Size;
 
-const USAGE: &str = "usage: speed [--quick] [--samples N] [infer|draw|scene]...";
+const USAGE: &str = "usage: speed [--quick] [--samples N] [infer|face|draw|scene]...";
 
 fn main() {
     let mut size = Size::FULL;
@@ -28,7 +28,7 @@ fn main() {
                 Some(n) if n > 0 => samples = n,
                 _ => usage(),
             },
-            "infer" | "draw" | "scene" => groups.push(arg),
+            "infer" | "face" | "draw" | "scene" => groups.push(arg),
             _ => usage(),
         }
     }
@@ -44,6 +44,9 @@ fn main() {
     let mut timings = Vec::new();
     if wanted("infer") {
         timings.extend(infer_timings(&size, samples));
+    }
+    if wanted("face") {
+        timings.extend(face_timings(&size, samples));
     }
     if wanted("draw") {
         timings.extend(draw_timings(&size, samples));
