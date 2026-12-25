@@ -69,7 +69,6 @@ use drydock_view::{Camera, Projection, Projector};
 use glam::{DMat4, DVec2, DVec3};
 
 use crate::input::{EditKey, Modifiers, Tool};
-use crate::look;
 use crate::texture_handles::Grip;
 
 /// A change to how a texture lies on a face, in texture space (meters).
@@ -1690,9 +1689,19 @@ impl Editor {
             return Vec::new();
         };
         let size = state.options.size_m / scale;
-        let Ok(outline) =
-            drydock_dae::text_outline(look::ROBOTO, &state.options.text, size, size / 200.0)
-        else {
+        let key = text_cache::PreviewKey {
+            model: model.cache_key(),
+            body: self.body(model),
+            world: self.world(),
+            text: state.options.text.clone(),
+            size,
+            face,
+            point: center,
+        };
+        if let Some(segments) = self.kept_text_preview(&key) {
+            return segments;
+        }
+        let Some(outline) = self.kept_text_outline(&state.options.text, size) else {
             return Vec::new();
         };
         let Some(frame) = crate::text_tool::text_frame(body.geometry(), face) else {
@@ -1710,6 +1719,7 @@ impl Editor {
                 segments.push((self.to_world(a), self.to_world(b)));
             }
         }
+        self.keep_text_preview(key, segments.clone());
         segments
     }
 
@@ -1732,9 +1742,7 @@ impl Editor {
         };
         let size = options.size_m / scale;
         let height = options.height_m / scale;
-        let Ok(outline) =
-            drydock_dae::text_outline(look::ROBOTO, &options.text, size, size / 200.0)
-        else {
+        let Some(outline) = self.kept_text_outline(&options.text, size) else {
             return false;
         };
         let Some(frame) = crate::text_tool::text_frame(geometry, face) else {
