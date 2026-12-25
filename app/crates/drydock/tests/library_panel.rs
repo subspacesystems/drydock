@@ -512,11 +512,13 @@ fn harness(panel: LibraryPanel) -> Harness<'static, State> {
             State { panel, got: vec![] },
         );
     h.ctx.set_fonts(look::font_definitions());
-    h.run();
+    h.run_ok();
     h
 }
 
 /// Frames until the panel is idle (a spinner keeps asking for repaints, so `step`, not `run`).
+/// This file uses `run_ok`, not `run`: thumbnail workers are not part of `busy()` and may still
+/// ask for repaints on a loaded machine, which makes `run` panic.
 fn pump(h: &mut Harness<'static, State>) {
     let deadline = Instant::now() + Duration::from_secs(10);
     h.step();
@@ -525,7 +527,7 @@ fn pump(h: &mut Harness<'static, State>) {
         std::thread::sleep(Duration::from_millis(5));
         h.step();
     }
-    h.run();
+    h.run_ok();
 }
 
 /// A harness on a panel that has already searched.
@@ -559,7 +561,7 @@ fn searching_by_typing_and_enter_filters_the_rows() {
     h.get_by_label("Hollow");
     h.get_by_role_and_label(Role::TextInput, "Search:")
         .type_text("hinge");
-    h.run();
+    h.run_ok();
     h.key_press(egui::Key::Enter);
     pump(&mut h);
     h.get_by_label(HINGE_TITLE);
@@ -606,7 +608,7 @@ fn selecting_a_row_enables_insert_and_it_hands_back_the_item() {
     let w = world();
     let mut h = loaded(&w, LibraryTab::Components);
     h.get_by_label(HINGE_TITLE).click();
-    h.run();
+    h.run_ok();
     assert!(h.state().panel.selected.is_some());
     assert!(!h.get_by_label("Insert").accesskit_node().is_disabled());
     h.get_by_label("Insert").click();
@@ -620,12 +622,12 @@ fn the_status_and_the_error_are_shown() {
     let w = world();
     let mut h = loaded(&w, LibraryTab::Components);
     h.state_mut().panel.status = Some("Inserted Euro hinge 35 mm".into());
-    h.run();
+    h.run_ok();
     h.get_by_label("Inserted Euro hinge 35 mm");
 
     let mut h = loaded(&w, LibraryTab::Materials);
     h.get_by_label("Bad color").click();
-    h.run();
+    h.run_ok();
     h.get_by_label("Apply").click();
     pump(&mut h);
     let error = h.state().panel.error().expect("an error").to_string();
@@ -681,11 +683,11 @@ fn the_tools_menu_opens_the_library() {
                 sink.borrow_mut().push(action);
             }
         });
-    h.run();
+    h.run_ok();
     h.get_by_label("Tools").click();
-    h.run();
+    h.run_ok();
     h.get_by_label("Library...").click();
-    h.run();
+    h.run_ok();
     assert_eq!(*seen.borrow(), vec![Action::Library]);
     assert_eq!(
         ViewState::new().apply(Action::Library, (800.0, 600.0)),
