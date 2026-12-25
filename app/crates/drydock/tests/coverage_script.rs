@@ -350,7 +350,7 @@ fn workflow_uploads_the_report_even_when_tests_fail() {
 fn workflow_actions_are_pinned_to_commits() {
     let w = workflow();
     let uses: Vec<&str> = w.lines().filter_map(|l| l.split("uses:").nth(1)).collect();
-    assert!(uses.len() >= 3, "checkout, cache, upload: {uses:?}");
+    assert!(uses.len() >= 2, "checkout, upload: {uses:?}");
     for u in uses {
         let rev = u.split_once('@').expect("@").1;
         let hex = rev.chars().take_while(char::is_ascii_hexdigit).count();
@@ -526,4 +526,125 @@ fn without_any_output_there_is_still_an_annotation() {
     let found = annotations(&o);
     assert_eq!(found.len(), 1, "{}", text(&o));
     assert!(found[0].starts_with("::error::"), "{found:?}");
+}
+
+// ---- the job fits on a runner's disk (docs/specs/m17-coverage-disk.md) ------------------------
+
+/// The first line of each step, in order, without the list dash.
+fn step_heads(w: &str) -> Vec<&str> {
+    w.lines()
+        .filter_map(|l| l.strip_prefix("      - "))
+        .map(str::trim_end)
+        .collect()
+}
+
+fn step_at(heads: &[&str], name: &str) -> usize {
+    let head = format!("name: {name}");
+    heads
+        .iter()
+        .position(|h| *h == head)
+        .unwrap_or_else(|| panic!("a step called `{name}`: {heads:?}"))
+}
+
+#[test]
+fn the_coverage_build_has_no_debuginfo_or_incremental_files() {
+    let w = workflow();
+    let env = w
+        .split("\nenv:\n")
+        .nth(1)
+        .and_then(|s| s.split("\ndefaults:").next())
+        .expect("a workflow-level `env:` before `defaults:`");
+    for needed in [
+        "  CARGO_PROFILE_DEV_DEBUG: \"0\"",
+        "  CARGO_INCREMENTAL: \"0\"",
+    ] {
+        assert!(env.lines().any(|l| l == needed), "{needed}: {env}");
+    }
+    // Nothing overrides them: the test profile takes `debug` from the dev profile.
+    assert_eq!(w.matches("CARGO_PROFILE_DEV_DEBUG").count(), 1, "{w}");
+    assert_eq!(w.matches("CARGO_INCREMENTAL").count(), 1, "{w}");
+    assert!(!w.contains("CARGO_PROFILE_TEST"), "{w}");
+    assert!(!read(&repo().join("app/Cargo.toml")).contains("[profile.test"));
+}
+
+#[test]
+fn unused_sdks_are_removed_before_anything_is_built() {
+    let w = workflow();
+    let heads = step_heads(&w);
+    let free = step_at(&heads, "Free disk space");
+    assert!(free > 0, "after the checkout, which `app/` comes from");
+    assert!(free < step_at(&heads, "llvm-tools"), "{heads:?}");
+    assert!(free < step_at(&heads, "fetch"), "{heads:?}");
+
+    // Read, never run: it removes directories.
+    let script = step_script("Free disk space");
+    assert!(script.contains("sudo rm -rf "), "{script}");
+    let mut paths: Vec<&str> = script
+        .split_whitespace()
+        .map(|t| t.trim_matches(['"', '\'', ';']))
+        .filter(|t| t.starts_with('/'))
+        .map(|t| t.trim_end_matches('/'))
+        .collect();
+    paths.sort_unstable();
+    assert_eq!(
+        paths,
+        [
+            "/opt/ghc",
+            "/opt/hostedtoolcache/CodeQL",
+            "/usr/local/lib/android",
+            "/usr/local/share/boost",
+            "/usr/share/dotnet",
+        ],
+        "{script}"
+    );
+}
+
+#[test]
+fn disk_use_is_printed_before_and_after_the_coverage_step() {
+    let w = workflow();
+    let heads = step_heads(&w);
+    let coverage = step_at(&heads, "coverage");
+    assert_eq!(step_at(&heads, "Disk before coverage") + 1, coverage);
+    assert_eq!(step_at(&heads, "Disk after coverage"), coverage + 1);
+    let after = w
+        .split("\n      - name: Disk after coverage\n")
+        .nth(1)
+        .and_then(|s| s.split("\n      - ").next())
+        .unwrap();
+    assert!(after.contains("!cancelled()"), "{after}");
+
+    let steps = Steps::new("disk", "", "");
+    let df = steps.root.join("bin/df");
+    fs::write(
+        &df,
+        "#!/usr/bin/env bash\necho 'Filesystem Size Used Avail Use% Mounted on'\n\
+         echo '/dev/root 72G 60G 12G 84% /'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&df, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let before = steps.run("Disk before coverage", 0);
+    assert!(before.status.success(), "{}", text(&before));
+    assert!(text(&before).contains("/dev/root 72G"), "{}", text(&before));
+
+    // The log needs a login, so the space left is also an annotation.
+    let o = steps.run("Disk after coverage", 0);
+    assert!(o.status.success(), "{}", text(&o));
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.lines().any(|l| l.starts_with("/dev/root 72G")), "{out}");
+    let notices: Vec<&str> = out
+        .lines()
+        .filter(|l| l.starts_with("::notice::"))
+        .collect();
+    assert_eq!(notices.len(), 1, "{out}");
+    assert!(notices[0].contains("12G"), "{notices:?}");
+}
+
+#[test]
+fn the_job_uses_only_githubs_own_actions() {
+    // No build cache: restoring and saving it costs disk, and a weekly job gains little.
+    let w = workflow();
+    for u in w.lines().filter_map(|l| l.split("uses:").nth(1)) {
+        assert!(u.trim().starts_with("actions/"), "{u}");
+    }
 }
