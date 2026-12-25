@@ -87,6 +87,21 @@ impl Default for Camera {
     }
 }
 
+/// A camera's projection at one aspect ratio, with the basis and matrices worked out once, for
+/// projecting many points. See `Camera::projector` (`docs/specs/m17-hover-camera.md`).
+#[derive(Clone, Copy, Debug)]
+pub struct Projector {
+    _private: (),
+}
+
+impl Projector {
+    /// The same result as `Camera::project` with the projector's camera and aspect.
+    pub fn project(&self, p: DVec3) -> Option<(DVec2, f64)> {
+        let _ = (self, p);
+        unimplemented!("m17-hover-camera")
+    }
+}
+
 impl Camera {
     /// Eye position in world space.
     pub fn eye(&self) -> DVec3 {
@@ -156,6 +171,12 @@ impl Camera {
             * self.view_matrix()
             * DVec4::new(p.x, p.y, p.z, 1.0);
         Some((DVec2::new(clip.x / clip.w, clip.y / clip.w), depth))
+    }
+
+    /// A `Projector` for this camera as it is now, at `aspect`.
+    pub fn projector(&self, aspect: f64) -> Projector {
+        let _ = (self, aspect);
+        unimplemented!("m17-hover-camera")
     }
 
     /// The point on the plane through the target, facing the camera, that appears at

@@ -179,12 +179,33 @@ impl Viewport {
         }
     }
 
+    /// A `ScreenProjector` for this viewport as it is now.
+    pub fn projector(&self) -> ScreenProjector {
+        let _ = self;
+        unimplemented!("m17-hover-camera")
+    }
+
     /// The pixel a world point appears at; `None` when it is behind a perspective camera.
     pub fn project(&self, p: DVec3) -> Option<DVec2> {
         let (w, h) = self.size();
         let (n, _) = self.camera.project(p, self.aspect())?;
         let c = DVec2::new((n.x + 1.0) / 2.0 * w, (1.0 - n.y) / 2.0 * h);
         c.is_finite().then_some(c)
+    }
+}
+
+/// `Viewport::project` with the camera worked out once, for projecting many points
+/// (`docs/specs/m17-hover-camera.md`).
+#[derive(Clone, Copy, Debug)]
+pub struct ScreenProjector {
+    _private: (),
+}
+
+impl ScreenProjector {
+    /// The same result as `Viewport::project` on the viewport this came from.
+    pub fn project(&self, p: DVec3) -> Option<DVec2> {
+        let _ = (self, p);
+        unimplemented!("m17-hover-camera")
     }
 }
 
