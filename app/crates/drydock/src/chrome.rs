@@ -568,6 +568,22 @@ pub fn measurements_corners() -> eframe::egui::CornerRadius {
     }
 }
 
+/// The status bar's label for the editor's measurement `label`: "Distance (copy)" for a
+/// "Distance" of the Move tool while it is copying, otherwise `label`.
+pub fn measurement_label(label: &'static str, tool: Tool, move_copy: bool) -> &'static str {
+    if label == "Distance" && tool == Tool::Move && move_copy {
+        "Distance (copy)"
+    } else {
+        label
+    }
+}
+
+/// The status bar's count of texture warnings: "1 texture warning", "2 texture warnings".
+pub fn texture_warnings_label(count: usize) -> String {
+    let noun = if count == 1 { "warning" } else { "warnings" };
+    format!("{count} texture {noun}")
+}
+
 /// The measurement in the status bar: the label and value of `measurement` (if any), then
 /// the typed text (if any), drawn into `ui` (`docs/specs/m4-ui-status.md`). The value and
 /// the typed text are monospace; what is shown goes inside a frame with

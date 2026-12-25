@@ -698,6 +698,31 @@ pub fn insertion_index(edge: Edge, rects: &[egui::Rect], pos: egui::Pos2) -> usi
         .count()
 }
 
+/// The rectangles in `drawn` (by toolbar index) of the toolbars docked along `edge`, in
+/// docked order, leaving out toolbar `index`. A toolbar with no rectangle is left out.
+pub fn edge_rects(
+    layout: &ToolbarLayout,
+    drawn: &[(usize, egui::Rect)],
+    index: usize,
+    edge: Edge,
+) -> Vec<egui::Rect> {
+    let own_edge = match layout.toolbars().get(index).map(|t| t.placement) {
+        Some(Placement::Docked { edge, .. }) => Some(edge),
+        _ => None,
+    };
+    layout
+        .docked(edge)
+        .into_iter()
+        .filter(|&member| !(own_edge == Some(edge) && member == index))
+        .filter_map(|member| {
+            drawn
+                .iter()
+                .find(|(drawn, _)| *drawn == member)
+                .map(|(_, rect)| *rect)
+        })
+        .collect()
+}
+
 /// The rectangle of size `size` an outline is drawn at to show a toolbar landing at
 /// `index` among the `rects` docked along `edge` inside `window`.
 /// Along the edge it starts where `rects[index]` starts, or where the last rectangle
