@@ -685,11 +685,19 @@ impl<'a> Source<'a> {
     }
 }
 
-fn flat_ray_face(flat: &Flat, origin: DVec3, dir: DVec3) -> Option<(&FlatFace, f64)> {
+fn flat_ray_face(
+    flat: &Flat,
+    origin: DVec3,
+    dir: DVec3,
+    own_only: bool,
+) -> Option<(&FlatFace, f64)> {
     let d = unit(dir)?;
     let mut best: Option<(usize, f64)> = None;
     flat.tree.along_ray(origin, d, f64::INFINITY, |index| {
         let face = &flat.faces[index];
+        if own_only && face.context != 0 {
+            return ControlFlow::Continue(best.map_or(f64::INFINITY, |(_, bt)| bt));
+        }
         let Some(t) = flat_face_t(face, origin, d) else {
             return ControlFlow::Continue(best.map_or(f64::INFINITY, |(_, bt)| bt));
         };
@@ -954,7 +962,7 @@ fn infer_flat(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<I
         return Some(inference(probe, hit.snap, hit.point));
     }
 
-    if let Some((face, t)) = flat_ray_face(flat, probe.origin, d) {
+    if let Some((face, t)) = flat_ray_face(flat, probe.origin, d, false) {
         let point = probe.origin + d * t;
         return Some(inference(probe, Snap::OnFace(face.id), point));
     }
@@ -979,10 +987,12 @@ fn pick_flat(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<En
             Owner::Rest => None,
         };
     }
-    flat_ray_face(flat, probe.origin, d).and_then(|(face, _)| match flat.owner(face.context) {
-        Owner::Root => Some(Entity::Face(face.id)),
-        Owner::Instance(id) => Some(Entity::Instance(id)),
-        Owner::Rest => None,
+    flat_ray_face(flat, probe.origin, d, false).and_then(|(face, _)| {
+        match flat.owner(face.context) {
+            Owner::Root => Some(Entity::Face(face.id)),
+            Owner::Instance(id) => Some(Entity::Instance(id)),
+            Owner::Rest => None,
+        }
     })
 }
 
@@ -1033,8 +1043,12 @@ pub fn ray_face_in(
     origin: DVec3,
     dir: DVec3,
 ) -> Option<(FaceId, f64)> {
-    let _ = (model, path, rest, origin, dir);
-    unimplemented!("m17-hover-face")
+    if let Some(flat) = cached_flat_in(model, path, rest) {
+        return flat_ray_face(&flat, origin, dir, true).map(|(face, t)| (face.id, t));
+    }
+    let body = path.body(model)?;
+    let ctx = model.body(body)?.geometry();
+    ray_face(ctx, origin, dir)
 }
 
 /// Like [`pick_model`], for the body open at `path` (`docs/specs/m4-edit-path.md`). The probe

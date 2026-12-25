@@ -10,7 +10,7 @@ use drydock::document::Document;
 use drydock::fit_check::display_scene;
 use drydock_dae::RestView;
 use drydock_kernel::editpath::EditPath;
-use drydock_kernel::infer::infer_in;
+use drydock_kernel::infer::{infer_in, ray_face_in};
 use drydock_kernel::model::{BodyId, Model, ModelEdit, UndoStack};
 use drydock_kernel::tools::{Target, draw_segments};
 use drydock_kernel::units::Unit;
@@ -272,6 +272,40 @@ pub fn table(timings: &[Timing]) -> String {
 /// The face under the cursor, as Push/Pull asks for it on every pointer move
 /// (`docs/specs/m17-hover-face.md`): in the stack, and in the first of the placed copies, open.
 pub fn face_timings(size: &Size, samples: usize) -> Vec<Timing> {
-    let _ = (size, samples);
-    unimplemented!("m17-hover-face")
+    let stacked = stacked(size);
+    let placed = placed(size);
+    let root = EditPath::root();
+    let first = placed
+        .body(BodyId::Root)
+        .and_then(|body| body.instances().next())
+        .map(|(id, _)| {
+            EditPath::root()
+                .open(&placed, id)
+                .expect("first instance opens")
+        })
+        .expect("a placed copy");
+    let probe = probe(Hover::Face, size);
+    let (origin, dir) = (probe.origin, probe.dir);
+    let mut timings = Vec::new();
+    for (name, base, path) in [("stacked", &stacked, &root), ("placed", &placed, &first)] {
+        timings.push(measure(
+            &format!("face {name}"),
+            samples,
+            || {
+                let model = base.clone();
+                // Warm the flattened copy's cache, so the samples only time the lookup.
+                ray_face_in(&model, path, true, origin, dir);
+                model
+            },
+            |model| black_box(ray_face_in(model, path, true, origin, dir)),
+        ));
+        // A fresh clone has a new cache key, so this includes the flattening.
+        timings.push(measure(
+            &format!("face {name} first"),
+            samples,
+            || base.clone(),
+            |model| black_box(ray_face_in(model, path, true, origin, dir)),
+        ));
+    }
+    timings
 }

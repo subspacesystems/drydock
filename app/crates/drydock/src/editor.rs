@@ -433,6 +433,11 @@ impl Editor {
         (self.to_body(origin), unit_or(self.dir_to_body(dir), dir))
     }
 
+    /// The open body's own face under the ray, from inference's cached copy.
+    fn ray_face_at(&self, model: &Model, origin: DVec3, dir: DVec3) -> Option<(FaceId, f64)> {
+        infer::ray_face_in(model, &self.path, !self.hide_rest, origin, dir)
+    }
+
     /// Rebuild the cached world transforms by walking the path from the root.
     fn recompute_transforms(&mut self, model: &Model) {
         self.transforms.clear();
@@ -606,9 +611,8 @@ impl Editor {
         }
         if self.text.is_some() {
             let (origin, dir) = self.body_ray(view, cursor);
-            let hover = model
-                .body(self.body(model))
-                .and_then(|body| infer::ray_face(body.geometry(), origin, dir))
+            let hover = self
+                .ray_face_at(model, origin, dir)
                 .map(|(face, t)| (face, origin + dir * t));
             if let Some(state) = self.text.as_mut() {
                 state.hover = hover;
@@ -2021,7 +2025,7 @@ impl Editor {
     ) -> Option<(FaceId, DVec3, DVec3)> {
         let (origin, dir) = self.body_ray(view, cursor);
         let ctx = model.body(self.body(model))?.geometry();
-        let (face, t) = infer::ray_face(ctx, origin, dir)?;
+        let (face, t) = self.ray_face_at(model, origin, dir)?;
         let normal = ctx.face_plane(face)?.normal;
         let start = origin + unit_or(dir, DVec3::Z) * t;
         Some((face, start, normal))
@@ -2158,7 +2162,10 @@ impl Editor {
                     return plane_for_normal(DVec3::Z);
                 };
                 let ctx = body.geometry();
-                match infer::ray_face(ctx, origin, dir).and_then(|(face, _)| ctx.face_plane(face)) {
+                match self
+                    .ray_face_at(model, origin, dir)
+                    .and_then(|(face, _)| ctx.face_plane(face))
+                {
                     Some(plane) => plane.normal,
                     None => DVec3::Z,
                 }
