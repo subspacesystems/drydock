@@ -1019,6 +1019,24 @@ pub fn infer_model(model: &Model, probe: &Probe) -> Option<Inference> {
     infer_at(model, &EditPath::root(), false, probe)
 }
 
+/// [`ray_face`] on the body open at `path`, from the cached copy [`infer_in`] uses: the same face
+/// and the same distance to the last bit. Only the open body's own faces count; geometry inside
+/// its instances and the rest of the model neither answer nor get in the way. The ray is in the
+/// open body's coordinates. `rest` doesn't change the answer: pass what `infer_in` gets, so both
+/// share one copy. `None` when nothing is hit or the path doesn't resolve.
+///
+/// Behaviour: `docs/specs/m17-hover-face.md`.
+pub fn ray_face_in(
+    model: &Model,
+    path: &EditPath,
+    rest: bool,
+    origin: DVec3,
+    dir: DVec3,
+) -> Option<(FaceId, f64)> {
+    let _ = (model, path, rest, origin, dir);
+    unimplemented!("m17-hover-face")
+}
+
 /// Like [`pick_model`], for the body open at `path` (`docs/specs/m4-edit-path.md`). The probe
 /// is in the open body's coordinates. The open body's edges and faces are reported as
 /// themselves and geometry inside its instances as the instance of the open body that holds

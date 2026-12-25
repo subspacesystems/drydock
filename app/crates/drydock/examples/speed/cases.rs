@@ -268,3 +268,10 @@ pub fn table(timings: &[Timing]) -> String {
     }
     out
 }
+
+/// The face under the cursor, as Push/Pull asks for it on every pointer move
+/// (`docs/specs/m17-hover-face.md`): in the stack, and in the first of the placed copies, open.
+pub fn face_timings(size: &Size, samples: usize) -> Vec<Timing> {
+    let _ = (size, samples);
+    unimplemented!("m17-hover-face")
+}
