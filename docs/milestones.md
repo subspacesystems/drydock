@@ -591,11 +591,13 @@ No new features: behaviour, file format and UI stay as they are. A refactor task
 | `m17-split-app-files` | Move loading, saving and file handling out of `app.rs` into the library crate, with tests | `m17-dead-code`, `m17-dedup-app` |
 | `m17-split-app-windows` | Move the library, print setup and cut list window code out of `app.rs` | `m17-split-app-files` |
 | `m17-split-app-panels` | Move the toolbar, panel and status bar code out of `app.rs` | `m17-split-app-windows` |
+| `m17-split-app-overlays` | Move the viewport and overlay painting out of `app.rs`, which gets it under 2,500 lines | `m17-split-app-panels` |
 | `m17-split-format` | Break the native-file reader's line handling into one function per record type | |
 | `m17-split-render` | Split the renderer into modules (setup, upload, drawing, shadows, headless) | |
 | `m17-split-menubar` | Move the menu bar and pop-up state out of `chrome.rs` | `m17-dead-code` |
 | `m17-infer-speed` | Faster inference on large models | `m17-bench` |
-| `m17-hover-app` | Hover without repeated work in the app: the camera worked out once per move, and face hover (push/pull, offset, shapes) from inference's cached copy | `m17-infer-speed`, `m17-split-editor-import` |
+| `m17-hover-camera` | Hover without repeated work: the camera matrices worked out once per pointer move, not once per point | `m17-infer-speed`, `m17-split-editor-import` |
+| `m17-hover-face` | Face hover (push/pull, offset, shapes, rotate, 3D text) from inference's cached copy | `m17-hover-camera` |
 | `m17-sticky-speed` | Faster drawing into dense geometry | `m17-bench` |
 | `m17-redraw-cache` | Cut list and 3D text preview are recomputed only when their inputs change | |
 | `m17-readme` | Bring the README up to date (#69): install per package, the library, cut lists and stock; a test that fails when it falls behind the guide's pages or the release's files | |
