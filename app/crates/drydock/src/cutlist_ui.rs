@@ -39,8 +39,13 @@ impl CutListCache {
     /// What `cut_list_table(model, scope, format)` returns, built only when the model (its
     /// `cache_key`), `scope` or `format` differ from the last call.
     pub fn get(&mut self, model: &Model, scope: &Scope, format: LengthFormat) -> Arc<CutListTable> {
-        let _ = (model, scope, format, &self.key, &self.table);
-        unimplemented!("m17-cutlist-cache")
+        let key = (model.cache_key(), scope.clone(), format);
+        if !self.key.as_ref().is_some_and(|current| *current == key) {
+            self.table = Arc::new(cut_list_table(model, scope, format));
+            self.key = Some(key);
+            self.computed += 1;
+        }
+        Arc::clone(&self.table)
     }
 
     /// How many times the tables have been built.
