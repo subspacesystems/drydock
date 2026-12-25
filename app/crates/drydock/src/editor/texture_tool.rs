@@ -214,9 +214,10 @@ impl Editor {
     ) -> Option<Grip> {
         let (map, size, plane, corners) = self.texture_tile(model)?;
         let turn = turn_grip_point(&corners);
+        let projector = view.projector();
         let mut best: Option<(f64, Grip)> = None;
         for (i, corner) in corners.iter().enumerate() {
-            let Some(pixel) = view.project(self.to_world(*corner)) else {
+            let Some(pixel) = projector.project(self.to_world(*corner)) else {
                 continue;
             };
             let distance = pixel.distance(cursor);
@@ -224,7 +225,7 @@ impl Editor {
                 best = Some((distance, Grip::Scale(i)));
             }
         }
-        if let Some(pixel) = view.project(self.to_world(turn)) {
+        if let Some(pixel) = projector.project(self.to_world(turn)) {
             let distance = pixel.distance(cursor);
             if distance <= GRIP_PX && best.is_none_or(|(nearest, _)| distance < nearest) {
                 best = Some((distance, Grip::Turn));
@@ -272,7 +273,8 @@ impl Editor {
         if !p.is_finite() {
             return None;
         }
-        let project = |point: DVec3| view.project(self.to_world(point));
+        let projector = view.projector();
+        let project = |point: DVec3| projector.project(self.to_world(point));
         let loops = self.texture_loops(model)?;
         let offsets = [
             DVec2::ZERO,

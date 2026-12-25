@@ -1822,8 +1822,10 @@ impl App {
             camera: self.view.camera,
             size_px: (f64::from(rect.width()), f64::from(rect.height())),
         };
+        let projector = view.projector();
         let project = |p: DVec3| {
-            view.project(p)
+            projector
+                .project(p)
                 .map(|q| rect.min + egui::vec2(q.x as f32, q.y as f32))
         };
         let painter = ui.painter();

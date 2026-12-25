@@ -4,10 +4,11 @@
 //! Generated models and cursor positions for the speed example (`docs/specs/m17-bench.md`).
 //! Nothing here is random: the same size always gives the same model, ids included.
 
-use drydock::editor::SNAP_RADIUS_PX;
+use drydock::editor::{SNAP_RADIUS_PX, Viewport};
 use drydock_kernel::infer::Probe;
 use drydock_kernel::model::{BodyId, DefinitionInfo, Instance, Model, ModelEdit};
 use drydock_kernel::topology::{Context, EdgeUse, Edit, Face, Loop};
+use drydock_view::{Camera, Projection};
 use glam::{DMat4, DVec2, DVec3};
 
 /// Height between two layers, meters.
@@ -201,6 +202,30 @@ pub fn probe(hover: Hover, size: &Size) -> Probe<'static> {
         centers: &[],
         lock: None,
     }
+}
+
+/// The real camera and the pixel its target appears at for the camera-projection hover
+/// cases: straight down on the middle of the middle square of the top layer, 1920 by 1080.
+pub fn camera_view(size: &Size, parallel: bool) -> (Viewport, DVec2) {
+    let m = size.squares / 2;
+    let target = DVec3::new(m as f64 + 0.5, m as f64 + 0.5, top(size));
+    let view = Viewport {
+        camera: Camera {
+            target,
+            distance: size.squares as f64,
+            yaw: -std::f64::consts::FRAC_PI_2,
+            pitch: std::f64::consts::FRAC_PI_2,
+            fov_y: std::f64::consts::PI / 4.0,
+            projection: if parallel {
+                Projection::Parallel
+            } else {
+                Projection::Perspective
+            },
+        },
+        size_px: (1920.0, 1080.0),
+    };
+    let cursor = view.project(target).expect("the target is in view");
+    (view, cursor)
 }
 
 /// Height of the top layer, where the lines are drawn.
