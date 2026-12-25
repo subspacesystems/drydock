@@ -86,3 +86,17 @@ Run on 2026-12-25, release build, default 5 samples, full size on the same machi
 | infer placed parallel | 23.653 | 7.167 |
 
 These four cases include the camera's projection while the other `infer` cases do not.
+
+## After `m17-textpreview-cache`
+
+Run on 2026-12-25, release build, on the same machine: the ignored `time_a_repainted_preview`
+test (`cargo test --release -p drydock --test text_preview_cache -- --ignored --nocapture`),
+500 painted frames of the 3D text preview over a face, once before the cache and once after:
+
+| Case | Before (ms a frame) | After (ms a frame) |
+| --- | --: | --: |
+| still | 0.1500 | 0.0013 |
+| moving | 0.1302 | 0.0396 |
+
+Moving the cursor re-places the kept outline without tessellating; a repaint with nothing
+changed returns the kept segments.
