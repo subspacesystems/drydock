@@ -24,6 +24,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_LLVM_COV_VERSION: "0.9.4"
+  # Source-based coverage needs no debuginfo, and incremental files only cost disk.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
 
 defaults:
   run:
@@ -35,6 +38,10 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL
       - name: System packages
         run: |
           sudo apt-get update
@@ -53,9 +60,6 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: llvm-tools
         run: rustup component add llvm-tools-preview
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: app
       - name: cargo-llvm-cov
         run: |
           if ! cargo llvm-cov --version 2>/dev/null | grep -qF "$CARGO_LLVM_COV_VERSION"; then
@@ -63,12 +67,19 @@ jobs:
           fi
       - name: fetch
         run: cargo fetch --locked
+      - name: Disk before coverage
+        run: df -h
       - name: coverage
         env:
           DRYDOCK_GUI_TESTS: "1"
         run: |
           set -o pipefail
           xvfb-run -a -s "-screen 0 1280x800x24" packaging/coverage.sh 2>&1 | tee "$RUNNER_TEMP/coverage.log"
+      - name: Disk after coverage
+        if: ${{ !cancelled() }}
+        run: |
+          df -h
+          echo "::notice::disk after coverage: $(df -h / | tail -n 1)"
       # A failing test still leaves the report behind.
       - name: Upload coverage report
         if: ${{ !cancelled() }}
