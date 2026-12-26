@@ -441,7 +441,7 @@ fn a_click_without_a_preview_makes_the_outline_once() {
 }
 
 /// Prints what a painted frame costs while nothing changes (docs/performance.md):
-/// `cargo test --release -p drydock --test text_preview_cache -- --ignored --nocapture`.
+/// `cargo test --release -p drydock --test it -- --ignored --nocapture t_text_preview_cache::`.
 #[test]
 #[ignore = "a timing, not a check"]
 fn time_a_repainted_preview() {

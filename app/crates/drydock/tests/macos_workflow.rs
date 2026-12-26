@@ -424,12 +424,11 @@ fn without_a_gpu_only_the_listed_tests_are_left_out_and_each_is_named() {
         assert!(!ran(target), "{target} needs a GPU but ran: {main}");
     }
     // Non-GPU test files still run (the kittest ones among them).
-    assert!(ran("cutlist_table"), "{main}");
+    assert!(ran("it"), "{main}");
     assert!(
         ran("gpu_report"),
         "the report's own tests run without a GPU: {main}"
     );
-    assert!(ran("macos_workflow"), "{main}");
     // The reason and every skipped test are printed.
     let said = text(&out);
     assert!(said.contains("no usable Metal adapter"), "{said}");

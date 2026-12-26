@@ -35,8 +35,13 @@ int main(int argc, char **argv) {
 pub fn stand_in() -> &'static str {
     static PATH: OnceLock<String> = OnceLock::new();
     PATH.get_or_init(|| {
-        let dir: PathBuf =
-            std::env::temp_dir().join(format!("drydock-standin-{}", std::process::id()));
+        // One folder per copy of this module: several test files compile their own into
+        // one program.
+        let dir: PathBuf = std::env::temp_dir().join(format!(
+            "drydock-standin-{}-{}",
+            module_path!().replace("::", "-"),
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("standin.c");
         let program = dir.join("drydock");

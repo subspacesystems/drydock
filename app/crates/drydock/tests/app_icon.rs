@@ -6,7 +6,7 @@
 //! hicolor icons. The committed files must match a fresh render.
 //!
 //! To rewrite the files after the logo changes (this is how the task creates them):
-//! `cargo test -p drydock --test app_icon -- --ignored write_icon_files`
+//! `cargo test -p drydock --test it -- --ignored t_app_icon::write_icon_files`
 //!
 //! Behaviour: `docs/specs/m10-brand-app-icon.md`.
 
