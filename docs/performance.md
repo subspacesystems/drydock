@@ -115,6 +115,20 @@ test (`cargo test --release -p drydock --test it -- --ignored --nocapture t_text
 Moving the cursor re-places the kept outline without tessellating; a repaint with nothing
 changed returns the kept segments.
 
+## After `m17-test-merge-kernel`
+
+8-core build host, `cargo test -p drydock-kernel --no-run` after `cargo clean -p drydock-kernel`:
+
+| | Before | After |
+| --- | --: | --: |
+| Test programs (plus the library's unit tests) | 129 | 1 |
+| Wall time | 28.7 s | 29.5 s |
+| CPU time (user) | 137 s | 51 s |
+| Tests in `cargo test -p drydock-kernel -- --list` | 2035 | 2041 (the 6 new ones in `test_targets.rs`) |
+
+Building the kernel alone takes as long as before; the saving is the processor time, which a
+build of the whole workspace shares with the other crates.
+
 ## After `m17-test-merge-app`
 
 `cargo test -p drydock --no-run` on an 8-core build host after `cargo clean -p drydock`,

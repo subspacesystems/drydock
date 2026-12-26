@@ -6,6 +6,12 @@
 # A new test file that opens a real window goes in the filter below, needs its own `[[test]]` in
 # the crate's `Cargo.toml`, and is not listed in `tests/it.rs`.
 
+# Report any test that runs for more than 30 seconds as slow, and list slow tests again at the
+# end of the run. Slow tests are only reported, never terminated.
+[profile.default]
+slow-timeout = { period = "30s" }
+final-status-level = "slow"
+
 [test-groups]
 window = { max-threads = 1 }
 
