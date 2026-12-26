@@ -67,8 +67,11 @@ pub fn slab_path() -> PathBuf {
 
 pub fn temp_dir(label: &str) -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
+    // Several test files each compile their own copy of this module (and of `NEXT`) into one
+    // program, so the module's path keeps their folders apart.
     let dir = std::env::temp_dir().join(format!(
-        "drydock-libsrc-{label}-{}-{}",
+        "drydock-libsrc-{}-{label}-{}-{}",
+        module_path!().replace("::", "-"),
         std::process::id(),
         NEXT.fetch_add(1, Ordering::SeqCst)
     ));

@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+autotests = false
 
 [features]
 default = ["links"]
@@ -63,6 +64,85 @@ ed25519-dalek = { workspace = true }
 sha2.workspace = true
 resvg.workspace = true
 toml = "1.1"
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[[test]]
+name = "dialog_app_id_x11"
+
+[[test]]
+name = "dialog_fit"
+
+[[test]]
+name = "dialog_fit_scroll_x11"
+
+[[test]]
+name = "dialog_keep_position_x11"
+
+[[test]]
+name = "dialog_modal_x11"
+
+[[test]]
+name = "dialog_parent_x11"
+
+[[test]]
+name = "dialog_sun"
+
+[[test]]
+name = "dialog_window"
+
+[[test]]
+name = "files_window_x11"
+
+[[test]]
+name = "floating_panels"
+
+[[test]]
+name = "library_repaint_x11"
+
+[[test]]
+name = "menu_close_outside"
+
+[[test]]
+name = "menu_popups"
+
+[[test]]
+name = "modal_window_x11"
+
+[[test]]
+name = "popup_window"
+
+[[test]]
+name = "popup_window_x11"
+
+[[test]]
+name = "submenu_popups"
+
+[[test]]
+name = "title_fresh_doc"
+
+[[test]]
+name = "unsaved_save_x11"
+
+[[test]]
+name = "window_text_focus_x11"
+
+[[test]]
+name = "face_speed_bench"
+
+[[test]]
+name = "mac_screenshots"
+
+[[test]]
+name = "print_setup_render"
+
+[[test]]
+name = "speed_bench"
+
+[[test]]
+name = "update_ui_hidden"
 
 [lints]
 workspace = true

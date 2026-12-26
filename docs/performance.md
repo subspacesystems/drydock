@@ -104,7 +104,7 @@ The first move after an edit makes the copy, which inference then shares.
 ## After `m17-textpreview-cache`
 
 Run on 2026-12-25, release build, on the same machine: the ignored `time_a_repainted_preview`
-test (`cargo test --release -p drydock --test text_preview_cache -- --ignored --nocapture`),
+test (`cargo test --release -p drydock --test it -- --ignored --nocapture t_text_preview_cache::`),
 500 painted frames of the 3D text preview over a face, once before the cache and once after:
 
 | Case | Before (ms a frame) | After (ms a frame) |
@@ -128,3 +128,15 @@ changed returns the kept segments.
 
 Building the kernel alone takes as long as before; the saving is the processor time, which a
 build of the whole workspace shares with the other crates.
+
+## After `m17-test-merge-app`
+
+`cargo test -p drydock --no-run` on an 8-core build host after `cargo clean -p drydock`,
+dependencies already built:
+
+| | Before | After |
+| --- | --: | --: |
+| Integration test programs | 281 | 26 |
+| Wall time | 179 s | 56 s |
+| CPU time (user) | 524 s | 116 s |
+| Tests in `cargo test -p drydock -- --list` | 3167 | 3168 (the new one in `test_programs.rs`) |

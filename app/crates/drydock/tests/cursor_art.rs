@@ -6,7 +6,7 @@
 //!
 //! To rewrite the PNGs after the generator changes (this is how the task creates them):
 //! `python3 design/brand/icons/generate_icons.py` then
-//! `cargo test -p drydock --test cursor_art -- --ignored write_cursor_pngs`
+//! `cargo test -p drydock --test it -- --ignored t_cursor_art::write_cursor_pngs`
 
 use std::path::PathBuf;
 
