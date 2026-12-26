@@ -14,8 +14,13 @@
 //! union. Resampling hides the aspect ratio, so that is compared separately.
 //!
 //! DRYDOCK_CORPUS_RENDER_OUT=<dir> keeps the renders and masks.
-//! DRYDOCK_CORPUS_RENDER_PROBE=1 scores every model and view (for calibration).
+//! DRYDOCK_CORPUS_RENDER_PROBE=1 scores every model and view (for calibration), in
+//! `corpus_probe`; the per-model tests then do nothing.
+//!
+//! There is one test per model folder, so that they run side by side. A new folder in
+//! `CASES` also goes in the `model_tests!` list at the end.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -423,50 +428,31 @@ fn load(model_dir: &Path) -> FlatScene {
     flatten(&import_file(&model_dir.join("model.dae")).expect("corpus model imports"))
 }
 
-#[test]
-fn corpus_silhouettes_match_the_reference_screenshots() {
-    let Some(root) = corpus() else { return };
+/// The corpus folder and where to keep the renders, or `None` without a corpus.
+fn setup() -> Option<(PathBuf, Option<PathBuf>)> {
+    let root = corpus()?;
     let out = std::env::var_os("DRYDOCK_CORPUS_RENDER_OUT").map(PathBuf::from);
     if let Some(out) = &out {
         std::fs::create_dir_all(out).unwrap();
     }
-    if std::env::var_os("DRYDOCK_CORPUS_RENDER_PROBE").is_some() {
-        let mut dirs: Vec<_> = std::fs::read_dir(&root)
-            .unwrap()
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.join("model.dae").exists())
-            .collect();
-        dirs.sort();
-        for dir in &dirs {
-            let t0 = Instant::now();
-            let scene = load(dir);
-            for view in ["iso", "top", "front"] {
-                if dir.join(format!("{view}.png")).exists() {
-                    let Some(s) = score(dir, &scene, view, out.as_deref()) else {
-                        eprintln!("PROBE {} {view}: no background", dir.display());
-                        continue;
-                    };
-                    eprintln!(
-                        "PROBE {} {view}: iou {:.3} aspect ref {:.3} ours {:.3}",
-                        dir.display(),
-                        s.iou,
-                        s.aspect_ref,
-                        s.aspect_ours
-                    );
-                }
-            }
-            eprintln!("PROBE {} took {:.1?}", dir.display(), t0.elapsed());
-        }
+    Some((root, out))
+}
+
+fn probing() -> bool {
+    std::env::var_os("DRYDOCK_CORPUS_RENDER_PROBE").is_some()
+}
+
+/// Scores every case of one model folder, loading the model once.
+fn check_model(dir: &str) {
+    if probing() {
         return;
     }
+    let Some((root, out)) = setup() else { return };
+    let model_dir = root.join(dir);
+    let scene = load(&model_dir);
     let mut failures = Vec::new();
-    let mut last: Option<(&str, FlatScene)> = None;
-    for case in CASES {
-        if last.as_ref().is_none_or(|(dir, _)| *dir != case.dir) {
-            last = Some((case.dir, load(&root.join(case.dir))));
-        }
-        let scene = &last.as_ref().unwrap().1;
-        let s = score(&root.join(case.dir), scene, case.view, out.as_deref())
+    for case in CASES.iter().filter(|c| c.dir == dir) {
+        let s = score(&model_dir, &scene, case.view, out.as_deref())
             .expect("reference has a background");
         let what = format!("{} {}", case.dir, case.view);
         eprintln!(
@@ -489,4 +475,74 @@ fn corpus_silhouettes_match_the_reference_screenshots() {
         "silhouettes differ:\n{}",
         failures.join("\n")
     );
+}
+
+#[test]
+fn corpus_probe() {
+    if !probing() {
+        return;
+    }
+    let Some((root, out)) = setup() else { return };
+    let mut dirs: Vec<_> = std::fs::read_dir(&root)
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.join("model.dae").exists())
+        .collect();
+    dirs.sort();
+    for dir in &dirs {
+        let t0 = Instant::now();
+        let scene = load(dir);
+        for view in ["iso", "top", "front"] {
+            if dir.join(format!("{view}.png")).exists() {
+                let Some(s) = score(dir, &scene, view, out.as_deref()) else {
+                    eprintln!("PROBE {} {view}: no background", dir.display());
+                    continue;
+                };
+                eprintln!(
+                    "PROBE {} {view}: iou {:.3} aspect ref {:.3} ours {:.3}",
+                    dir.display(),
+                    s.iou,
+                    s.aspect_ref,
+                    s.aspect_ours
+                );
+            }
+        }
+        eprintln!("PROBE {} took {:.1?}", dir.display(), t0.elapsed());
+    }
+}
+
+macro_rules! model_tests {
+    ($($name:ident: $dir:literal,)*) => {
+        /// The folders that have a test.
+        const MODEL_TESTS: &[&str] = &[$($dir),*];
+
+        $(
+            #[test]
+            fn $name() {
+                check_model($dir);
+            }
+        )*
+    };
+}
+
+model_tests! {
+    silhouettes_honeydew_manor: "01-honeydew-manor",
+    silhouettes_cedar_canyon: "02-cedar canyon",
+    silhouettes_canning_shed: "04-canning-shed",
+    silhouettes_shedhouse: "03-shedhouse",
+    silhouettes_house: "05-house",
+    silhouettes_shop_office: "06-shop-office",
+    silhouettes_key_holder: "07-key-holder",
+    silhouettes_desk_and_chair: "08-desk-and-chair",
+}
+
+#[test]
+fn every_case_folder_has_a_test() {
+    let cases: BTreeSet<&str> = CASES.iter().map(|c| c.dir).collect();
+    let tests: BTreeSet<&str> = MODEL_TESTS.iter().copied().collect();
+    assert_eq!(
+        tests, cases,
+        "model_tests! and CASES name different folders"
+    );
+    assert_eq!(tests.len(), MODEL_TESTS.len(), "one test per folder");
 }
