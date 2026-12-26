@@ -5,6 +5,8 @@
 //! its own process, many at once, so the tests that open a real window on the one X display have to
 //! be kept apart by the configuration. These tests run under plain `cargo test` and fail when a
 //! window test file is missing from the serial group.
+//!
+//! `docs/specs/m17-test-corpus-split.md`: slow tests are reported, never killed.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -169,4 +171,49 @@ fn the_config_says_how_to_run_doctests() {
             .any(|l| l.starts_with('#') && l.contains("cargo test --doc")),
         "nextest skips doctests: say so in a comment"
     );
+}
+
+fn default_profile() -> toml::Table {
+    config()["profile"]["default"]
+        .as_table()
+        .expect("[profile.default]")
+        .clone()
+}
+
+/// Whether any table in `value` has the key.
+fn has_key(value: &toml::Value, key: &str) -> bool {
+    match value {
+        toml::Value::Table(t) => t.iter().any(|(k, v)| k == key || has_key(v, key)),
+        toml::Value::Array(a) => a.iter().any(|v| has_key(v, key)),
+        _ => false,
+    }
+}
+
+#[test]
+fn a_test_running_past_30_seconds_is_reported_as_slow() {
+    let profile = default_profile();
+    let period = profile
+        .get("slow-timeout")
+        .and_then(|t| t.get("period"))
+        .and_then(toml::Value::as_str);
+    assert_eq!(
+        period,
+        Some("30s"),
+        "[profile.default] slow-timeout = {{ period = \"30s\" }}"
+    );
+}
+
+#[test]
+fn slow_tests_are_listed_at_the_end_of_the_run() {
+    assert_eq!(
+        default_profile()
+            .get("final-status-level")
+            .and_then(toml::Value::as_str),
+        Some("slow")
+    );
+}
+
+#[test]
+fn no_test_is_killed_for_being_slow() {
+    assert!(!has_key(&toml::Value::Table(config()), "terminate-after"));
 }
