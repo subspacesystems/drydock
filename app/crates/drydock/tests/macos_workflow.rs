@@ -438,6 +438,41 @@ fn without_a_gpu_only_the_listed_tests_are_left_out_and_each_is_named() {
     }
 }
 
+/// Whether `tests/it.rs` of a crate lists `FILE.rs` as a module of its one test program, so
+/// the file is not a target of its own.
+fn in_one_program(krate: &std::path::Path, stem: &str) -> bool {
+    std::fs::read_to_string(krate.join("tests/it.rs"))
+        .is_ok_and(|it| it.contains(&format!("#[path = \"{stem}.rs\"]")))
+}
+
+#[test]
+fn without_a_gpu_every_target_named_exists() {
+    let rig = Rig::new("targets");
+    let out = rig.run(&[("HAS_GPU", "false")]);
+    assert!(out.status.success(), "{}", text(&out));
+    let crates: Vec<PathBuf> = std::fs::read_dir(app().join("crates"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    let mut named = Vec::new();
+    for line in rig.log() {
+        let args: Vec<&str> = line.split_whitespace().collect();
+        for w in args.windows(2).filter(|w| w[0] == "--test") {
+            named.push(w[1].to_string());
+        }
+    }
+    for t in &named {
+        assert!(
+            crates
+                .iter()
+                .any(|c| c.join(format!("tests/{t}.rs")).is_file() && !in_one_program(c, t)),
+            "--test {t}: no crate has such a target"
+        );
+    }
+    // The merged programs run too.
+    assert!(named.iter().any(|t| t == "it"), "{named:?}");
+}
+
 #[test]
 fn the_skip_report_goes_to_the_job_summary_when_there_is_one() {
     let rig = Rig::new("summary");
