@@ -159,6 +159,11 @@ for path in "$app_dir"/crates/*/tests/*.rs; do
     crate=${rel%%/*}
     target=${rel##*/}
     target=${target%.rs}
+    # A file its crate's tests/it.rs lists is part of that one program, not a target of its own.
+    it=$app_dir/crates/$crate/tests/it.rs
+    if [ "$target" != "it" ] && [ -f "$it" ] && grep -qF "#[path = \"$target.rs\"]" "$it"; then
+        continue
+    fi
     key="$crate/$target"
     if in_entries "$key"; then
         continue
