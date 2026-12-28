@@ -3,7 +3,7 @@
 
 //! The macOS CI workflow `.github/workflows/macos.yml`, its test runner
 //! `packaging/macos/ci-test.sh` and the GPU test list `packaging/macos/gpu-tests.txt`
-//! (`docs/specs/m15-mac-ci.md`). Nobody can run the job from here, so these read the workflow as
+//! (`docs/specs/m15-mac-ci.md`; the `dmg` job: `docs/specs/m18-mac-ci-dmg.md`). Nobody can run the job from here, so these read the workflow as
 //! text and run the script against a stub `cargo`; the real proof is the job on main.
 
 use std::path::{Path, PathBuf};
@@ -61,6 +61,51 @@ fn code_lines(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The non-comment lines of one job under `jobs:`, without the job's own key line.
+fn job(name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in block(&workflow(), "jobs") {
+        if line.trim_start().starts_with('#') {
+            continue;
+        }
+        let is_key = line.starts_with("  ") && !line.starts_with("   ");
+        if is_key {
+            inside = line.trim() == format!("{name}:");
+        } else if inside {
+            out.push(line);
+        }
+    }
+    assert!(!out.is_empty(), "no `{name}` job");
+    out
+}
+
+/// The steps of a job, each as its lines joined; a step starts at `      - `.
+fn steps(name: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in job(name) {
+        if line.starts_with("      - ") {
+            out.push(line);
+        } else if let Some(step) = out.last_mut() {
+            step.push('\n');
+            step.push_str(&line);
+        }
+    }
+    out
+}
+
+/// The index of the one step of the `dmg` job that contains `what`.
+fn dmg_step(what: &str) -> usize {
+    let found: Vec<usize> = steps("dmg")
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.contains(what))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(found.len(), 1, "one dmg step with {what:?}: {found:?}");
+    found[0]
+}
+
 // ---- the workflow --------------------------------------------------------------------------
 
 #[test]
@@ -77,21 +122,31 @@ fn runs_on_pushes_to_main_and_by_hand_only() {
 }
 
 #[test]
-fn one_macos_job_on_an_apple_silicon_image() {
+fn two_macos_jobs_on_apple_silicon_images() {
     let text = workflow();
     let runs_on: Vec<String> = code_lines(&text)
         .into_iter()
         .filter(|l| l.trim_start().starts_with("runs-on:"))
         .collect();
-    assert_eq!(runs_on.len(), 1, "one job: {runs_on:?}");
-    let label = runs_on[0].split(':').nth(1).unwrap().trim().to_string();
-    // macos-14 and newer are arm64; macos-13 is Intel and being retired; -large/-xlarge/-intel
-    // labels cost more or are Intel.
-    let num: u32 = label
-        .strip_prefix("macos-")
-        .and_then(|n| n.parse().ok())
-        .unwrap_or_else(|| panic!("runner label {label:?} should look like macos-15"));
-    assert!(num >= 14, "{label}");
+    assert_eq!(
+        runs_on.len(),
+        2,
+        "the test job and the dmg job: {runs_on:?}"
+    );
+    for name in ["macos", "dmg"] {
+        let line = job(name)
+            .into_iter()
+            .find(|l| l.trim_start().starts_with("runs-on:"))
+            .unwrap_or_else(|| panic!("{name} has no runs-on"));
+        let label = line.split(':').nth(1).unwrap().trim().to_string();
+        // macos-14 and newer are arm64; macos-13 is Intel and being retired;
+        // -large/-xlarge/-intel labels cost more or are Intel.
+        let num: u32 = label
+            .strip_prefix("macos-")
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("runner label {label:?} should look like macos-15"));
+        assert!(num >= 14, "{label}");
+    }
     assert!(!text.contains("macos-13"));
     assert!(!text.contains("ubuntu"), "never cross-compile from Linux");
     assert!(
@@ -101,8 +156,9 @@ fn one_macos_job_on_an_apple_silicon_image() {
 }
 
 #[test]
-fn every_action_is_pinned_to_a_sha_that_ci_yml_also_uses() {
+fn every_action_is_pinned_to_a_sha_that_another_workflow_uses() {
     let ci = ci_yml();
+    let release = read(&app().join("../.github/workflows/release.yml"));
     let mut uses = 0;
     for line in code_lines(&workflow()) {
         let Some(rest) = line
@@ -118,9 +174,10 @@ fn every_action_is_pinned_to_a_sha_that_ci_yml_also_uses() {
         let sha = sha.split_whitespace().next().unwrap();
         assert_eq!(sha.len(), 40, "{line}");
         assert!(sha.chars().all(|c| c.is_ascii_hexdigit()), "{line}");
+        let pinned = format!("{name}@{sha}");
         assert!(
-            ci.contains(&format!("{name}@{sha}")),
-            "{name}@{sha} is not a version ci.yml already pins"
+            ci.contains(&pinned) || release.contains(&pinned),
+            "{pinned} is not a version ci.yml or release.yml already pins"
         );
     }
     assert!(uses >= 2, "checkout and rust-cache at least");
@@ -144,8 +201,8 @@ fn checks_out_caches_and_fetches_like_the_other_jobs() {
 }
 
 #[test]
-fn builds_both_apple_targets_on_the_one_runner() {
-    let lines = code_lines(&workflow());
+fn the_dmg_job_builds_both_apple_targets_in_release() {
+    let lines = job("dmg");
     for target in ["aarch64-apple-darwin", "x86_64-apple-darwin"] {
         assert!(
             lines
@@ -157,8 +214,99 @@ fn builds_both_apple_targets_on_the_one_runner() {
             .iter()
             .find(|l| l.contains("cargo build") && l.contains(&format!("--target {target}")))
             .unwrap_or_else(|| panic!("no cargo build for {target}"));
-        assert!(build.contains("--locked"), "{build}");
-        assert!(build.contains("-p drydock"), "{build}");
+        for part in ["--release", "--locked", "-p drydock "] {
+            assert!(build.contains(part), "{part}: {build}");
+        }
+    }
+    assert!(
+        !job("macos").iter().any(|l| l.contains("cargo build")),
+        "the dmg job's release builds replace the test job's debug builds"
+    );
+}
+
+#[test]
+fn the_dmg_job_is_independent_of_the_test_job_and_set_up_like_it() {
+    let text = job("dmg").join("\n");
+    assert!(
+        !text.contains("needs:"),
+        "a failing test must not hide the dmg"
+    );
+    assert!(text.contains("timeout-minutes: 90"), "{text}");
+    for part in [
+        "actions/checkout@",
+        "Swatinem/rust-cache@",
+        "workspaces: app",
+        "rustup show active-toolchain || rustup toolchain install",
+        "cargo fetch --locked",
+    ] {
+        assert!(text.contains(part), "{part}");
+    }
+}
+
+#[test]
+fn the_dmg_job_builds_the_guide_packs_checks_and_uploads_in_that_order() {
+    let guide = dmg_step("-p drydock-guide");
+    let arm = dmg_step("--target aarch64-apple-darwin");
+    let intel = dmg_step("--target x86_64-apple-darwin");
+    let pack = dmg_step("packaging/macos/dmg.sh");
+    let check = dmg_step("packaging/macos/check-dmg.sh");
+    let upload = dmg_step("actions/upload-artifact@");
+    assert!(guide < pack && arm < pack && intel < pack);
+    assert!(pack < check && check < upload);
+
+    let steps = steps("dmg");
+    assert!(steps[guide].contains("docs/guide"), "{}", steps[guide]);
+    assert!(
+        steps[guide].contains("$RUNNER_TEMP/guide"),
+        "{}",
+        steps[guide]
+    );
+    for part in ["\"$RUNNER_TEMP/dmg\"", "--guide \"$RUNNER_TEMP/guide\""] {
+        assert!(steps[pack].contains(part), "{part}: {}", steps[pack]);
+    }
+    assert!(
+        steps[check].contains("$RUNNER_TEMP/dmg/"),
+        "{}",
+        steps[check]
+    );
+}
+
+#[test]
+fn the_dmg_is_uploaded_only_after_it_passed_the_check() {
+    let step = steps("dmg").remove(dmg_step("actions/upload-artifact@"));
+    for part in [
+        "name: drydock-macos-universal-dmg",
+        "path: ${{ runner.temp }}/dmg/*.dmg",
+        "retention-days: 14",
+        "if-no-files-found: error",
+    ] {
+        assert!(step.contains(part), "{part}: {step}");
+    }
+    assert!(!step.contains("if: "), "not after a failure: {step}");
+    assert!(!job("dmg").join("\n").contains("continue-on-error"));
+}
+
+#[test]
+fn a_dmg_failure_is_readable_from_an_annotation() {
+    let all = steps("dmg");
+    for what in ["packaging/macos/dmg.sh", "packaging/macos/check-dmg.sh"] {
+        let step = &all[dmg_step(what)];
+        assert!(step.contains("set -o pipefail"), "{step}");
+        assert!(step.contains("tee -a \"$RUNNER_TEMP/dmg.log\""), "{step}");
+    }
+    let report = &all[dmg_step("::error title=dmg::")];
+    assert!(report.contains("if: failure()"), "{report}");
+    assert!(report.contains("$RUNNER_TEMP/dmg.log"), "{report}");
+}
+
+#[test]
+fn the_macos_workflow_has_no_secrets_and_signs_nothing() {
+    let code = code_lines(&workflow()).join("\n");
+    for word in ["secrets.", "environment:", "codesign", "notarytool"] {
+        assert!(
+            !code.contains(word),
+            "{word} belongs to the Release workflow"
+        );
     }
 }
 
