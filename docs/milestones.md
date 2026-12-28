@@ -22,7 +22,7 @@ In build order. Each milestone ends when every listed task is merged and Tyrel's
 | M15 | macOS build, CI and Mac conventions | macOS build and CI on GitHub runners, ⌘ shortcuts, app menu, Mac data paths | M14 |
 | M16 | Linux packages (deb and rpm) | `.deb` and `.rpm` packages built in CI, installed menu entry and icons, guide under `/usr/share/doc` | M15 |
 | M17 | Tech debt | dead code gone, large files split, duplicates merged, better test coverage, faster large models | M16 |
-| M18 | Mac packaging, signing and updates (on hold) | universal `Drydock.app` in a `.dmg`, signed and notarized, with in-app updates | M15 |
+| M18 | Mac release: packaging, signing and updates | universal `Drydock.app` in a `.dmg`, signed and notarized, with in-app updates | M15 |
 
 MVP = M0 to M5 (all High features).
 
@@ -612,25 +612,27 @@ No new features: behaviour, file format and UI stay as they are. A refactor task
 
 Done when: every row has merged; no source file in our own crates (vendored code aside) is over 2,500 lines, except where a later planning round records why; coverage is reported before and after and is higher after; the timings show what got faster; and in the real window, drawing, push/pull, move, open, save and the menus work as before.
 
-## M18: Mac packaging, signing and updates
+## M18: Mac release (packaging, signing and updates)
 
-**On hold (2026-12-24, was M17).** No task here is specced or queued until Tyrel says to resume.
+Phase 3 of #55, resumed 2026-12-27: the Apple enrollment and the six `release` environment secrets (`MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_TEAM_ID`) are in place. Phases 1 and 2 (build, CI, screenshots, ⌘ shortcuts, app menu, Mac data paths) shipped in M15 and are only rechecked here.
 
-Phase 3 of #55. The unsigned part comes first; it is built in CI as an artifact and not published, because macOS refuses to open an unsigned download. Signing, notarization and updates need the Apple Developer ID secrets in the `release` environment (#67).
+- **Signing:** only the Release workflow can use the secrets (tags `v*`, after a maintainer's approval), so signing and notarization are first proved on a tagged draft release. A Mac failure must not hold back the Windows and Linux files.
+- **Updates:** the Mac gets its own signed manifest, so installed Windows copies are unaffected. Before replacing the bundle, the updater checks the Ed25519 signature and that the new app is signed by the same Apple team.
 
 | Task | What | Needs |
 | --- | --- | --- |
 | `m18-mac-bundle` | `app/packaging/macos/bundle.sh`: lays out `Drydock.app` (`Info.plist`, binary, user guide and licence files under `Contents/Resources`); test checks the tree and the plist | |
 | `m18-mac-icns` | `.icns` made from the existing icon artwork and placed in the bundle; test | `m18-mac-bundle` |
 | `m18-mac-guide` | Help > User Guide finds the guide under `Contents/Resources` when run from the bundle; test | `m18-mac-bundle` |
-| `m18-mac-dmg` | Script that joins the arm64 and x86_64 binaries with `lipo` and puts the bundle in a `.dmg`; test | `m18-mac-bundle` |
+| `m18-mac-dmg` | Script that joins the arm64 and x86_64 binaries with `lipo` and puts the bundle and an Applications link in a `.dmg`; test | `m18-mac-bundle` |
 | `m18-mac-ci-dmg` | The macOS job builds the universal `.dmg`, mounts it, runs `drydock --version` from it and uploads it as an artifact | `m18-mac-icns`, `m18-mac-guide`, `m18-mac-dmg` |
-| `m18-mac-sign` | Release job signs the bundle and `.dmg` with the Developer ID certificate (needs the secrets) | `m18-mac-ci-dmg` |
-| `m18-mac-notarize` | Release job notarizes and staples the `.dmg` and publishes it (needs the secrets) | `m18-mac-sign` |
-| `m18-mac-update` | The updater downloads the new `.dmg`, checks the update signature and replaces the bundle | `m18-mac-notarize` |
-| `m18-mac-docs` | `docs/releasing.md`, `app/packaging/INSTALL.md` and the guide's install page cover the Mac installer and updates | `m18-mac-update` |
+| `m18-mac-sign` | Release workflow Mac job signs the bundle and `.dmg` with the Developer ID certificate (hardened runtime, timestamp) and verifies the signature | `m18-mac-ci-dmg` |
+| `m18-mac-notarize` | The same job notarizes and staples, checks with Gatekeeper's assessment, and adds the `.dmg` to the draft release and `SHA256SUMS` | `m18-mac-sign` |
+| `m18-mac-update-manifest` | The release tool and `sign-github-release.sh` sign and publish a Mac update manifest for the `.dmg` | `m18-mac-notarize` |
+| `m18-mac-update` | The updater downloads the new `.dmg`, verifies it and replaces the bundle; says what to do when it cannot (run from the `.dmg`, no write access) | `m18-mac-update-manifest` |
+| `m18-mac-docs` | `docs/releasing.md`, `app/packaging/INSTALL.md`, the guide's install page and the README cover the Mac installer and updates | `m18-mac-update` |
 
-Done when: the release workflow publishes a signed, notarized, universal `.dmg`; on a Mac it opens without a Gatekeeper warning, the program starts from Applications with its icon, Help > User Guide works, and an installed version updates to the next; docs describe install and updates.
+Done when: the release workflow publishes a signed, notarized, stapled, universal `.dmg`; on a Mac it opens without a Gatekeeper warning, the program starts from Applications with its icon, ⌘ shortcuts, the app menu and Help > User Guide work, settings are under `~/Library`, and an installed version updates to the next; the macOS job and screenshots are green on main; docs describe install, updates and releasing.
 
 ## Future (unscheduled)
 
