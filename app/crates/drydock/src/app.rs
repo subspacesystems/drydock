@@ -906,7 +906,7 @@ impl App {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
-            Step::Stay => {}
+            Step::Stay | Step::Install => {}
         }
     }
 
@@ -1867,7 +1867,11 @@ impl eframe::App for App {
         if look::apply_model_style(&mut self.style, background.as_ref()) {
             self.dirty = true;
         }
-        if ctx.input(|input| input.viewport().close_requested()) && !self.allow_close {
+        let installing = self.updates.as_ref().is_some_and(UpdateUi::installing);
+        if installing && ctx.input(|input| input.viewport().close_requested()) {
+            // Quitting now could leave no app behind; the install ends by itself.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        } else if ctx.input(|input| input.viewport().close_requested()) && !self.allow_close {
             let modified = self.model.as_ref().is_some_and(|model| model.modified);
             if modified {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
