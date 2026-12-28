@@ -160,6 +160,23 @@ cat > "$contents/Info.plist" <<EOF
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Drydock model</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.subspacesystems.Drydock.model</string>
+			</array>
+			<key>CFBundleTypeIconFile</key>
+			<string>drydock.icns</string>
+		</dict>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Drydock</string>
 	<key>CFBundleExecutable</key>
@@ -186,6 +203,28 @@ cat > "$contents/Info.plist" <<EOF
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright (C) 2026 Subspace Systems</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.subspacesystems.Drydock.model</string>
+			<key>UTTypeDescription</key>
+			<string>Drydock model</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeIconFile</key>
+			<string>drydock.icns</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>drydock</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>
 EOF
