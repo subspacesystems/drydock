@@ -13,6 +13,12 @@
 # it, and signs in to Azure with that environment's federated credential (OIDC, no stored secret).
 # Environment variables AZURE_CLIENT_ID and AZURE_TENANT_ID name the app registration
 # (docs/releasing.md, "Code signing").
+#
+# The mac job builds the universal .dmg, signs it with the Developer ID certificate from the
+# release environment's three signing secrets (MACOS_CERT_P12, MACOS_CERT_PASSWORD, APPLE_TEAM_ID)
+# and has Apple notarize and staple it using APPLE_API_KEY_P8, APPLE_API_KEY_ID and
+# APPLE_API_ISSUER_ID. The notarized image is kept as the artifact "mac" and added to the draft
+# release; a mac failure leaves the image out but does not hold back the other files.
 name: Release
 
 on:
@@ -272,8 +278,77 @@ jobs:
           packaging/linux/install-test.sh --image "${{ matrix.image }}" --package "$package" \
             --version "$VERSION"
 
+  # The .dmg is notarized and stapled before the artifact is kept, so the artifact "mac" exists
+  # only for a notarized image. A failure here leaves the Windows and Linux files alone.
+  mac:
+    needs: check
+    if: needs.check.outputs.skip != 'true'
+    runs-on: macos-15
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      DRYDOCK_VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain (app/rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: fetch
+        run: cargo fetch --locked
+      # No secrets here: the build is the same one macos.yml packs.
+      - name: Build
+        run: |
+          set -o pipefail
+          export DRYDOCK_GIT_HASH=$(git rev-parse --short HEAD)
+          cargo run --release --locked -p drydock-guide -- "$GITHUB_WORKSPACE/docs/guide" "$RUNNER_TEMP/guide" 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
+          cargo build --release --locked -p drydock --target aarch64-apple-darwin 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
+          cargo build --release --locked -p drydock --target x86_64-apple-darwin 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
+      # The only step that sees the certificate.
+      - name: Sign the dmg
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -o pipefail
+          packaging/macos/signed-dmg.sh "$RUNNER_TEMP/dmg" --guide "$RUNNER_TEMP/guide" 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
+      - name: Check the dmg
+        run: |
+          set -o pipefail
+          packaging/macos/check-dmg.sh "$RUNNER_TEMP/dmg/"*.dmg 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
+      - name: Notarize the dmg
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          packaging/macos/notarize.sh "$RUNNER_TEMP/dmg/"*.dmg 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac
+          path: ${{ runner.temp }}/dmg/*.dmg
+          if-no-files-found: error
+      - name: dmg log as annotation
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/dmg.log" ]; then
+            tail -n 20 "$RUNNER_TEMP/dmg.log" | awk '
+              {msg = msg (NR > 1 ? "%0A" : "") $0}
+              END {if (NR > 0) print "::error title=dmg::" msg}
+            '
+          fi
+
+  # Waits for mac, but goes out without the image if mac fails; re-running mac after the draft
+  # exists does not add it.
   draft:
-    needs: [check, windows, linux, packages, install-test]
+    needs: [check, windows, linux, packages, install-test, mac]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' && needs.packages.result == 'success' && needs.install-test.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -292,15 +367,25 @@ jobs:
       - name: Draft release
         run: |
           cd dist
+          dmg="drydock-$VERSION-macos-universal.dmg"
           # The packages are not signed in this milestone.
           sha256sum INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz" \
             drydock_"$VERSION"_*.deb drydock-"$VERSION"-*.rpm > SHA256SUMS
+          if [ -f "$dmg" ]; then
+            sha256sum "$dmg" >> SHA256SUMS
+          fi
           cat SHA256SUMS
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "::error::release v$VERSION already exists; not overwriting"
             exit 1
           fi
+          notes="Windows: run drydock-$VERSION-setup.exe (see INSTALL.txt). Linux: unpack the tar.gz and run ./drydock, or install the .deb / .rpm. SHA256SUMS lists each file's hash."
+          files=(INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz"
+            drydock_"$VERSION"_*.deb drydock-"$VERSION"-*.rpm SHA256SUMS)
+          if [ -f "$dmg" ]; then
+            notes="$notes macOS: download $dmg and drag Drydock to Applications."
+            files+=("$dmg")
+          fi
           gh release create "v$VERSION" --draft --verify-tag --title "Drydock $VERSION" \
-            --notes "Windows: run drydock-$VERSION-setup.exe (see INSTALL.txt). Linux: unpack the tar.gz and run ./drydock, or install the .deb / .rpm. SHA256SUMS lists each file's hash." \
-            INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz" \
-            drydock_"$VERSION"_*.deb drydock-"$VERSION"-*.rpm SHA256SUMS
+            --notes "$notes" \
+            "${files[@]}"
