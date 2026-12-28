@@ -5,6 +5,9 @@
 # Builds the universal .dmg. See docs/specs/m18-mac-dmg.md.
 #
 # Usage: dmg.sh DEST [--arm64 PATH] [--x86_64 PATH] [--guide DIR] [--version V]
+#
+# With DRYDOCK_MAC_SIGN_COMMAND (a program, not a shell line) set, it signs the
+# staged app and the finished image before the image is moved into DEST.
 set -euo pipefail
 
 usage() {
@@ -21,6 +24,11 @@ to /Applications, into a compressed disk image in DEST (created if missing).
                   (default: app/target/x86_64-apple-darwin/release/drydock)
   --guide DIR     passed to bundle.sh (a built user guide)
   --version V     passed to bundle.sh (the version in Info.plist)
+
+Environment:
+  DRYDOCK_MAC_SIGN_COMMAND  a program signing one path in place; with it set,
+                            the staged app and the finished image are signed
+                            before the image reaches DEST
 EOF
 }
 
@@ -172,11 +180,21 @@ fi
 
 ln -s /Applications "$work/stage/Applications"
 
+# Sign the staged app before it is packed; a failure here leaves nothing in DEST.
+if [ -n "${DRYDOCK_MAC_SIGN_COMMAND:-}" ]; then
+    "$DRYDOCK_MAC_SIGN_COMMAND" "$work/stage/Drydock.app"
+fi
+
 plist=$work/stage/Drydock.app/Contents/Info.plist
 plist_version=$(sed -n '/<key>CFBundleShortVersionString<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$plist" | head -n 1)
 name="drydock-${plist_version}-macos-universal.dmg"
 
 hdiutil create -volname Drydock -srcfolder "$work/stage" -fs HFS+ -format UDZO "$work/$name"
+
+# Sign the finished image under its final file name, before it is moved into DEST.
+if [ -n "${DRYDOCK_MAC_SIGN_COMMAND:-}" ]; then
+    "$DRYDOCK_MAC_SIGN_COMMAND" "$work/$name"
+fi
 
 mkdir -p "$dest"
 mv -f "$work/$name" "$dest/$name"
