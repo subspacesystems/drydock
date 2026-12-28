@@ -111,6 +111,11 @@ jobs:
           path: ${{ runner.temp }}/dmg/*.dmg
           retention-days: 14
           if-no-files-found: error
+      - name: Open a model through macOS
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          packaging/macos/check-open.sh "$RUNNER_TEMP/dmg/"*.dmg "$GITHUB_WORKSPACE/docs/examples/house.drydock" 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
       - name: dmg log as annotation
         if: failure()
         shell: bash
