@@ -636,9 +636,11 @@ Phase 3 of #55, resumed 2026-12-27: the Apple enrollment and the six `release` e
 | `m18-mac-update-install` | The update crate checks a downloaded `.dmg` (hash, signature, same Apple team) and replaces `Drydock.app`, leaving the old one in place on any failure | |
 | `m18-mac-update` | The updater downloads the new `.dmg` and installs it; the window says what to do when it cannot (run from the `.dmg`, no write access) and restarts; the Release workflow's Mac build gets its update settings | `m18-mac-update-manifest`, `m18-mac-update-install` |
 | `m18-mac-ci-open-fix` | The macOS job's open step passes on a real runner: macOS finds the built app for a `.drydock` file, and a failure says what the system knows about the app and the type | `m18-mac-ci-open` |
+| `m18-mac-ci-one-job` | One Mac job in `macos.yml` for the tests, the `.dmg` and the screenshots (a failure in one does not hide the others); `macos-screenshots.yml` is removed (#81) | `m18-mac-ci-open-fix` |
+| `m18-mac-ci-schedule` | A small Linux workflow starts the macOS run about every 6 hours when main's commit is untested and re-runs a run that got no runner; pushes start it only for Mac packaging changes (#81) | `m18-mac-ci-one-job` |
 | `m18-mac-docs` | `docs/releasing.md`, `app/packaging/INSTALL.md`, the guide's install page and the README cover the Mac installer, opening files from Finder and updates | `m18-mac-update`, `m18-mac-ci-open` |
 
-Done when: the release workflow publishes a signed, notarized, stapled, universal `.dmg`; on a Mac it opens without a Gatekeeper warning, the program starts from Applications with its icon, double-clicking a `.drydock` file opens it (with Drydock closed or already running), ⌘ shortcuts, the app menu and Help > User Guide work, settings are under `~/Library`, and an installed version updates to the next; the macOS job and screenshots are green on main; docs describe install, updates and releasing.
+Done when: the release workflow publishes a signed, notarized, stapled, universal `.dmg`; on a Mac it opens without a Gatekeeper warning, the program starts from Applications with its icon, double-clicking a `.drydock` file opens it (with Drydock closed or already running), ⌘ shortcuts, the app menu and Help > User Guide work, settings are under `~/Library`, and an installed version updates to the next; the macOS job and screenshots are green on main; a real no-runner failure on main has been re-run by itself (or sign-off says none happened); docs describe install, updates and releasing.
 
 ## Future (unscheduled)
 
