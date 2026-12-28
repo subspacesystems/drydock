@@ -31,5 +31,6 @@ Read the pages below in order when you are new. Each one is short and builds on 
 - [Keyboard shortcuts](shortcuts.md) lists the keys for every tool.
 - [Updates](updates.md) explains how Drydock updates itself.
 - [Drydock on Linux](linux.md) covers installing and updating the Linux packages, as well as the desktop entry and icons.
+- [Drydock on a Mac](mac.md) covers installing the Mac version, opening `.drydock` files from the Finder and updating.
 
 Take your time, try each step in the program as you read, and do not worry about making mistakes. Undo is always close by, and every master began with a wobbly first rectangle. Have fun building something that is truly yours.

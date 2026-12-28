@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Subspace Systems
+#
+# Stand-in for `gh` in mac_ci_retry.rs. A GET `gh api PATH` prints the file in $FAKE_GH named
+# after PATH (`/ ? & =` become `_`) and fails when there is none. A write is only recorded.
+echo "$*" >>"$FAKE_GH/calls"
+[ "${1:-}" = api ] || exit 2
+shift
+if [ "${1:-}" = --method ]; then
+    [ "${2:-}" = POST ] || exit 2
+    exit "${FAKE_GH_POST_EXIT:-0}"
+fi
+[ $# -eq 1 ] || exit 2
+exec cat "$FAKE_GH/$(printf '%s' "$1" | tr '/?&=' '____')"

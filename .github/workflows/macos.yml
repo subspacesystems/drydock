@@ -1,12 +1,18 @@
 # Builds Drydock for both Apple targets, tests it natively on an Apple silicon runner and reports
-# the graphics adapter wgpu finds there. The dmg job builds, mounts, checks and uploads the
-# universal .dmg. The workflow is separate from ci.yml so macOS minutes are only spent on pushes to
-# main and manual runs, never on pull requests.
+# the graphics adapter wgpu finds there. It also renders the macOS UI screenshots and builds,
+# mounts, checks and uploads the universal .dmg. It runs on pushes to main that change the Mac
+# packaging or this workflow, and by hand (Run workflow on the Actions tab, or
+# `gh workflow run macos.yml`). Otherwise macos-retry.yml starts it when main has not been tested
+# for about 6 hours, and re-runs a run that got no runner. It is separate from ci.yml so macOS
+# minutes are only spent on pushes to main, retries and manual runs, never on pull requests.
 name: macOS
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'app/packaging/macos/**'
+      - '.github/workflows/macos.yml'
   workflow_dispatch:
 
 permissions:
@@ -27,7 +33,7 @@ defaults:
 jobs:
   macos:
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust toolchain (app/rust-toolchain.toml)
@@ -46,6 +52,7 @@ jobs:
       # job skips them only when the report finds no usable Metal adapter, and says so in the log
       # and the summary; Linux never skips them.
       - name: test
+        id: test
         env:
           HAS_GPU: ${{ steps.gpu.outputs.gpu }}
         run: |
@@ -54,7 +61,7 @@ jobs:
       # Job logs need a GitHub sign-in to read; annotations don't. Each failing test's panic
       # message becomes an annotation on the run.
       - name: Failed tests as annotations
-        if: failure()
+        if: failure() && steps.test.outcome == 'failure'
         shell: bash
         run: |
           # At most 10, each message once (a proptest repeats its panic while shrinking). awk
@@ -70,54 +77,88 @@ jobs:
                END {if (grab) emit()}' "$RUNNER_TEMP/test.log"
           grep -A8 'panicked at' "$RUNNER_TEMP/test.log" || true
           grep -E '^test .* FAILED$|^error' "$RUNNER_TEMP/test.log" | head -40 || true
-
-  dmg:
-    runs-on: macos-15
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Rust toolchain (app/rust-toolchain.toml)
+      - name: Render screenshots
+        if: ${{ !cancelled() }}
+        env:
+          SHOT_DIR: ${{ runner.temp }}/shots
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+          cargo run --locked -p drydock --example mac_shots -- "$SHOT_DIR"
+          if [ -f "$SHOT_DIR/index.md" ]; then
+            cat "$SHOT_DIR/index.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          count=$(find "$SHOT_DIR" -maxdepth 1 -name '*.png' 2>/dev/null | wc -l | tr -d ' ')
+          if [ "$count" -eq 0 ]; then
+            echo "No screenshots were rendered: the runner has no usable graphics adapter." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Download the \`macos-screenshots\` artifact from this run page: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: List screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          find "$RUNNER_TEMP/shots" -maxdepth 1 -name '*.png' 2>/dev/null | sort || true
+      # The artifact is downloaded from the workflow run page.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
-          workspaces: app
-      - name: fetch
-        run: cargo fetch --locked
+          name: macos-screenshots
+          path: ${{ runner.temp }}/shots
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Free disk space
+        if: ${{ !cancelled() }}
+        run: |
+          rm -rf target/debug/incremental target/debug/examples
+          if [ -d target/debug/deps ]; then
+            find target/debug/deps -maxdepth 1 -type f -perm -111 ! -name '*.dylib' -exec rm -f {} +
+          fi
+          df -h .
       - name: Build the user guide
+        id: guide
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           cargo run --release --locked -p drydock-guide -- "$GITHUB_WORKSPACE/docs/guide" "$RUNNER_TEMP/guide" 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
       - name: Build (arm64 release)
+        id: arm64
+        if: ${{ !cancelled() && steps.guide.outcome == 'success' }}
         run: |
           set -o pipefail
           cargo build --release --locked -p drydock --target aarch64-apple-darwin 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
       - name: Build (x86_64 release)
+        id: x86_64
+        if: ${{ !cancelled() && steps.arm64.outcome == 'success' }}
         run: |
           set -o pipefail
           cargo build --release --locked -p drydock --target x86_64-apple-darwin 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
       - name: Pack the universal dmg
+        id: pack
+        if: ${{ !cancelled() && steps.x86_64.outcome == 'success' }}
         run: |
           set -o pipefail
           packaging/macos/dmg.sh "$RUNNER_TEMP/dmg" --guide "$RUNNER_TEMP/guide" 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
       - name: Check the dmg
+        id: check
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         run: |
           set -o pipefail
           packaging/macos/check-dmg.sh "$RUNNER_TEMP/dmg/"*.dmg 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         with:
           name: drydock-macos-universal-dmg
           path: ${{ runner.temp }}/dmg/*.dmg
           retention-days: 14
           if-no-files-found: error
       - name: Open a model through macOS
+        id: open
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         timeout-minutes: 10
         run: |
           set -o pipefail
           packaging/macos/check-open.sh "$RUNNER_TEMP/dmg/"*.dmg "$GITHUB_WORKSPACE/docs/examples/house.drydock" 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
       - name: dmg log as annotation
-        if: failure()
+        if: failure() && (steps.guide.outcome == 'failure' || steps.arm64.outcome == 'failure' || steps.x86_64.outcome == 'failure' || steps.pack.outcome == 'failure' || steps.check.outcome == 'failure' || steps.open.outcome == 'failure')
         shell: bash
         run: |
           if [ -f "$RUNNER_TEMP/dmg.log" ]; then

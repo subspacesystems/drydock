@@ -3,8 +3,9 @@
 
 //! The macOS CI workflow `.github/workflows/macos.yml`, its test runner
 //! `packaging/macos/ci-test.sh` and the GPU test list `packaging/macos/gpu-tests.txt`
-//! (`docs/specs/m15-mac-ci.md`; the `dmg` job: `docs/specs/m18-mac-ci-dmg.md`). Nobody can run the job from here, so these read the workflow as
-//! text and run the script against a stub `cargo`; the real proof is the job on main.
+//! (`docs/specs/m15-mac-ci.md`; the `.dmg` steps: `docs/specs/m18-mac-ci-dmg.md`; one job for tests,
+//! screenshots and `.dmg`: `docs/specs/m18-mac-ci-one-job.md`). Nobody can run the job from here, so
+//! these read the workflow as text and run the script against a stub `cargo`; the real proof is the job on main.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -94,26 +95,74 @@ fn steps(name: &str) -> Vec<String> {
     out
 }
 
-/// The index of the one step of the `dmg` job that contains `what`.
-fn dmg_step(what: &str) -> usize {
-    let found: Vec<usize> = steps("dmg")
+/// The index of the one step of the Mac job that contains `what`.
+fn mac_step(what: &str) -> usize {
+    let found: Vec<usize> = steps("macos")
         .iter()
         .enumerate()
         .filter(|(_, s)| s.contains(what))
         .map(|(i, _)| i)
         .collect();
-    assert_eq!(found.len(), 1, "one dmg step with {what:?}: {found:?}");
+    assert_eq!(found.len(), 1, "one step with {what:?}: {found:?}");
     found[0]
+}
+
+fn step_with(what: &str) -> String {
+    steps("macos").remove(mac_step(what))
+}
+
+/// A step's `key:` value (`id`, `if`), whether the key opens the step or not.
+fn step_key(step: &str, key: &str) -> Option<String> {
+    step.lines().find_map(|l| {
+        let l = l
+            .strip_prefix("      - ")
+            .or_else(|| l.strip_prefix("        "))?;
+        Some(l.strip_prefix(key)?.strip_prefix(':')?.trim().to_string())
+    })
+}
+
+/// The `id:` of the one step that contains `what`.
+fn id_of(what: &str) -> String {
+    let step = step_with(what);
+    step_key(&step, "id").unwrap_or_else(|| panic!("this step needs an `id:`: {step}"))
+}
+
+/// The step's `if:` expression, without `${{ }}` and spaces.
+fn condition(step: &str) -> String {
+    step_key(step, "if")
+        .unwrap_or_default()
+        .replace("${{", "")
+        .replace("}}", "")
+        .replace(' ', "")
 }
 
 // ---- the workflow --------------------------------------------------------------------------
 
+// The schedule and the retry are `macos-retry.yml`'s (`mac_ci_retry.rs`): this workflow has no
+// `schedule`, so a run that skipped its Mac job can never read as macOS being green.
 #[test]
-fn runs_on_pushes_to_main_and_by_hand_only() {
-    let on = block(&workflow(), "on").join("\n");
+fn runs_on_mac_changes_pushed_to_main_and_by_hand_only() {
+    let lines: Vec<String> = block(&workflow(), "on")
+        .into_iter()
+        .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .collect();
+    let on = lines.join("\n");
     assert!(on.contains("push:"), "{on}");
     assert!(on.contains("branches: [main]"), "{on}");
     assert!(on.contains("workflow_dispatch"), "{on}");
+    let paths: Vec<&str> = lines
+        .iter()
+        .skip_while(|l| l.trim() != "paths:")
+        .skip(1)
+        .map_while(|l| l.trim().strip_prefix("- "))
+        .map(|p| p.trim_matches(|c| c == '\'' || c == '"'))
+        .collect();
+    assert_eq!(
+        paths,
+        ["app/packaging/macos/**", ".github/workflows/macos.yml"],
+        "{on}"
+    );
+    assert!(!on.contains("paths-ignore"), "{on}");
     assert!(
         !on.contains("pull_request"),
         "macOS minutes cost 10x on a private repo: {on}"
@@ -122,31 +171,32 @@ fn runs_on_pushes_to_main_and_by_hand_only() {
 }
 
 #[test]
-fn two_macos_jobs_on_apple_silicon_images() {
+fn one_macos_job_on_an_apple_silicon_image() {
     let text = workflow();
     let runs_on: Vec<String> = code_lines(&text)
         .into_iter()
         .filter(|l| l.trim_start().starts_with("runs-on:"))
         .collect();
-    assert_eq!(
-        runs_on.len(),
-        2,
-        "the test job and the dmg job: {runs_on:?}"
+    assert_eq!(runs_on.len(), 1, "one Mac per run: {runs_on:?}");
+    let jobs: Vec<String> = block(&text, "jobs")
+        .into_iter()
+        .filter(|l| l.starts_with("  ") && !l.starts_with("   ") && !l.trim().starts_with('#'))
+        .collect();
+    assert_eq!(jobs, ["  macos:"]);
+    let label = runs_on[0].split(':').nth(1).unwrap().trim().to_string();
+    // macos-14 and newer are arm64; macos-13 is Intel and being retired;
+    // -large/-xlarge/-intel labels cost more or are Intel.
+    let num: u32 = label
+        .strip_prefix("macos-")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("runner label {label:?} should look like macos-15"));
+    assert!(num >= 14, "{label}");
+    assert!(
+        !app()
+            .join("../.github/workflows/macos-screenshots.yml")
+            .exists(),
+        "the screenshots are steps of this job now"
     );
-    for name in ["macos", "dmg"] {
-        let line = job(name)
-            .into_iter()
-            .find(|l| l.trim_start().starts_with("runs-on:"))
-            .unwrap_or_else(|| panic!("{name} has no runs-on"));
-        let label = line.split(':').nth(1).unwrap().trim().to_string();
-        // macos-14 and newer are arm64; macos-13 is Intel and being retired;
-        // -large/-xlarge/-intel labels cost more or are Intel.
-        let num: u32 = label
-            .strip_prefix("macos-")
-            .and_then(|n| n.parse().ok())
-            .unwrap_or_else(|| panic!("runner label {label:?} should look like macos-15"));
-        assert!(num >= 14, "{label}");
-    }
     assert!(!text.contains("macos-13"));
     assert!(!text.contains("ubuntu"), "never cross-compile from Linux");
     assert!(
@@ -201,8 +251,8 @@ fn checks_out_caches_and_fetches_like_the_other_jobs() {
 }
 
 #[test]
-fn the_dmg_job_builds_both_apple_targets_in_release() {
-    let lines = job("dmg");
+fn the_job_builds_both_apple_targets_in_release() {
+    let lines = job("macos");
     for target in ["aarch64-apple-darwin", "x86_64-apple-darwin"] {
         assert!(
             lines
@@ -218,85 +268,222 @@ fn the_dmg_job_builds_both_apple_targets_in_release() {
             assert!(build.contains(part), "{part}: {build}");
         }
     }
-    assert!(
-        !job("macos").iter().any(|l| l.contains("cargo build")),
-        "the dmg job's release builds replace the test job's debug builds"
-    );
 }
 
 #[test]
-fn the_dmg_job_is_independent_of_the_test_job_and_set_up_like_it() {
-    let text = job("dmg").join("\n");
-    assert!(
-        !text.contains("needs:"),
-        "a failing test must not hide the dmg"
-    );
-    assert!(text.contains("timeout-minutes: 90"), "{text}");
-    for part in [
-        "actions/checkout@",
-        "Swatinem/rust-cache@",
-        "workspaces: app",
-        "rustup show active-toolchain || rustup toolchain install",
-        "cargo fetch --locked",
-    ] {
-        assert!(text.contains(part), "{part}");
-    }
+fn the_one_job_has_time_for_a_cold_cache() {
+    let lines = job("macos");
+    let minutes: u32 = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("    timeout-minutes:"))
+        .expect("the job has a timeout")
+        .trim()
+        .parse()
+        .unwrap();
+    assert!((120..=360).contains(&minutes), "{minutes}");
 }
 
 #[test]
-fn the_dmg_job_builds_the_guide_packs_checks_and_uploads_in_that_order() {
-    let guide = dmg_step("-p drydock-guide");
-    let arm = dmg_step("--target aarch64-apple-darwin");
-    let intel = dmg_step("--target x86_64-apple-darwin");
-    let pack = dmg_step("packaging/macos/dmg.sh");
-    let check = dmg_step("packaging/macos/check-dmg.sh");
-    let upload = dmg_step("actions/upload-artifact@");
-    assert!(guide < pack && arm < pack && intel < pack);
-    assert!(pack < check && check < upload);
-
-    let steps = steps("dmg");
-    assert!(steps[guide].contains("docs/guide"), "{}", steps[guide]);
-    assert!(
-        steps[guide].contains("$RUNNER_TEMP/guide"),
-        "{}",
-        steps[guide]
-    );
-    for part in ["\"$RUNNER_TEMP/dmg\"", "--guide \"$RUNNER_TEMP/guide\""] {
-        assert!(steps[pack].contains(part), "{part}: {}", steps[pack]);
-    }
-    assert!(
-        steps[check].contains("$RUNNER_TEMP/dmg/"),
-        "{}",
-        steps[check]
-    );
-}
-
-#[test]
-fn the_dmg_is_uploaded_only_after_it_passed_the_check() {
-    let step = steps("dmg").remove(dmg_step("actions/upload-artifact@"));
-    for part in [
+fn the_job_runs_tests_then_screenshots_then_the_dmg() {
+    let order = [
+        "--example adapters",
+        "packaging/macos/ci-test.sh",
+        "::error title=test failure::",
+        "--example mac_shots",
+        "name: macos-screenshots",
+        "- name: Free disk space",
+        "--target aarch64-apple-darwin",
+        "--target x86_64-apple-darwin",
+        "packaging/macos/dmg.sh",
+        "packaging/macos/check-dmg.sh",
         "name: drydock-macos-universal-dmg",
+        "packaging/macos/check-open.sh",
+        "::error title=dmg::",
+    ];
+    let at: Vec<usize> = order.iter().map(|w| mac_step(w)).collect();
+    assert!(at.windows(2).all(|w| w[0] < w[1]), "{order:?}: {at:?}");
+    assert!(mac_step("-p drydock-guide") < mac_step("packaging/macos/dmg.sh"));
+}
+
+#[test]
+fn a_failed_part_does_not_hide_the_others_and_the_job_stays_red() {
+    assert!(
+        !job("macos").join("\n").contains("continue-on-error"),
+        "a failed step must fail the job"
+    );
+    // The first step of each later part runs whatever happened before it.
+    for what in [
+        "--example mac_shots",
+        "- name: Free disk space",
+        "-p drydock-guide",
+    ] {
+        assert_eq!(condition(&step_with(what)), "!cancelled()", "{what}");
+    }
+}
+
+#[test]
+fn each_dmg_step_runs_only_after_the_one_before_it_passed() {
+    let chain = [
+        "-p drydock-guide",
+        "--target aarch64-apple-darwin",
+        "--target x86_64-apple-darwin",
+        "packaging/macos/dmg.sh",
+        "packaging/macos/check-dmg.sh",
+    ];
+    for pair in chain.windows(2) {
+        let want = format!("!cancelled()&&steps.{}.outcome=='success'", id_of(pair[0]));
+        assert_eq!(condition(&step_with(pair[1])), want, "{}", pair[1]);
+    }
+    // The image is kept, and opened through the system, only if it passed the check.
+    let checked = format!(
+        "!cancelled()&&steps.{}.outcome=='success'",
+        id_of("packaging/macos/check-dmg.sh")
+    );
+    for what in [
+        "name: drydock-macos-universal-dmg",
+        "packaging/macos/check-open.sh",
+    ] {
+        assert_eq!(condition(&step_with(what)), checked, "{what}");
+    }
+}
+
+#[test]
+fn the_dmg_steps_build_the_guide_pack_and_check() {
+    let guide = step_with("-p drydock-guide");
+    assert!(guide.contains("docs/guide"), "{guide}");
+    assert!(guide.contains("$RUNNER_TEMP/guide"), "{guide}");
+    let pack = step_with("packaging/macos/dmg.sh");
+    for part in ["\"$RUNNER_TEMP/dmg\"", "--guide \"$RUNNER_TEMP/guide\""] {
+        assert!(pack.contains(part), "{part}: {pack}");
+    }
+    let check = step_with("packaging/macos/check-dmg.sh");
+    assert!(check.contains("$RUNNER_TEMP/dmg/"), "{check}");
+}
+
+#[test]
+fn both_artifacts_keep_their_names_and_settings() {
+    let dmg = step_with("name: drydock-macos-universal-dmg");
+    for part in [
+        "actions/upload-artifact@",
         "path: ${{ runner.temp }}/dmg/*.dmg",
         "retention-days: 14",
         "if-no-files-found: error",
     ] {
-        assert!(step.contains(part), "{part}: {step}");
+        assert!(dmg.contains(part), "{part}: {dmg}");
     }
-    assert!(!step.contains("if: "), "not after a failure: {step}");
-    assert!(!job("dmg").join("\n").contains("continue-on-error"));
+    let shots = step_with("name: macos-screenshots");
+    for part in [
+        "actions/upload-artifact@",
+        "path: ${{ runner.temp }}/shots",
+        "retention-days: 14",
+        "if-no-files-found: warn",
+    ] {
+        assert!(shots.contains(part), "{part}: {shots}");
+    }
+    assert!(
+        ["!cancelled()", "always()"].contains(&condition(&shots).as_str()),
+        "what was rendered is uploaded even when rendering failed: {shots}"
+    );
 }
 
 #[test]
 fn a_dmg_failure_is_readable_from_an_annotation() {
-    let all = steps("dmg");
-    for what in ["packaging/macos/dmg.sh", "packaging/macos/check-dmg.sh"] {
-        let step = &all[dmg_step(what)];
+    let logged = [
+        "-p drydock-guide",
+        "--target aarch64-apple-darwin",
+        "--target x86_64-apple-darwin",
+        "packaging/macos/dmg.sh",
+        "packaging/macos/check-dmg.sh",
+        "packaging/macos/check-open.sh",
+    ];
+    let report = step_with("::error title=dmg::");
+    assert!(report.contains("$RUNNER_TEMP/dmg.log"), "{report}");
+    let cond = condition(&report);
+    assert!(cond.starts_with("failure()&&("), "{cond}");
+    // Only when one of the steps that write the log failed: a failed test must not print the end
+    // of a good build's log as an error.
+    for what in logged {
+        let step = step_with(what);
         assert!(step.contains("set -o pipefail"), "{step}");
         assert!(step.contains("tee -a \"$RUNNER_TEMP/dmg.log\""), "{step}");
+        let failed = format!("steps.{}.outcome=='failure'", id_of(what));
+        assert!(cond.contains(&failed), "{failed}: {cond}");
     }
-    let report = &all[dmg_step("::error title=dmg::")];
-    assert!(report.contains("if: failure()"), "{report}");
-    assert!(report.contains("$RUNNER_TEMP/dmg.log"), "{report}");
+    assert_eq!(cond.matches("outcome==").count(), logged.len(), "{cond}");
+}
+
+/// The script of the step's `run: |` block.
+#[cfg(unix)]
+fn run_block(step: &str) -> String {
+    let (_, body) = step.split_once("run: |\n").expect("a `run: |` block");
+    body.lines()
+        .map(|l| l.strip_prefix("          ").unwrap_or(l))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(unix)]
+#[test]
+fn freeing_disk_space_drops_test_programs_and_keeps_what_the_cache_saves() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("drydock-macos-ci-{}-free", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let file = |rel: &str, mode: u32| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"x").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        path
+    };
+    let gone = [
+        file("target/debug/deps/it-0123456789abcdef", 0o755),
+        file("target/debug/deps/mac_screenshots-0123456789abcdef", 0o755),
+        file("target/debug/examples/mac_shots", 0o755),
+        file("target/debug/incremental/drydock-1/query-cache.bin", 0o644),
+    ];
+    let kept = [
+        file("target/debug/deps/libserde_derive-01.dylib", 0o755),
+        file("target/debug/deps/libserde-02.rlib", 0o644),
+        file("target/debug/deps/libserde-02.rmeta", 0o644),
+        file("target/debug/build/ring-03/build-script-build", 0o755),
+        file("target/release/drydock-guide", 0o755),
+    ];
+    let script = run_block(&step_with("- name: Free disk space"));
+    let run = || {
+        Command::new("bash")
+            .args(["-eo", "pipefail", "-c", &script])
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let out = run();
+    assert!(out.status.success(), "{out:?}");
+    for path in &gone {
+        assert!(!path.exists(), "still there: {}", path.display());
+    }
+    for path in &kept {
+        assert!(path.exists(), "removed: {}", path.display());
+    }
+    // A run whose test build never started has no target directory to clean.
+    std::fs::remove_dir_all(root.join("target")).unwrap();
+    let out = run();
+    assert!(out.status.success(), "{out:?}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn releasing_md_describes_the_one_job() {
+    let doc = read(&app().join("../docs/releasing.md"));
+    for part in [
+        ".github/workflows/macos.yml",
+        "drydock-macos-universal-dmg",
+        "macos-screenshots",
+    ] {
+        assert!(doc.contains(part), "{part}");
+    }
+    for stale in ["macos-screenshots.yml", "`dmg` job", "macOS jobs"] {
+        assert!(!doc.contains(stale), "{stale}");
+    }
 }
 
 #[test]
@@ -350,16 +537,17 @@ fn the_adapter_report_runs_before_the_tests_and_feeds_them() {
 
 #[test]
 fn failed_tests_become_annotations_like_the_other_jobs() {
-    let text = workflow();
-    let at = text
-        .find("Failed tests as annotations")
-        .expect("the annotations step");
-    let step = &text[at..];
-    assert!(step.contains("if: failure()"));
-    assert!(step.contains("panicked at"));
-    assert!(step.contains("::error title=test failure::"));
+    let step = step_with("::error title=test failure::");
+    assert!(step.contains("Failed tests as annotations"), "{step}");
+    assert!(step.contains("panicked at"), "{step}");
+    // Only for a failed test step: a failed dmg part has no test failures to report.
+    let want = format!(
+        "failure()&&steps.{}.outcome=='failure'",
+        id_of("packaging/macos/ci-test.sh")
+    );
+    assert_eq!(condition(&step), want);
     assert!(
-        text.contains("tee \"$RUNNER_TEMP/test.log\""),
+        step_with("packaging/macos/ci-test.sh").contains("tee \"$RUNNER_TEMP/test.log\""),
         "the test output is kept for it"
     );
 }

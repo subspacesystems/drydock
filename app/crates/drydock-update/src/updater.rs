@@ -103,6 +103,11 @@ enum Command {
     Stop,
 }
 
+enum FetchError {
+    NoMacManifest,
+    Other(String),
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -172,7 +177,12 @@ impl Updater {
         };
         let manifest = match self.fetch_manifest() {
             Ok(manifest) => manifest,
-            Err(reason) => {
+            Err(FetchError::NoMacManifest) => {
+                self.cleanup_downloads(None);
+                *lock(&self.state) = State::UpToDate;
+                return;
+            }
+            Err(FetchError::Other(reason)) => {
                 eprintln!("drydock-update: {reason}");
                 self.finish_failed_check(manual, previous, reason);
                 return;
@@ -211,10 +221,12 @@ impl Updater {
             );
             return;
         }
-        let final_path = self
-            .config
-            .download_dir
-            .join(format!("drydock-{}-setup.exe", manifest.version));
+        let file_name = if manifest.installer_url.ends_with(".dmg") {
+            format!("drydock-{}.dmg", manifest.version)
+        } else {
+            format!("drydock-{}-setup.exe", manifest.version)
+        };
+        let final_path = self.config.download_dir.join(file_name);
         if final_path.exists() {
             if verify_file_sha256(&final_path, &manifest.sha256, manifest.size).is_ok() {
                 if let Err(reason) = self.verify_publisher(&final_path) {
@@ -351,19 +363,29 @@ impl Updater {
         }
     }
 
-    fn fetch_manifest(&self) -> Result<Manifest, String> {
+    fn fetch_manifest(&self) -> Result<Manifest, FetchError> {
         let headers = &self.config.channel.headers;
-        let bytes = self
-            .transport
-            .get(&self.config.channel.manifest_url, headers, 64 * 1024)
-            .map_err(|error| format!("check failed: manifest request: {error:?}"))?;
+        let url = &self.config.channel.manifest_url;
+        let bytes = match self.transport.get(url, headers, 64 * 1024) {
+            Ok(bytes) => bytes,
+            Err(TransportError::Http(404)) if url.ends_with("/manifest-mac") => {
+                return Err(FetchError::NoMacManifest);
+            }
+            Err(error) => {
+                return Err(FetchError::Other(format!(
+                    "check failed: manifest request: {error:?}"
+                )));
+            }
+        };
         let signature_url = format!("{}.sig", self.config.channel.manifest_url);
         let signature = self
             .transport
             .get(&signature_url, headers, 4 * 1024)
-            .map_err(|error| format!("check failed: signature request: {error:?}"))?;
+            .map_err(|error| {
+                FetchError::Other(format!("check failed: signature request: {error:?}"))
+            })?;
         verify(&bytes, &signature, &self.config.channel.public_key)
-            .map_err(|error| format!("check failed: {error:?}"))
+            .map_err(|error| FetchError::Other(format!("check failed: {error:?}")))
     }
 
     fn finish_failed_check(&self, manual: bool, previous: State, reason: String) {
@@ -391,19 +413,26 @@ impl Updater {
         let Ok(entries) = fs::read_dir(&self.config.download_dir) else {
             return;
         };
-        let keep = keep_version.map(|version| format!("drydock-{version}-setup.exe"));
+        let keep_exe = keep_version.map(|version| format!("drydock-{version}-setup.exe"));
+        let keep_dmg = keep_version.map(|version| format!("drydock-{version}.dmg"));
         for entry in entries.flatten() {
             let file_name = entry.file_name();
             let Some(name) = file_name.to_str() else {
                 continue;
             };
             let base = name.strip_suffix(".part").unwrap_or(name);
-            if !(name.starts_with("drydock-") && base.ends_with("-setup.exe")) {
+            let is_exe = name.starts_with("drydock-") && base.ends_with("-setup.exe");
+            let is_dmg = name.starts_with("drydock-") && base.ends_with(".dmg");
+            if !(is_exe || is_dmg) {
                 continue;
             }
-            if let Some(keep) = &keep
-                && (name == keep || name == format!("{keep}.part"))
-            {
+            let kept = keep_exe
+                .as_ref()
+                .is_some_and(|keep| name == keep || name == format!("{keep}.part"))
+                || keep_dmg
+                    .as_ref()
+                    .is_some_and(|keep| name == keep || name == format!("{keep}.part"));
+            if kept {
                 continue;
             }
             let _ = fs::remove_file(entry.path());

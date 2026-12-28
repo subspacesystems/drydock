@@ -117,11 +117,12 @@ fn patches_md_says_what_the_transient_parent_does_on_macos() {
 }
 
 #[test]
-fn the_mac_update_path_is_the_linux_one() {
-    // No Mac installer until M16: updates are unsupported off Windows, as on Linux.
+fn updating_is_offered_on_windows_and_the_mac_only() {
     let source = read("src/update_ui.rs");
-    assert!(
-        source.contains("cfg!(windows) || FORCED_SUPPORTED"),
-        "update support stays Windows-only (+ the test switch)"
-    );
+    let start = source.find("pub fn supported()").expect("supported()");
+    let body = &source[start..start + source[start..].find("\n}").unwrap()];
+    assert!(body.contains("cfg!(windows)"));
+    assert!(body.contains("cfg!(target_os = \"macos\")"));
+    assert!(body.contains("FORCED_SUPPORTED"));
+    assert!(!body.contains("linux"));
 }
