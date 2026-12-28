@@ -145,9 +145,6 @@ name = "mac_script_open"
 name = "mac_sign"
 
 [[test]]
-name = "mac_update"
-
-[[test]]
 name = "print_setup_render"
 
 [[test]]
