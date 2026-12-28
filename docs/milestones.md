@@ -641,8 +641,6 @@ Phase 3 of #55, resumed 2026-12-27: the Apple enrollment and the six `release` e
 | `m18-mac-docs` | `docs/releasing.md`, `app/packaging/INSTALL.md`, the guide's install page and the README cover the Mac installer, opening files from Finder and updates | `m18-mac-update`, `m18-mac-ci-open` |
 | `m18-mac-release-rerun` | Release workflow: a separate Linux job adds the `.dmg`, its `SHA256SUMS` line and the macOS release note to the draft, so re-running a failed `mac` job finishes the release; drafts only, safe to repeat; `docs/releasing.md` says what to do when `mac` got no runner | `m18-mac-docs` |
 | `m18-mac-release-nodmg` | `sign-github-release.sh` stops with a clear message when the draft has no `.dmg`, unless told to publish without the Mac | `m18-mac-release-rerun` |
-| `m18-mac-ci-one-job` | macOS CI is one Mac job: tests, screenshots and the `.dmg`; a failure in one part does not hide the others | `m18-mac-ci-open-fix` |
-| `m18-mac-ci-schedule` | macOS CI runs about every 6 hours on an untested commit, on Mac packaging changes and by hand, and re-runs a job that got no runner | `m18-mac-ci-one-job` |
 
 Done when: the release workflow publishes a signed, notarized, stapled, universal `.dmg`; on a Mac it opens without a Gatekeeper warning, the program starts from Applications with its icon, double-clicking a `.drydock` file opens it (with Drydock closed or already running), ⌘ shortcuts, the app menu and Help > User Guide work, settings are under `~/Library`, and an installed version updates to the next; the macOS job and screenshots are green on main; docs describe install, updates and releasing. On a tagged draft made without the `.dmg` (cancel `mac` by hand if it gets a runner), "Re-run failed jobs" adds it.
 
