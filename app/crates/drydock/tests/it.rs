@@ -330,6 +330,8 @@ mod t_mac_platform;
 mod t_mac_scripts;
 #[path = "mac_shortcuts.rs"]
 mod t_mac_shortcuts;
+#[path = "mac_sign.rs"]
+mod t_mac_sign;
 #[path = "mac_universal_dmg.rs"]
 mod t_mac_universal_dmg;
 #[path = "macos_dmg_check.rs"]

@@ -201,3 +201,14 @@ the first signed releases.
 
 To check a signed file on Windows, open its Properties > Digital Signatures. The signer should be
 Subspace Systems LLC, with a timestamp.
+
+### macOS
+
+The Release workflow's **mac** job builds the universal `.dmg` on a Mac and signs `Drydock.app` and
+the image with the project's Developer ID certificate. Like the windows job it runs in the
+**release** environment, and the certificate comes from that environment's three secrets:
+`MACOS_CERT_P12` holds the `.p12` file in base64, `MACOS_CERT_PASSWORD` its password and
+`APPLE_TEAM_ID` the team the certificate was issued to. The signed `.dmg` is not on the draft
+release: download it from the run page as the artifact **mac**. It is signed but not yet
+notarized, so Gatekeeper still warns on first open; notarization is a later step. A failure of the
+mac job leaves the draft release as it is: the Windows and Linux files go out without it.
