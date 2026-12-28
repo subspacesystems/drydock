@@ -78,6 +78,8 @@ pub mod texture_panel;
 pub mod tool_windows;
 pub mod toolbars;
 pub mod units_ui;
+#[cfg(unix)]
+pub mod update_mac;
 pub mod update_ui;
 pub mod viewstate;
 pub mod window_icon;

@@ -21,6 +21,9 @@ use sha2::{Digest, Sha256};
 /// File names written next to each other by [`sign`] in the output folder.
 pub const MANIFEST_FILE: &str = "manifest";
 pub const SIGNATURE_FILE: &str = "manifest.sig";
+/// The Mac's own pair, beside the Windows pair in the same output folder.
+pub const MAC_MANIFEST_FILE: &str = "manifest-mac";
+pub const MAC_SIGNATURE_FILE: &str = "manifest-mac.sig";
 
 /// Why a command failed. `Display` gives one clear line; it never contains key material.
 #[derive(Debug)]
@@ -66,6 +69,8 @@ pub struct SignArgs {
     pub installer_url: String,
     pub installer: PathBuf,
     pub out_dir: PathBuf,
+    /// Sign the Mac pair (`manifest-mac`) instead of the Windows one.
+    pub mac: bool,
 }
 
 /// Creates a new private key at `out` and returns the matching public key as 64 lower-case
@@ -134,7 +139,18 @@ pub fn sign(
     drydock_update::verify(text.as_bytes(), &signature, &public_key)
         .map_err(|_| ReleaseError::BadField("signature".to_string()))?;
 
-    write_pair(&args.out_dir, text.as_bytes(), &signature)?;
+    let (manifest_name, signature_name) = if args.mac {
+        (MAC_MANIFEST_FILE, MAC_SIGNATURE_FILE)
+    } else {
+        (MANIFEST_FILE, SIGNATURE_FILE)
+    };
+    write_pair(
+        &args.out_dir,
+        manifest_name,
+        signature_name,
+        text.as_bytes(),
+        &signature,
+    )?;
     Ok(checked)
 }
 
@@ -163,7 +179,12 @@ pub fn run(
         "sign" => {
             let sign_args = parse_sign(&args[1..])?;
             let manifest = sign(&sign_args, env)?;
-            let manifest_path = sign_args.out_dir.join(MANIFEST_FILE);
+            let manifest_name = if sign_args.mac {
+                MAC_MANIFEST_FILE
+            } else {
+                MANIFEST_FILE
+            };
+            let manifest_path = sign_args.out_dir.join(manifest_name);
             writeln!(
                 stdout,
                 "signed manifest for {}: {}",
@@ -177,7 +198,7 @@ pub fn run(
 }
 
 fn usage() -> String {
-    "usage: drydock-release keygen OUT_PRIVATE\n       drydock-release sign --key-env NAME --version X.Y.Z --notes-url U --installer-url U INSTALLER OUT_DIR".to_string()
+    "usage: drydock-release keygen OUT_PRIVATE\n       drydock-release sign [--mac] --key-env NAME --version X.Y.Z --notes-url U --installer-url U INSTALLER OUT_DIR".to_string()
 }
 
 fn parse_sign(args: &[String]) -> Result<SignArgs, ReleaseError> {
@@ -186,11 +207,20 @@ fn parse_sign(args: &[String]) -> Result<SignArgs, ReleaseError> {
     let mut version = None;
     let mut notes_url = None;
     let mut installer_url = None;
+    let mut mac = false;
     let mut positional = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
         if positional.is_empty() && arg.starts_with("--") {
+            if arg == "--mac" {
+                if mac {
+                    return Err(ReleaseError::Usage(usage()));
+                }
+                mac = true;
+                index += 1;
+                continue;
+            }
             let slot = match arg.as_str() {
                 "--key-env" => &mut key_env,
                 "--version" => &mut version,
@@ -226,6 +256,7 @@ fn parse_sign(args: &[String]) -> Result<SignArgs, ReleaseError> {
         installer_url: installer_url.ok_or_else(|| ReleaseError::Usage(usage()))?,
         installer: PathBuf::from(&positional[0]),
         out_dir: PathBuf::from(&positional[1]),
+        mac,
     })
 }
 
@@ -271,24 +302,30 @@ fn temp_path(out_dir: &Path, name: &str) -> PathBuf {
     out_dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), n))
 }
 
-fn write_pair(out_dir: &Path, manifest: &[u8], signature: &[u8]) -> Result<(), ReleaseError> {
+fn write_pair(
+    out_dir: &Path,
+    manifest_name: &str,
+    signature_name: &str,
+    manifest: &[u8],
+    signature: &[u8],
+) -> Result<(), ReleaseError> {
     fs::create_dir_all(out_dir).map_err(|e| ReleaseError::Io(path_text(out_dir), e.kind()))?;
-    let manifest_tmp = temp_path(out_dir, MANIFEST_FILE);
-    let signature_tmp = temp_path(out_dir, SIGNATURE_FILE);
+    let manifest_tmp = temp_path(out_dir, manifest_name);
+    let signature_tmp = temp_path(out_dir, signature_name);
     let result = (|| {
         write_temp(&manifest_tmp, manifest)?;
         write_temp(&signature_tmp, signature)?;
-        fs::rename(&manifest_tmp, out_dir.join(MANIFEST_FILE))
+        fs::rename(&manifest_tmp, out_dir.join(manifest_name))
             .map_err(|e| ReleaseError::Io(path_text(&manifest_tmp), e.kind()))?;
-        fs::rename(&signature_tmp, out_dir.join(SIGNATURE_FILE))
+        fs::rename(&signature_tmp, out_dir.join(signature_name))
             .map_err(|e| ReleaseError::Io(path_text(&signature_tmp), e.kind()))?;
         Ok(())
     })();
     if result.is_err() {
         let _ = fs::remove_file(&manifest_tmp);
         let _ = fs::remove_file(&signature_tmp);
-        let _ = fs::remove_file(out_dir.join(MANIFEST_FILE));
-        let _ = fs::remove_file(out_dir.join(SIGNATURE_FILE));
+        let _ = fs::remove_file(out_dir.join(manifest_name));
+        let _ = fs::remove_file(out_dir.join(signature_name));
     }
     result
 }

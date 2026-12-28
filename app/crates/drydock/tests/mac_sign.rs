@@ -495,7 +495,6 @@ fn the_release_workflow_has_a_mac_job_behind_the_release_environment() {
     let text = lines.join("\n");
     assert!(!text.contains("continue-on-error"));
     assert!(!text.contains("rust-cache"));
-    assert!(!text.contains("DRYDOCK_UPDATE"));
     for wanted in [
         "aarch64-apple-darwin",
         "x86_64-apple-darwin",

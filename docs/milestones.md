@@ -635,9 +635,12 @@ Phase 3 of #55, resumed 2026-12-27: the Apple enrollment and the six `release` e
 | `m18-mac-update-manifest` | The release tool and `sign-github-release.sh` sign and publish a Mac update manifest for the `.dmg` | `m18-mac-notarize` |
 | `m18-mac-update-install` | The update crate checks a downloaded `.dmg` (hash, signature, same Apple team) and replaces `Drydock.app`, leaving the old one in place on any failure | |
 | `m18-mac-update` | The updater downloads the new `.dmg` and installs it; the window says what to do when it cannot (run from the `.dmg`, no write access) and restarts; the Release workflow's Mac build gets its update settings | `m18-mac-update-manifest`, `m18-mac-update-install` |
+| `m18-mac-ci-open-fix` | The macOS job's open step passes on a real runner: macOS finds the built app for a `.drydock` file, and a failure says what the system knows about the app and the type | `m18-mac-ci-open` |
 | `m18-mac-docs` | `docs/releasing.md`, `app/packaging/INSTALL.md`, the guide's install page and the README cover the Mac installer, opening files from Finder and updates | `m18-mac-update`, `m18-mac-ci-open` |
+| `m18-mac-release-rerun` | Release workflow: a separate Linux job adds the `.dmg`, its `SHA256SUMS` line and the macOS release note to the draft, so re-running a failed `mac` job finishes the release; drafts only, safe to repeat; `docs/releasing.md` says what to do when `mac` got no runner | `m18-mac-docs` |
+| `m18-mac-release-nodmg` | `sign-github-release.sh` stops with a clear message when the draft has no `.dmg`, unless told to publish without the Mac | `m18-mac-release-rerun` |
 
-Done when: the release workflow publishes a signed, notarized, stapled, universal `.dmg`; on a Mac it opens without a Gatekeeper warning, the program starts from Applications with its icon, double-clicking a `.drydock` file opens it (with Drydock closed or already running), ⌘ shortcuts, the app menu and Help > User Guide work, settings are under `~/Library`, and an installed version updates to the next; the macOS job and screenshots are green on main; docs describe install, updates and releasing.
+Done when: the release workflow publishes a signed, notarized, stapled, universal `.dmg`; on a Mac it opens without a Gatekeeper warning, the program starts from Applications with its icon, double-clicking a `.drydock` file opens it (with Drydock closed or already running), ⌘ shortcuts, the app menu and Help > User Guide work, settings are under `~/Library`, and an installed version updates to the next; the macOS job and screenshots are green on main; docs describe install, updates and releasing. On a tagged draft made without the `.dmg` (cancel `mac` by hand if it gets a runner), "Re-run failed jobs" adds it.
 
 ## Future (unscheduled)
 
