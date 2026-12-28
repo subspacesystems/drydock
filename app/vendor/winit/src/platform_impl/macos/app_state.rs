@@ -1,5 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::mem;
+// Local patch (Drydock, PATCHES.md): open files handler.
+use std::path::PathBuf;
 use std::rc::Weak;
 use std::time::Instant;
 
@@ -8,7 +10,10 @@ use objc2::{declare_class, msg_send_id, mutability, ClassType, DeclaredClass};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSRunningApplication,
 };
-use objc2_foundation::{MainThreadMarker, NSNotification, NSObject, NSObjectProtocol};
+// Local patch (Drydock, PATCHES.md): open files handler.
+use objc2_foundation::{
+    MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSURL,
+};
 
 use super::event_handler::EventHandler;
 use super::event_loop::{notify_windows_of_exit, stop_app_immediately, ActiveEventLoop, PanicInfo};
@@ -69,6 +74,20 @@ declare_class!(
         #[method(applicationWillTerminate:)]
         fn app_will_terminate(&self, notification: &NSNotification) {
             self.will_terminate(notification)
+        }
+
+        // Local patch (Drydock, PATCHES.md): open files handler.
+        #[method(application:openURLs:)]
+        fn application_open_urls(&self, _application: &NSApplication, urls: &NSArray<NSURL>) {
+            let paths: Vec<PathBuf> = urls
+                .iter()
+                .filter(|url| unsafe { url.isFileURL() })
+                .filter_map(|url| unsafe { url.path() })
+                .map(|path| PathBuf::from(path.to_string()))
+                .collect();
+            if !paths.is_empty() {
+                crate::platform::macos::deliver_open_files(paths);
+            }
         }
     }
 );
