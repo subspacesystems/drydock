@@ -37,13 +37,13 @@ the same gates as Drydock's own test oracle:
 The advisories job checks RustSec separately, because a new advisory can fail it without any code
 change. The Windows job builds the program and runs the tests that need no graphics adapter.
 
-The macOS jobs run separately from `ci.yml` on pushes to `main` and by hand. `.github/workflows/macos.yml`
-builds and tests on an Apple silicon runner; its `dmg` job builds, mounts and checks the universal
-`.dmg`, opens a `.drydock` file through the system with the built app once closed and once running,
-and keeps it as the `drydock-macos-universal-dmg` artifact, which can be downloaded from the
-workflow run page. That image is unsigned, so Gatekeeper refuses it by default: it is for testing,
-not for users. `.github/workflows/macos-screenshots.yml` renders the UI screenshot set. Download the
-`macos-screenshots` artifact (the PNGs and `index.md`) from the workflow run page.
+The macOS job runs separately from `ci.yml` on pushes to `main` and by hand. `.github/workflows/macos.yml`
+builds and tests on an Apple silicon runner, renders the UI screenshot set, and builds, mounts and
+checks the universal `.dmg`; it opens a `.drydock` file through the system with the built app once
+closed and once running, and keeps the image as the `drydock-macos-universal-dmg` artifact. Both
+artifacts can be downloaded from the workflow run page: the image as `drydock-macos-universal-dmg`
+and the screenshots (the PNGs and `index.md`) as `macos-screenshots`. That image is unsigned, so
+Gatekeeper refuses it by default: it is for testing, not for users.
 
 ## Update signing key
 
