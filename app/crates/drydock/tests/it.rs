@@ -336,6 +336,8 @@ mod t_mac_shortcuts;
 mod t_mac_sign;
 #[path = "mac_universal_dmg.rs"]
 mod t_mac_universal_dmg;
+#[path = "mac_update.rs"]
+mod t_mac_update;
 #[path = "macos_dmg_check.rs"]
 mod t_macos_dmg_check;
 #[path = "macos_workflow.rs"]

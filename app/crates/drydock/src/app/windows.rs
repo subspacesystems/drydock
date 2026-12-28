@@ -556,7 +556,13 @@ impl App {
                 .unwrap_or(Step::Stay);
             self.update_step(step, ctx, frame);
         }
-        let restart_waiting = self.updates.as_ref().is_some_and(UpdateUi::restart_pending);
+        if let Some(UpdateEvent::Quit) = update_event {
+            self.update_step(Step::Quit, ctx, frame);
+        }
+        let restart_waiting = self
+            .updates
+            .as_ref()
+            .is_some_and(|updates| updates.restart_pending() && !updates.installing());
         if restart_waiting && self.after_save.is_none() {
             let name = self
                 .model

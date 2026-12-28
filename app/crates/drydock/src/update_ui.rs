@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use drydock_update::{
-    Background, Channel, Config, Mode, State, Transport, Updater, Version, hex_decode_32,
+    Background, Channel, Config, Manifest, Mode, State, Transport, Updater, Version, hex_decode_32,
 };
 use eframe::egui;
 
@@ -207,6 +207,20 @@ impl Launcher for ProcessLauncher {
     }
 }
 
+/// Updating by replacing the app itself (macOS), used instead of the [`Launcher`]. Errors are
+/// the text shown to the user.
+pub trait Replacer: Send + Sync {
+    /// Whether the app can be replaced where it is. Asked before a download is offered.
+    fn check(&self) -> Result<(), String>;
+
+    /// Replaces the app with the one in `package` and returns its path. Takes a while: called
+    /// on a background thread.
+    fn install(&self, package: &Path, manifest: &Manifest) -> Result<PathBuf, String>;
+
+    /// Arranges for `app` to be started once this process has ended.
+    fn relaunch(&self, app: &Path) -> Result<(), String>;
+}
+
 /// Everything [`UpdateUi::new`] needs.
 pub struct Parts {
     /// `None`: no channel, so no updater and no network.
@@ -229,6 +243,8 @@ pub struct Parts {
 pub enum UpdateEvent {
     /// "Restart and update" was clicked: the app calls [`UpdateUi::begin_restart`].
     Restart,
+    /// The new app is installed and its relaunch is set up: quit now, without asking again.
+    Quit,
 }
 
 /// What the app does next in the restart flow.
@@ -243,6 +259,9 @@ pub enum Step {
     Quit,
     /// Nothing started; the app keeps running.
     Stay,
+    /// The new app is being installed in the background ([`UpdateUi::installing`]):
+    /// [`UpdateUi::show`] reports the end. Only with a [`Replacer`].
+    Install,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -320,6 +339,16 @@ impl UpdateUi {
             prompt_armed: false,
             restart: Restart::None,
         }
+    }
+
+    /// Updates by replacing the app: `launcher` is then never used.
+    pub fn with_replacer(self, _replacer: Arc<dyn Replacer>) -> UpdateUi {
+        unimplemented!()
+    }
+
+    /// An install by the [`Replacer`] is running or its result has not been handled yet.
+    pub fn installing(&self) -> bool {
+        false
     }
 
     /// A channel is configured.
