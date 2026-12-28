@@ -29,7 +29,12 @@ fn code(rel: &str) -> Vec<String> {
 
 #[test]
 fn no_script_uses_realpath_flags_that_macos_lacks() {
-    for script in ["release.sh", "publish.sh", "sign-github-release.sh"] {
+    for script in [
+        "release.sh",
+        "publish.sh",
+        "sign-github-release.sh",
+        "macos/bundle.sh",
+    ] {
         for line in code(script) {
             assert!(
                 !line.contains("realpath -") && !line.contains("realpath --"),
