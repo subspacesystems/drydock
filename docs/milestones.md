@@ -630,7 +630,6 @@ Phase 3 of #55, resumed 2026-12-27: the Apple enrollment and the six `release` e
 | `m18-mac-file-type` | `Info.plist` declares the Drydock model type (`.drydock`), with the program as its default app and a document icon; test | `m18-mac-icns` |
 | `m18-mac-ci-dmg` | The macOS job builds the universal `.dmg`, mounts it, runs `drydock --version` from it and uploads it as an artifact | `m18-mac-icns`, `m18-mac-guide`, `m18-mac-dmg` |
 | `m18-mac-ci-open` | The macOS job opens a `.drydock` file through the system with the built app, once with it closed and once with it running, and checks that each file was opened | `m18-mac-open-files`, `m18-mac-file-type`, `m18-mac-ci-dmg` |
-| `m18-mac-ci-open-fix` | `check-open.sh` registers the app from its own folder in `~/Applications` (macOS never picks an app in a temporary folder), retries a failed `open` and ends a failure with what the system knows about the app | `m18-mac-ci-open` |
 | `m18-mac-sign` | Release workflow Mac job signs the bundle and `.dmg` with the Developer ID certificate (hardened runtime, timestamp) and verifies the signature | `m18-mac-ci-dmg` |
 | `m18-mac-notarize` | The same job notarizes and staples, checks with Gatekeeper's assessment, and adds the `.dmg` to the draft release and `SHA256SUMS` | `m18-mac-sign` |
 | `m18-mac-update-manifest` | The release tool and `sign-github-release.sh` sign and publish a Mac update manifest for the `.dmg` | `m18-mac-notarize` |
