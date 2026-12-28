@@ -204,6 +204,8 @@ Subspace Systems LLC, with a timestamp.
 
 ### macOS
 
+<!-- TODO(m18-mac-notarize): notarization and the draft release. -->
+
 The Release workflow's **mac** job builds the universal `.dmg` on a Mac and signs `Drydock.app` and
 the image with the project's Developer ID certificate. Like the windows job it runs in the
 **release** environment, and the certificate comes from that environment's three secrets:

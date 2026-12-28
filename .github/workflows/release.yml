@@ -277,6 +277,7 @@ jobs:
           packaging/linux/install-test.sh --image "${{ matrix.image }}" --package "$package" \
             --version "$VERSION"
 
+  # TODO(m18-mac-notarize): notarize and staple the image; see docs/specs/m18-mac-notarize.md.
   # The signed .dmg is an artifact of the run, not yet part of the draft release: a failure here
   # leaves the Windows and Linux files alone.
   mac:

@@ -320,6 +320,8 @@ mod t_mac_app_menu;
 mod t_mac_bundle;
 #[path = "mac_file_type.rs"]
 mod t_mac_file_type;
+#[path = "mac_notarize.rs"]
+mod t_mac_notarize;
 #[path = "mac_paths.rs"]
 mod t_mac_paths;
 #[path = "mac_platform.rs"]
