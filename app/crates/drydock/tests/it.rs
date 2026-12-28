@@ -324,6 +324,8 @@ mod t_mac_platform;
 mod t_mac_scripts;
 #[path = "mac_shortcuts.rs"]
 mod t_mac_shortcuts;
+#[path = "mac_universal_dmg.rs"]
+mod t_mac_universal_dmg;
 #[path = "macos_workflow.rs"]
 mod t_macos_workflow;
 #[path = "materials_form_width.rs"]
