@@ -3,9 +3,10 @@
 # Copyright (C) 2026 Subspace Systems
 
 # Sign the update manifest for a draft GitHub release that the Release workflow built, add it to
-# the release and publish the release (docs/releasing.md). Run it where the private update key
-# is, never on GitHub. Needs gh (signed in to an account that can edit the repository's
-# releases), cargo, sha256sum and curl.
+# the release and publish the release (docs/releasing.md). When the draft also carries the Mac
+# image drydock-VERSION-macos-universal.dmg, sign its manifest (manifest-mac) too. Run it where
+# the private update key is, never on GitHub. Needs gh (signed in to an account that can edit the
+# repository's releases), cargo, sha256sum and curl.
 
 set -euo pipefail
 
@@ -16,7 +17,10 @@ Usage: sign-github-release.sh [--repo OWNER/NAME] [--key-env NAME] [--dry-run] V
 Download the draft release vVERSION's installer, check it against the release's SHA256SUMS,
 sign a manifest for it with the private key in the environment variable NAME (default
 DRYDOCK_UPDATE_SIGNING_KEY), upload manifest and manifest.sig, and publish the release as the
-latest. --repo defaults to subspacesystems/drydock. --dry-run stops before uploading.
+latest. When the draft also carries the Mac image drydock-VERSION-macos-universal.dmg, sign its
+manifest-mac (and manifest-mac.sig) the same way and upload them too. --repo defaults to
+subspacesystems/drydock. --dry-run signs and prints the manifests but uploads and publishes
+nothing.
 USAGE
 }
 
@@ -70,6 +74,7 @@ sha256() {
 }
 tag=v$version
 installer=drydock-$version-setup.exe
+dmg=drydock-$version-macos-universal.dmg
 base=https://github.com/$repo/releases
 
 if [ "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" != true ]; then
@@ -83,28 +88,67 @@ trap 'rm -rf "$work"' EXIT
 gh release download "$tag" --repo "$repo" --dir "$work" --pattern "$installer" --pattern SHA256SUMS
 (cd "$work" && grep -F "  $installer" SHA256SUMS | sha256 -c -)
 
+# The release has a Mac image when the .dmg is among its assets or is named in its SHA256SUMS.
+gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' > "$work/assets.txt"
+have_mac=0
+if grep -Fx "$dmg" "$work/assets.txt" >/dev/null ||
+    grep -F "  $dmg" "$work/SHA256SUMS" >/dev/null; then
+    have_mac=1
+fi
+
 (
     cd "$app_dir"
     cargo run --quiet --release --locked -p drydock-release -- sign \
         --key-env "$key_env" --version "$version" \
         --notes-url "$base/tag/$tag" --installer-url "$base/download/$tag/$installer" \
         "$work/$installer" "$work/out"
+    cat "$work/out/manifest"
 )
-cat "$work/out/manifest"
+if [ "$have_mac" = 1 ]; then
+    gh release download "$tag" --repo "$repo" --dir "$work" --pattern "$dmg"
+    if ! grep -F "  $dmg" "$work/SHA256SUMS" >/dev/null; then
+        echo "no SHA256SUMS line for $dmg" >&2
+        exit 1
+    fi
+    (cd "$work" && grep -F "  $dmg" SHA256SUMS | sha256 -c -)
+    (
+        cd "$app_dir"
+        cargo run --quiet --release --locked -p drydock-release -- sign --mac \
+            --key-env "$key_env" --version "$version" \
+            --notes-url "$base/tag/$tag" --installer-url "$base/download/$tag/$dmg" \
+            "$work/$dmg" "$work/out"
+        cat "$work/out/manifest-mac"
+    )
+else
+    echo "no .dmg in the release; Mac copies get no update from this release"
+fi
 
 if [ "$dry_run" = 1 ]; then
     echo "dry run: not uploading or publishing"
     exit 0
 fi
 
-gh release upload "$tag" --repo "$repo" "$work/out/manifest" "$work/out/manifest.sig"
+if [ "$have_mac" = 1 ]; then
+    gh release upload "$tag" --repo "$repo" \
+        "$work/out/manifest" "$work/out/manifest.sig" \
+        "$work/out/manifest-mac" "$work/out/manifest-mac.sig"
+else
+    gh release upload "$tag" --repo "$repo" "$work/out/manifest" "$work/out/manifest.sig"
+fi
 gh release edit "$tag" --repo "$repo" --draft=false --latest
 
-# The URL built into the program must now serve this manifest.
+# The URLs built into the programs must now serve these manifests.
 sleep 5
 curl --silent --show-error --fail --location --output "$work/served" "$base/latest/download/manifest"
 if ! cmp -s "$work/served" "$work/out/manifest"; then
     echo "published, but $base/latest/download/manifest does not serve the new manifest yet; check it" >&2
     exit 1
+fi
+if [ "$have_mac" = 1 ]; then
+    curl --silent --show-error --fail --location --output "$work/served-mac" "$base/latest/download/manifest-mac"
+    if ! cmp -s "$work/served-mac" "$work/out/manifest-mac"; then
+        echo "published, but $base/latest/download/manifest-mac does not serve the new manifest-mac yet; check it" >&2
+        exit 1
+    fi
 fi
 echo "published $tag; $base/latest/download/manifest serves its manifest"
