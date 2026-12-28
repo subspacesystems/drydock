@@ -9,7 +9,6 @@
 //! depends on the platform.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 /// What the app has to do now for a waiting file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,46 +19,23 @@ pub enum Step {
     Open(PathBuf),
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-enum Phase {
-    #[default]
-    Raise,
-    Open,
-}
-
-#[derive(Debug, Default)]
-struct Queue {
-    waiting: Option<PathBuf>,
-    phase: Phase,
-}
-
 /// The file waiting to be opened. Clones share the same queue: the system's event handler keeps
 /// one and the app another.
 #[derive(Clone, Debug, Default)]
-pub struct OpenFiles {
-    queue: Arc<Mutex<Queue>>,
-}
+pub struct OpenFiles {}
 
 impl OpenFiles {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
-        self.queue.lock().unwrap_or_else(|error| error.into_inner())
-    }
-
     /// Take one request from the system. Its first non-empty path waits, in place of any file
     /// still waiting; the others are not opened, as with dropped files. A request without a
     /// usable path changes nothing.
     pub fn add(&self, paths: Vec<PathBuf>) {
-        let Some(path) = paths.into_iter().find(|path| !path.as_os_str().is_empty()) else {
-            return;
-        };
-        let mut queue = self.lock();
-        queue.waiting = Some(path);
-        queue.phase = Phase::Raise;
+        let _ = paths;
+        unimplemented!("m18-mac-open-files")
     }
 
     /// True while a file is waiting.
     pub fn is_waiting(&self) -> bool {
-        self.lock().waiting.is_some()
+        unimplemented!("m18-mac-open-files")
     }
 
     /// The next step, asked once per frame. `busy`: a question, dialog or load is in progress.
@@ -69,40 +45,14 @@ impl OpenFiles {
     /// it keeps waiting, and starts again with `Raise`. A file that is already open
     /// ([`same_file`]) gives only `Raise`.
     pub fn next(&self, busy: bool, current: Option<&Path>) -> Option<Step> {
-        let mut queue = self.lock();
-        let path = queue.waiting.as_ref()?;
-        let already_open = current.is_some_and(|current| same_file(path, current));
-        if busy {
-            queue.phase = Phase::Raise;
-            return None;
-        }
-        if already_open {
-            queue.waiting = None;
-            queue.phase = Phase::Raise;
-            return Some(Step::Raise);
-        }
-        match queue.phase {
-            Phase::Raise => {
-                queue.phase = Phase::Open;
-                Some(Step::Raise)
-            }
-            Phase::Open => {
-                let path = queue.waiting.take()?;
-                queue.phase = Phase::Raise;
-                Some(Step::Open(path))
-            }
-        }
+        let _ = (busy, current);
+        unimplemented!("m18-mac-open-files")
     }
 }
 
 /// Whether two paths name the same file: equal, or equal once links and `..` are resolved. A
 /// path that can't be resolved only matches an equal one.
 pub fn same_file(a: &Path, b: &Path) -> bool {
-    if a == b {
-        return true;
-    }
-    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    }
+    let _ = (a, b);
+    unimplemented!("m18-mac-open-files")
 }
