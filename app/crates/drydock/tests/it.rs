@@ -318,6 +318,8 @@ mod t_look_default_dark;
 mod t_mac_app_menu;
 #[path = "mac_bundle.rs"]
 mod t_mac_bundle;
+#[path = "mac_docs.rs"]
+mod t_mac_docs;
 #[path = "mac_file_type.rs"]
 mod t_mac_file_type;
 #[path = "mac_notarize.rs"]
