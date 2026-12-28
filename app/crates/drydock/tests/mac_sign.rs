@@ -521,7 +521,8 @@ fn only_the_signing_step_sees_the_secrets() {
     }
     assert!(step.contains(r#"signed-dmg.sh "$RUNNER_TEMP/dmg" --guide "$RUNNER_TEMP/guide""#));
     assert!(!step.contains("cargo "));
-    assert_eq!(workflow().matches("secrets.").count(), 3);
+    // These three and the notary key's three (m18-mac-notarize).
+    assert_eq!(workflow().matches("secrets.").count(), 6);
     let order: Vec<usize> = [
         "cargo build --release",
         "signed-dmg.sh",
@@ -548,7 +549,7 @@ fn a_mac_failure_does_not_hold_back_the_draft_release() {
         .unwrap();
     assert_eq!(
         needs.trim(),
-        "needs: [check, windows, linux, packages, install-test]"
+        "needs: [check, windows, linux, packages, install-test, mac]"
     );
     job("mac");
 }

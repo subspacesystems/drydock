@@ -14,10 +14,11 @@
 # Environment variables AZURE_CLIENT_ID and AZURE_TENANT_ID name the app registration
 # (docs/releasing.md, "Code signing").
 #
-# The mac job builds the universal .dmg and signs it with the Developer ID certificate from the
-# release environment's three secrets (MACOS_CERT_P12, MACOS_CERT_PASSWORD, APPLE_TEAM_ID). The
-# signed image is kept as the artifact "mac"; it is not yet part of the draft release, which a mac
-# failure does not hold back.
+# The mac job builds the universal .dmg, signs it with the Developer ID certificate from the
+# release environment's three signing secrets (MACOS_CERT_P12, MACOS_CERT_PASSWORD, APPLE_TEAM_ID)
+# and has Apple notarize and staple it using APPLE_API_KEY_P8, APPLE_API_KEY_ID and
+# APPLE_API_ISSUER_ID. The notarized image is kept as the artifact "mac" and added to the draft
+# release; a mac failure leaves the image out but does not hold back the other files.
 name: Release
 
 on:
@@ -277,8 +278,8 @@ jobs:
           packaging/linux/install-test.sh --image "${{ matrix.image }}" --package "$package" \
             --version "$VERSION"
 
-  # The signed .dmg is an artifact of the run, not yet part of the draft release: a failure here
-  # leaves the Windows and Linux files alone.
+  # The .dmg is notarized and stapled before the artifact is kept, so the artifact "mac" exists
+  # only for a notarized image. A failure here leaves the Windows and Linux files alone.
   mac:
     needs: check
     if: needs.check.outputs.skip != 'true'
@@ -319,6 +320,14 @@ jobs:
         run: |
           set -o pipefail
           packaging/macos/check-dmg.sh "$RUNNER_TEMP/dmg/"*.dmg 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
+      - name: Notarize the dmg
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          packaging/macos/notarize.sh "$RUNNER_TEMP/dmg/"*.dmg 2>&1 | tee -a "$RUNNER_TEMP/dmg.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac
@@ -335,8 +344,11 @@ jobs:
             '
           fi
 
+  # Waits for mac, but goes out without the image if mac fails; re-running mac after the draft
+  # exists does not add it.
   draft:
-    needs: [check, windows, linux, packages, install-test]
+    needs: [check, windows, linux, packages, install-test, mac]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' && needs.packages.result == 'success' && needs.install-test.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -355,15 +367,25 @@ jobs:
       - name: Draft release
         run: |
           cd dist
+          dmg="drydock-$VERSION-macos-universal.dmg"
           # The packages are not signed in this milestone.
           sha256sum INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz" \
             drydock_"$VERSION"_*.deb drydock-"$VERSION"-*.rpm > SHA256SUMS
+          if [ -f "$dmg" ]; then
+            sha256sum "$dmg" >> SHA256SUMS
+          fi
           cat SHA256SUMS
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "::error::release v$VERSION already exists; not overwriting"
             exit 1
           fi
+          notes="Windows: run drydock-$VERSION-setup.exe (see INSTALL.txt). Linux: unpack the tar.gz and run ./drydock, or install the .deb / .rpm. SHA256SUMS lists each file's hash."
+          files=(INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz"
+            drydock_"$VERSION"_*.deb drydock-"$VERSION"-*.rpm SHA256SUMS)
+          if [ -f "$dmg" ]; then
+            notes="$notes macOS: download $dmg and drag Drydock to Applications."
+            files+=("$dmg")
+          fi
           gh release create "v$VERSION" --draft --verify-tag --title "Drydock $VERSION" \
-            --notes "Windows: run drydock-$VERSION-setup.exe (see INSTALL.txt). Linux: unpack the tar.gz and run ./drydock, or install the .deb / .rpm. SHA256SUMS lists each file's hash." \
-            INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz" \
-            drydock_"$VERSION"_*.deb drydock-"$VERSION"-*.rpm SHA256SUMS
+            --notes "$notes" \
+            "${files[@]}"

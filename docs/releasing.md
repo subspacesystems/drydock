@@ -82,9 +82,12 @@ private key ends automatic updates for every copy that has it.
    - a Linux build, `drydock-X.Y.Z-linux-x86_64.tar.gz`, with the user guide;
    - the Linux packages, `drydock_X.Y.Z_amd64.deb` and `drydock-X.Y.Z-1.x86_64.rpm` (see
      "Linux packages" below);
-   - `SHA256SUMS`.
+   - `drydock-X.Y.Z-macos-universal.dmg`, signed, notarized and stapled (Apple silicon and
+     Intel);
+   - `SHA256SUMS`, which also lists the `.dmg` when the mac job made one.
 
-   It puts them on a **draft** release. Drafts are visible only to maintainers.
+   It puts them on a **draft** release. Drafts are visible only to maintainers. The draft waits
+   for the mac job, but if mac fails it goes out without the image.
 
    The Windows job waits for approval first, because it code-signs (see "Code signing" below).
    GitHub emails the reviewers. Open the run and choose **Review deployments > Approve and
@@ -129,9 +132,10 @@ of repacking the tarball build.
 
 ### How they are published
 
-The draft job uploads both packages to the draft release, and `SHA256SUMS` lists them too. Step 5
-of "Making a release" publishes the release, and the packages go out with the rest. They are not
-signed by the update key: Linux copies never check for updates.
+The draft job uploads both packages to the draft release, and `SHA256SUMS` lists them too. When
+the mac job produced one, the draft also carries the notarized `.dmg`, and `SHA256SUMS` lists it
+too. Step 5 of "Making a release" publishes the release, and the packages go out with the rest.
+They are not signed by the update key: Linux copies never check for updates.
 
 ### Install tests
 
@@ -204,11 +208,15 @@ Subspace Systems LLC, with a timestamp.
 
 ### macOS
 
-The Release workflow's **mac** job builds the universal `.dmg` on a Mac and signs `Drydock.app` and
-the image with the project's Developer ID certificate. Like the windows job it runs in the
-**release** environment, and the certificate comes from that environment's three secrets:
-`MACOS_CERT_P12` holds the `.p12` file in base64, `MACOS_CERT_PASSWORD` its password and
-`APPLE_TEAM_ID` the team the certificate was issued to. The signed `.dmg` is not on the draft
-release: download it from the run page as the artifact **mac**. It is signed but not yet
-notarized, so Gatekeeper still warns on first open; notarization is a later step. A failure of the
-mac job leaves the draft release as it is: the Windows and Linux files go out without it.
+The Release workflow's **mac** job builds the universal `.dmg` on a Mac, signs `Drydock.app` and
+the image with the project's Developer ID certificate, has Apple notarize it, staples the ticket
+to the image and checks it with Gatekeeper. Like the windows job it runs in the **release**
+environment. The certificate comes from that environment's three secrets: `MACOS_CERT_P12` holds
+the `.p12` file in base64, `MACOS_CERT_PASSWORD` its password and `APPLE_TEAM_ID` the team the
+certificate was issued to. Notarization uses that environment's three other secrets:
+`APPLE_API_KEY_P8` holds the `.p8` key file's contents, `APPLE_API_KEY_ID` its key ID and
+`APPLE_API_ISSUER_ID` the issuer ID. The notarized, stapled image is on the draft release and
+listed in `SHA256SUMS`. If the notary rejects it, the notary log is in the job's output. The draft
+waits for the mac job, but goes out without the image if it fails; re-running jobs after the
+draft exists does not add it. A failure of the mac job leaves the Windows and Linux files to go
+out without it.
