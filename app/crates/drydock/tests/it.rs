@@ -320,6 +320,8 @@ mod t_mac_app_menu;
 mod t_mac_bundle;
 #[path = "mac_ci_retry.rs"]
 mod t_mac_ci_retry;
+#[path = "mac_docs.rs"]
+mod t_mac_docs;
 #[path = "mac_file_type.rs"]
 mod t_mac_file_type;
 #[path = "mac_open_files.rs"]

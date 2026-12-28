@@ -18,3 +18,4 @@
 - [Keyboard shortcuts](shortcuts.md)
 - [Updates](updates.md)
 - [Drydock on Linux](linux.md)
+- [Drydock on a Mac](mac.md)

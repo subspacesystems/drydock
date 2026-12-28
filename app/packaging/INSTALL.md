@@ -17,9 +17,42 @@ Get-FileHash .\drydock-<version>-setup.exe -Algorithm SHA256
 
 The hash must match the line for the installer in `SHA256SUMS`.
 
+## macOS
+
+Download `drydock-<version>-macos-universal.dmg` — one image for Apple silicon and Intel, for
+macOS 11 or newer — open it and drag Drydock to the Applications folder, then start Drydock from
+there. Installing over an older version replaces it in place; your models and settings are kept.
+
+### Check the download
+
+The release includes `SHA256SUMS`, which lists every file's hash. Put it in the same folder as the
+image and run:
+
+```sh
+shasum -a 256 drydock-<version>-macos-universal.dmg
+```
+
+The hash must match the line for the image in `SHA256SUMS`.
+
+### Where files go
+
+Settings live in `~/Library/Application Support/Drydock` and the cache in
+`~/Library/Caches/Drydock`. Your models stay wherever you saved them.
+
+### Updates
+
+Drydock can update itself: choose Help > Check for Updates. When it cannot install an update there
+— when you run it from the `.dmg` or another read-only place, or without write access to its
+folder — the program says so, and you download the new version and install it by hand as above.
+
+### Removal
+
+To remove the program, drag Drydock from the Applications folder to the Trash. Your settings and
+models stay; delete the two folders named above to remove the settings and cache too.
+
 ## Linux
 
-Drydock ships as one `.deb` for Ubuntu 24.04 and newer and Debian, and one `.rpm` for Fedora and openSUSE. The other sections in this file describe the Windows installer.
+Drydock ships as one `.deb` for Ubuntu 24.04 and newer and Debian, and one `.rpm` for Fedora and openSUSE. The sections before this one describe the Windows and macOS installers.
 
 Install the package with the package manager. On Ubuntu 24.04 and newer, or Debian:
 
@@ -65,14 +98,16 @@ or `sudo dnf remove drydock` on Fedora, `sudo zypper remove drydock` on openSUSE
 
 ### Updates
 
-To update, install a newer package the same way; the package manager replaces the old version. The in-app updater is Windows-only. Your models and settings, under your home folder, stay.
+To update, install a newer package the same way; the package manager replaces the old version. The in-app updater is for Windows and macOS. Your models and settings, under your home folder, stay.
 
 ## Signature and SmartScreen
 
-The installer and the program are signed by Subspace Systems LLC. To check, open the installer's
-Properties > Digital Signatures. The publisher is new, so for a while Windows SmartScreen may
-still say "Windows protected your PC". Click More info, check that the publisher is Subspace
-Systems LLC, then click Run anyway.
+On Windows, the installer and the program are signed by Subspace Systems LLC. To check, open the
+installer's Properties > Digital Signatures. The publisher is new, so for a while Windows
+SmartScreen may still say "Windows protected your PC". Click More info, check that the publisher
+is Subspace Systems LLC, then click Run anyway. On a Mac, the `.dmg` and the program inside it are
+signed and notarized by Subspace Systems LLC; Gatekeeper checks them when you open the image or
+start Drydock.
 
 ## Smart App Control
 
@@ -81,11 +116,12 @@ It blocks the older unsigned releases (0.13.3 and earlier), with no way to click
 
 ## Updates
 
-A Windows build can check for updates, and update checks are signed so the program can tell
+Windows and Mac builds can check for updates, and update checks are signed so the program can tell
 they came from the project. Builds made from source or by developers carry a **test key**, so
 they do not accept the project's releases, and the project's installers do not accept theirs.
 
 ## Your files
 
-Settings live in `%APPDATA%\Drydock`. Uninstalling Subspace Drydock keeps your models and
+Settings live in `%APPDATA%\Drydock` on Windows and in `~/Library/Application Support/Drydock` on
+a Mac. Uninstalling Subspace Drydock, or dragging it to the Trash on a Mac, keeps your models and
 settings.

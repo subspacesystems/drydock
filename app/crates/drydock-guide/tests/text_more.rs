@@ -189,6 +189,18 @@ const PAGES: &[(&str, &str, &[&str], &[&str])] = &[
         &["Where the files go", "Removing them"],
         &[".desktop", "XDG_DATA_HOME", "hicolor"],
     ),
+    (
+        "mac.md",
+        "Drydock on a Mac",
+        &[
+            "Installing",
+            "Opening files from the Finder",
+            "Updating",
+            "Your files",
+            "Removing Drydock",
+        ],
+        &[".dmg", "Applications", ".drydock", "Library"],
+    ),
 ];
 
 fn guide_src() -> PathBuf {
@@ -217,7 +229,11 @@ fn contents_lists_the_new_pages_after_the_first_six() {
         "the first six entries keep their order"
     );
     let mut rest: Vec<&str> = PAGES.iter().map(|p| p.0).collect();
-    rest.insert(rest.len() - 1, "updates.md");
+    let linux = rest
+        .iter()
+        .position(|p| *p == "linux.md")
+        .expect("linux.md");
+    rest.insert(linux, "updates.md");
     assert_eq!(listed[6..], rest[..], "the new pages follow, in this order");
 }
 
