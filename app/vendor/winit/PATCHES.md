@@ -7,8 +7,8 @@ changes below differ from the published crate; each is marked
 `Local patch (Drydock, PATCHES.md)` in the source. Keep this list complete when you change
 anything here, and carry it forward when winit is upgraded.
 
-Five groups of changes: modal dialogs, dialog parents, pop-up windows, event loop recreation,
-then enabled title-bar buttons.
+The changes cover modal dialogs, dialog parents, pop-up windows, event loop recreation,
+enabled title-bar buttons, and open-file events.
 
 ## Modal dialogs
 
@@ -184,3 +184,17 @@ slide/flip use the new size. X11 and Windows are unchanged.
   from the stack.
 - `src/platform_impl/linux/wayland/event_loop/mod.rs`: a closed or dropped window is removed
   from the pop-up stack when it is destroyed.
+
+## Open files (`m18-mac-open-files`)
+
+Files the system asks the running program to open are delivered to one handler instead of being
+dropped.
+
+- `src/platform/macos.rs`: `set_open_files_handler` sets the handler (replacing any earlier one),
+  and `deliver_open_files` queues requests until the first handler is set, then hands them over
+  in order. The handler is invoked without holding the queue lock, so it may call
+  `set_open_files_handler` itself.
+- `src/platform_impl/macos/app_state.rs`: `ApplicationDelegate` implements
+  `application:openURLs:`, keeps only file URLs (`isFileURL`), turns their `path` into
+  `PathBuf`s and passes them as one request.
+- `Cargo.toml`: adds the `NSURL` feature to the macOS `objc2-foundation` dependency.

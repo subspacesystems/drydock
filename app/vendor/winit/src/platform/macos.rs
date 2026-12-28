@@ -83,6 +83,9 @@
 //! ```
 
 use std::os::raw::c_void;
+// Local patch (Drydock, PATCHES.md): open files handler.
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -90,6 +93,61 @@ use serde::{Deserialize, Serialize};
 use crate::event_loop::{ActiveEventLoop, EventLoopBuilder};
 use crate::monitor::MonitorHandle;
 use crate::window::{Window, WindowAttributes};
+
+// Local patch (Drydock, PATCHES.md): open files handler.
+type OpenFilesHandler = Box<dyn Fn(Vec<PathBuf>) + Send + 'static>;
+
+struct OpenFilesState {
+    handler: Option<Arc<Mutex<OpenFilesHandler>>>,
+    pending: Vec<Vec<PathBuf>>,
+}
+
+static OPEN_FILES: Mutex<OpenFilesState> =
+    Mutex::new(OpenFilesState { handler: None, pending: Vec::new() });
+
+fn call_handler(handler: &Arc<Mutex<OpenFilesHandler>>, paths: Vec<PathBuf>) {
+    let guard = handler
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    (guard)(paths);
+}
+
+/// Ask `handler` to receive the files the system asks the running program to open.
+///
+/// The handler replaces any earlier one. Requests that arrived before the first handler was set
+/// are kept and handed to it, in order, before this function returns. The handler runs on the
+/// main thread and may call this function itself.
+// Local patch (Drydock, PATCHES.md): open files handler.
+pub fn set_open_files_handler(handler: impl Fn(Vec<PathBuf>) + Send + 'static) {
+    let handler = Arc::new(Mutex::new(Box::new(handler) as OpenFilesHandler));
+    let pending = {
+        let mut state = OPEN_FILES
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        state.handler = Some(Arc::clone(&handler));
+        std::mem::take(&mut state.pending)
+    };
+    for paths in pending {
+        call_handler(&handler, paths);
+    }
+}
+
+// Local patch (Drydock, PATCHES.md): open files handler.
+pub(crate) fn deliver_open_files(paths: Vec<PathBuf>) {
+    let handler = {
+        let mut state = OPEN_FILES
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        match &state.handler {
+            Some(handler) => Arc::clone(handler),
+            None => {
+                state.pending.push(paths);
+                return;
+            }
+        }
+    };
+    call_handler(&handler, paths);
+}
 
 /// Additional methods on [`Window`] that are specific to MacOS.
 pub trait WindowExtMacOS {

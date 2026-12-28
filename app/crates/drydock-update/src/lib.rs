@@ -16,6 +16,8 @@
 //! (upper or lower case accepted, printed lower case).
 
 mod channel;
+#[cfg(unix)]
+mod macinstall;
 mod manifest;
 mod shell;
 mod updater;
@@ -27,6 +29,10 @@ mod winshell;
 mod winsign;
 
 pub use channel::{Channel, ChannelError};
+#[cfg(unix)]
+pub use macinstall::{
+    InstallError, MacSystemTools, MacTools, check_location, install_image, parse_team_id,
+};
 pub use manifest::{Manifest, ParseError, hex_decode_32, hex_encode};
 // The transport lives in `drydock-net`; re-exported so callers keep their paths.
 #[cfg(windows)]
