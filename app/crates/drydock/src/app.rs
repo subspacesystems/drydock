@@ -33,6 +33,7 @@ use drydock::materials_panel::{MaterialAction, MaterialsPanel};
 use drydock::mesh_export::{self, ExportDialog, ExportOptions};
 use drydock::mesh_import::MeshUnit;
 use drydock::open_buttons::OpenMode;
+use drydock::open_files::{OpenFiles, Step as OpenFilesStep};
 use drydock::picker::{
     ModalGate, PickPurpose, PickRequest, Picker, Started, choose_backend, system_picker_available,
 };
@@ -161,6 +162,8 @@ pub struct App {
     /// The native macOS application menu, once installed.
     #[cfg(target_os = "macos")]
     native_menu: Option<drydock::app_menu_mac::NativeAppMenu>,
+    /// Files the system asks the app to open.
+    open_files: OpenFiles,
     save_dialog: Option<SaveDialog>,
     /// A destructive action waiting for the Save/Discard/Cancel question.
     confirm: Option<PendingAction>,
@@ -304,6 +307,7 @@ impl App {
             updates,
             #[cfg(target_os = "macos")]
             native_menu,
+            open_files: OpenFiles::default(),
             save_dialog: None,
             confirm: None,
             app_confirm: None,
@@ -333,6 +337,15 @@ impl App {
         app.sun_windows.geo_open = dialog_hook == "geolocation";
         app.model_info_open = dialog_hook == "model-info";
         app.customize_open = dialog_hook == "customize";
+        #[cfg(target_os = "macos")]
+        {
+            let open_files = app.open_files.clone();
+            let ctx = cc.egui_ctx.clone();
+            egui_winit::winit::platform::macos::set_open_files_handler(move |paths| {
+                open_files.add(paths);
+                ctx.request_repaint();
+            });
+        }
         if app.gpu.is_none() {
             app.error = Some("No wgpu render state: cannot draw the viewport".to_owned());
         }
@@ -821,6 +834,25 @@ impl App {
         if let Some(action) = self.after_save.take() {
             self.perform(action, ctx, frame);
         }
+    }
+
+    /// Whether one of our modal questions is open.
+    fn modal_open(&self) -> bool {
+        self.confirm.is_some()
+            || self.name_prompt.is_some()
+            || self.text_dialog.is_some()
+            || self.export_dialog.is_some()
+            || self.units_prompt.is_some()
+            || self.dialog.is_some()
+            || self.save_dialog.is_some()
+            || self.app_confirm.is_some()
+            || self.materials.confirming()
+            || self.customize.prompt.is_some()
+            || self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.freeform_question().is_some())
+            || self.updates.as_ref().is_some_and(UpdateUi::restart_pending)
     }
 
     /// Ask about unsaved changes first when the document is modified.
@@ -1784,23 +1816,35 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        let current = self
+            .model
+            .as_ref()
+            .filter(|document| !document.untitled)
+            .map(|document| document.path.as_path());
+        let busy = self.modal_open()
+            || self.picker.is_busy()
+            || self.loading.is_some()
+            || self.after_save.is_some()
+            || self.allow_close;
+        match self.open_files.next(busy, current) {
+            Some(OpenFilesStep::Raise) => {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            Some(OpenFilesStep::Open(path)) => {
+                self.request(PendingAction::Open(Some(path)), ctx, frame);
+            }
+            None => {}
+        }
+        if self.open_files.is_waiting() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let modal_open = self.confirm.is_some()
-            || self.name_prompt.is_some()
-            || self.text_dialog.is_some()
-            || self.export_dialog.is_some()
-            || self.units_prompt.is_some()
-            || self.dialog.is_some()
-            || self.save_dialog.is_some()
-            || self.app_confirm.is_some()
-            || self.materials.confirming()
-            || self.customize.prompt.is_some()
-            || self
-                .editor
-                .as_ref()
-                .is_some_and(|editor| editor.freeform_question().is_some())
-            || self.updates.as_ref().is_some_and(UpdateUi::restart_pending);
+        let modal_open = self.modal_open();
         let may_start_picker = self.modal_gate.frame(modal_open);
         if let Some((started, request)) =
             self.picker
