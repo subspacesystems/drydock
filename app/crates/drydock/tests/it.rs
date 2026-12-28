@@ -446,6 +446,8 @@ mod t_release_script;
 mod t_shadows_panel;
 #[path = "shortcut_glyphs.rs"]
 mod t_shortcut_glyphs;
+#[path = "sign_release_script.rs"]
+mod t_sign_release_script;
 #[path = "slider_visuals.rs"]
 mod t_slider_visuals;
 #[path = "solid_ui.rs"]
