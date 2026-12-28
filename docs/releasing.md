@@ -53,6 +53,13 @@ Windows builds check for updates at
 the manifest, and the program checks it against the public key built into it. The private key
 never goes to GitHub, so a compromised GitHub account can't push an update.
 
+Mac builds check
+`https://github.com/subspacesystems/drydock/releases/latest/download/manifest-mac`, and its
+`manifest-mac.sig` is an Ed25519 signature of that manifest with the same key. The mac job gets
+`DRYDOCK_UPDATE_URL` (the manifest-mac address) and `DRYDOCK_UPDATE_KEY` (the repository variable
+named above) built in. Mac updates also require the new program to be signed by the same Apple
+team as the installed one, so there is no `DRYDOCK_UPDATE_SIGNER` for it.
+
 To make the key pair, once, on a trusted Linux machine:
 
 ```sh
@@ -84,14 +91,14 @@ private key ends automatic updates for every copy that has it.
    - the Linux packages, `drydock_X.Y.Z_amd64.deb` and `drydock-X.Y.Z-1.x86_64.rpm` (see
      "Linux packages" below);
    - `drydock-X.Y.Z-macos-universal.dmg`, signed, notarized and stapled (Apple silicon and
-     Intel);
+     Intel), with the Mac update URL and public key built in;
    - `SHA256SUMS`, which also lists the `.dmg` when the mac job made one.
 
    It puts them on a **draft** release. Drafts are visible only to maintainers. The draft waits
    for the mac job, but if mac fails it goes out without the image.
 
-   The Windows job waits for approval first, because it code-signs (see "Code signing" below).
-   GitHub emails the reviewers. Open the run and choose **Review deployments > Approve and
+   The Windows and mac jobs wait for approval first, because they code-sign (see "Code signing"
+   below). GitHub emails the reviewers. Open the run and choose **Review deployments > Approve and
    deploy**.
 
    The mirror sometimes delivers a tag twice, which starts two runs. The second one skips its build
@@ -107,9 +114,14 @@ private key ends automatic updates for every copy that has it.
    The script:
    - downloads the draft's installer and checks it against `SHA256SUMS`;
    - signs a manifest for it;
+   - when the draft also carries `drydock-X.Y.Z-macos-universal.dmg`, checks the image against
+     `SHA256SUMS`, signs a manifest for it and signs and uploads `manifest-mac` and
+     `manifest-mac.sig` too; with no `.dmg` in the release it says so, and Mac copies get no
+     update from it;
    - uploads `manifest` and `manifest.sig`;
    - publishes the release as the latest;
-   - checks that the update URL serves the new manifest.
+   - checks that the update URL serves the new manifest, and the Mac update URL serves the new
+     `manifest-mac` when there is one.
 
    It needs `gh`, signed in to an account that can edit the repository's releases. Pass
    `--dry-run` to stop before uploading.
