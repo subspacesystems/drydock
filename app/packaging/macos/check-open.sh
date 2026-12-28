@@ -3,7 +3,9 @@
 # Copyright (C) 2026 Subspace Systems
 #
 # Opens a .drydock file through macOS with the app from a built .dmg, once with the app closed
-# and once with it running. See docs/specs/m18-mac-ci-open.md.
+# and once with it running. See docs/specs/m18-mac-ci-open.md and
+# docs/specs/m18-mac-ci-open-fix.md. The app is copied to a folder of its own in
+# ~/Applications, removed afterwards.
 #
 # Usage: check-open.sh DMG MODEL
 set -euo pipefail
@@ -12,8 +14,9 @@ usage() {
     cat <<'EOF'
 Usage: check-open.sh DMG MODEL
 
-Mount DMG, copy Drydock.app out of it, register it with the system and open MODEL
-through the system twice: once with Drydock closed and once with it running.
+Mount DMG, copy Drydock.app to a folder of its own in ~/Applications, register it
+with the system and open MODEL through the system twice: once with Drydock closed
+and once with it running. The folder is removed afterwards.
 EOF
 }
 
@@ -78,6 +81,8 @@ mnt=
 tag=
 attached=0
 closed_pid=
+registered=0
+made_apps=0
 
 stop_apps() {
     [ -n "${tag:-}" ] || return 0
@@ -103,6 +108,10 @@ stop_apps() {
 cleanup() {
     status=$?
     stop_apps || true
+    # Unregister while the app is still there; a failure is ignored.
+    if [ "$registered" = 1 ] && [ -n "$work" ]; then
+        "$lsregister" -u "$work/Drydock.app" >/dev/null 2>&1 || true
+    fi
     if [ "$attached" = 1 ] && [ -n "$mnt" ]; then
         if ! hdiutil detach "$mnt" >/dev/null 2>&1; then
             if hdiutil detach -force "$mnt" >/dev/null 2>&1; then
@@ -121,6 +130,10 @@ cleanup() {
             rm -rf "$work"
         fi
     fi
+    # Only this run's own Applications folder, and only when empty.
+    if [ "$made_apps" = 1 ]; then
+        rmdir "$HOME/Applications" 2>/dev/null || true
+    fi
     return "$status"
 }
 
@@ -131,8 +144,16 @@ if pgrep -x drydock >/dev/null 2>&1; then
     exit 1
 fi
 
-# A bare mktemp -d ignores TMPDIR on a Mac, so give the template.
-work=$(mktemp -d "${TMPDIR:-/tmp}/drydock-open-check.XXXXXX")
+# macOS registers an app under a temporary folder without an error but never chooses it
+# to open anything, so work in ~/Applications instead (docs/specs/m18-mac-ci-open-fix.md).
+if [ ! -d "$HOME/Applications" ]; then
+    if ! mkdir "$HOME/Applications"; then
+        echo "could not create $HOME/Applications" >&2
+        exit 1
+    fi
+    made_apps=1
+fi
+work=$(mktemp -d "$HOME/Applications/drydock-open-check.XXXXXX")
 work=$(cd "$work" && pwd -P)
 tag=${work##*/}
 mnt=$work/mnt
@@ -169,6 +190,7 @@ if ! "$lsregister" -f "$work/Drydock.app"; then
     echo "could not register $work/Drydock.app" >&2
     exit 1
 fi
+registered=1
 
 cp "$model" "$work/closed.drydock"
 cp "$model" "$work/running.drydock"
@@ -192,6 +214,29 @@ wait_for_recent() {
     return 1
 }
 
+# Runs open, retrying once a second while it fails, for up to DRYDOCK_OPEN_RETRY_SECONDS
+# seconds. The stderr of the last try stays in $work/<name>.open-err for the findings.
+open_with_retry() {
+    which=$1
+    shift
+    err=$work/$which.open-err
+    retry=${DRYDOCK_OPEN_RETRY_SECONDS:-30}
+    tries=1
+    while :; do
+        if open "$@" 2> "$err"; then
+            if [ "$tries" -gt 1 ]; then
+                echo "open of $which.drydock took $tries tries: registration may be slow" >&2
+            fi
+            return 0
+        fi
+        if [ "$tries" -ge $((retry + 1)) ]; then
+            return 1
+        fi
+        sleep 1
+        tries=$((tries + 1))
+    done
+}
+
 diagnostics() {
     echo "--- recent files ($recent) ---" >&2
     if [ -f "$recent" ]; then
@@ -209,11 +254,75 @@ diagnostics() {
     (log show --last 5m --predicate 'process == "drydock"' 2>&1 || true) | tail -n 20 >&2 || true
 }
 
+# What the system knows about the app and the file, at most 16 lines of at most 300
+# characters each. No tool here may fail the script or hide the failure.
+findings() {
+    which=$1
+    file=$work/$which.drydock
+    app=$work/Drydock.app
+    echo "--- findings ---" >&2
+
+    # The last line of the last try's stderr, whatever there is.
+    err=$work/$which.open-err
+    line=
+    if [ -f "$err" ]; then
+        line=$(tail -n 1 "$err" 2>/dev/null || true)
+    fi
+    printf 'open: %s\n' "${line:0:300}" >&2
+
+    # The last line of a tool's combined output, whatever there is.
+    line=$( { plutil -lint "$app/Contents/Info.plist" 2>&1 || true; } | tail -n 1 || true)
+    printf 'plist: %s\n' "${line:0:300}" >&2
+    line=$( { mdls -name kMDItemContentType "$file" 2>&1 || true; } | tail -n 1 || true)
+    printf 'mdls: %s\n' "${line:0:300}" >&2
+    line=$( {
+        osascript -l JavaScript -e 'ObjC.import("AppKit");
+function run(args) {
+  const ws = $.NSWorkspace.sharedWorkspace;
+  const type = ObjC.unwrap(ws.typeOfFileError(args[0], null));
+  const app = ws.URLForApplicationToOpenURL($.NSURL.fileURLWithPath(args[0]));
+  return "type " + type + ", opens with " + (app.isNil() ? "no app" : ObjC.unwrap(app.path));
+}' "$file" 2>&1 || true
+    } | tail -n 1 || true)
+    printf 'system: %s\n' "${line:0:300}" >&2
+
+    # codesign writes its record to stderr; keep the identifying lines, joined with spaces.
+    sig=$( {
+        codesign -dv "$app" 2>&1 || true
+    } | grep -E '^(Identifier|Signature|Info\.plist|TeamIdentifier)=' | tr '\n' ' ' || true)
+    sig=${sig% }
+    printf 'signature: %s\n' "${sig:0:300}" >&2
+
+    # Our app's record in the register dump: flags and claimed UTIs, blanks squeezed, at most
+    # 6 lines. Nothing from other records.
+    dump=$work/lsregister-dump
+    "$lsregister" -dump > "$dump" 2>/dev/null || true
+    reg=$(awk -v tag="$tag" '
+        /^-+$/ { found = 0; next }
+        $1 == "path:" { found = index($0, "/" tag "/Drydock.app") > 0; next }
+        found && n < 6 {
+            key = $0
+            sub(/:.*/, "", key)
+            if (key ~ /flags$/ || key == "claimed UTIs") {
+                gsub(/[ \t]+/, " ")
+                print substr($0, 1, 300)
+                n++
+            }
+        }
+    ' "$dump" 2>/dev/null || true)
+    if [ -n "$reg" ]; then
+        printf '%s\n' "$reg" | sed 's/^/register: /' >&2
+    else
+        echo "register: no record of $app" >&2
+    fi
+}
+
 fail_open() {
     which=$1
     why=$2
     file=$work/$which.drydock
     diagnostics
+    findings "$which"
     echo "check-open: $which open failed for $file: $why" >&2
     exit 1
 }
@@ -228,7 +337,7 @@ count_lines() {
 
 app_pattern="/$tag/Drydock.app/Contents/MacOS/drydock"
 
-open --stderr "$work/app.log" "$work/closed.drydock" || fail_open closed "open failed"
+open_with_retry closed --stderr "$work/app.log" "$work/closed.drydock" || fail_open closed "open failed"
 if ! wait_for_recent closed.drydock; then
     fail_open closed "the file did not appear in the recent files"
 fi
@@ -243,7 +352,7 @@ if ! printf '%s\n' "$expected" | grep -Fxq "$pids"; then
 fi
 closed_pid=$pids
 
-open "$work/running.drydock" || fail_open running "open failed"
+open_with_retry running "$work/running.drydock" || fail_open running "open failed"
 if ! wait_for_recent running.drydock; then
     fail_open running "the file did not appear in the recent files"
 fi

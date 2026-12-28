@@ -4,7 +4,7 @@
 //! m18-mac-ci-open: `packaging/macos/check-open.sh` opens a model through macOS with the app from
 //! the `.dmg`, closed and then running, and the macOS workflow runs it. Runs on Linux and macOS:
 //! the system tools are stand-ins and the "app" is a `sleep` process.
-//! See docs/specs/m18-mac-ci-open.md.
+//! See docs/specs/m18-mac-ci-open.md and docs/specs/m18-mac-ci-open-fix.md.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -31,23 +31,57 @@ case $1 in
 esac
 "#;
 
-/// Records the registered app; `open` starts that one, as LaunchServices would.
+/// `-f APP` records the registered app; `open` starts that one, as LaunchServices would. `-dump`
+/// prints a long register with another program's record and ours.
 const LSREGISTER: &str = r#"#!/usr/bin/env bash
 set -eu
 printf '%s\n' "lsregister $*" >> "$LOG"
-[ -x "${@: -1}/Contents/MacOS/drydock" ] || exit 1
-printf '%s\n' "${@: -1}" > "$STATE/registered"
+rule=--------------------------------------------------------------------------------
+case $1 in
+  -f)
+    [ -x "${@: -1}/Contents/MacOS/drydock" ] || exit 1
+    printf '%s\n' "${@: -1}" > "$STATE/registered"
+    ;;
+  -u) [ -d "${@: -1}" ] || exit 1 ;;
+  -dump)
+    [ "${STUB_TOOLS_FAIL:-}" = 1 ] && exit 1
+    echo "$rule"
+    echo "bundle id:                  Other (0x10)"
+    echo "path:                       /Applications/Other.app (0x11)"
+    echo "flags:                      other-app-flag"
+    echo "$rule"
+    echo "bundle id:                  Drydock (0x20)"
+    echo "path:                       $(cat "$STATE/registered") (0x21)"
+    echo "flags:                      launch-disabled  in-temp-dir"
+    echo "claimed UTIs:               com.subspacesystems.drydock.model"
+    echo "$rule"
+    for ((i = 0; i < 20000; i++)); do echo "filler:                     $i"; done
+    ;;
+  *) exit 64 ;;
+esac
 "#;
 
 /// Opens the file named last: starts the app if none runs and adds the file to the recent files.
+/// As on a Mac, an app registered from the temporary folder is never chosen.
 const OPEN: &str = r#"#!/usr/bin/env bash
 set -eu
 printf '%s\n' "open $*" >> "$LOG"
 file=${@: -1}
 [ -f "$file" ] || exit 1
 name=${file##*/}
-[ "${STUB_OPEN_FAILS:-}" = "$name" ] && exit 1
-app=$(cat "$STATE/registered")/Contents/MacOS/drydock
+no_app() {
+  echo "No application knows how to open URL file://$file (Code=-10814)." >&2
+  exit 1
+}
+[ "${STUB_OPEN_FAILS:-}" = "$name" ] && no_app
+if [ "${STUB_LATE:-}" = "$name" ] && [ "$(grep -c "^open .*/$name\$" "$LOG")" -le 2 ]; then
+  no_app
+fi
+registered=$(cat "$STATE/registered")
+case $registered in
+  "$TMPDIR"/* | "$(cd "$TMPDIR" && pwd -P)"/*) no_app ;;
+esac
+app=$registered/Contents/MacOS/drydock
 [ "${STUB_OTHER_APP:-}" = 1 ] && app=/Applications/Drydock.app/Contents/MacOS/drydock
 start() {
   sleep 60 </dev/null >/dev/null 2>&1 &
@@ -83,7 +117,32 @@ done < "$STATE/procs"
 exit $found
 "#;
 
-const SYSTEM_LOG: &str = "#!/usr/bin/env bash\necho 'system log line'\n";
+/// 60 lines, so the findings are only in the end of the output if they come after it.
+const SYSTEM_LOG: &str =
+    "#!/usr/bin/env bash\nfor ((i = 0; i < 60; i++)); do echo 'system log line'; done\n";
+
+/// The other tools the findings use: prints what the real one might, or fails.
+const TOOL: &str = r#"#!/usr/bin/env bash
+printf '%s\n' "${0##*/} $*" >> "$LOG"
+if [ "${STUB_TOOLS_FAIL:-}" = 1 ]; then
+  echo "${0##*/} is broken" >&2
+  exit 1
+fi
+case ${0##*/} in
+  plutil) echo "${@: -1}: OK-from-plutil" ;;
+  mdls) echo 'kMDItemContentType = "type-from-mdls"' ;;
+  osascript) echo "type-from-osascript, opens with no app" ;;
+  codesign)
+    {
+      echo "Executable=/somewhere/drydock"
+      echo "Identifier=drydock-from-codesign"
+      echo "Signature=adhoc"
+      echo "Info.plist=not bound"
+      echo "TeamIdentifier=not set"
+    } >&2
+    ;;
+esac
+"#;
 
 fn app() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -122,6 +181,10 @@ impl Rig {
             ("open", OPEN),
             ("pgrep", PGREP),
             ("log", SYSTEM_LOG),
+            ("plutil", TOOL),
+            ("mdls", TOOL),
+            ("osascript", TOOL),
+            ("codesign", TOOL),
         ] {
             write(&dir.join("bin").join(name), text, 0o755);
         }
@@ -156,7 +219,8 @@ impl Rig {
             .env("STATE", self.0.join("state"))
             .env("FIXTURE", self.0.join("image"))
             .env("LSREGISTER", self.0.join("bin/lsregister"))
-            .env("DRYDOCK_OPEN_CHECK_SECONDS", "3");
+            .env("DRYDOCK_OPEN_CHECK_SECONDS", "3")
+            .env("DRYDOCK_OPEN_RETRY_SECONDS", "4");
         for (key, value) in env {
             command.env(key, value);
         }
@@ -192,8 +256,18 @@ impl Rig {
         .unwrap_or_default()
     }
 
-    fn temp_is_empty(&self) -> bool {
+    /// The calls in the log that start with `what`.
+    fn calls(&self, what: &str) -> Vec<String> {
+        self.log()
+            .into_iter()
+            .filter(|l| l.starts_with(what))
+            .collect()
+    }
+
+    /// Nothing is left in the temp folder, nor an `Applications` folder the home did not have.
+    fn is_clean(&self) -> bool {
         std::fs::read_dir(self.0.join("tmp")).unwrap().count() == 0
+            && !self.0.join("home/Applications").exists()
     }
 }
 
@@ -228,7 +302,7 @@ fn fails_at(rig: &Rig, out: &Output, which: &str) {
         let pid = line.split(' ').next().unwrap();
         assert!(!alive(pid), "the app is stopped: {text}");
     }
-    assert!(rig.temp_is_empty(), "work folder removed: {text}");
+    assert!(rig.is_clean(), "work folder removed: {text}");
 }
 
 #[test]
@@ -261,7 +335,7 @@ fn opens_a_file_with_the_app_closed_and_then_running() {
     let started = rig.started();
     assert_eq!(started.len(), 1, "{started:?}");
     assert!(!alive(&started[0]), "the app is stopped afterwards");
-    assert!(rig.temp_is_empty());
+    assert!(rig.is_clean());
     assert_eq!(rig.recent().lines().count(), 2, "the list is left alone");
 }
 
@@ -299,6 +373,99 @@ fn fails_when_open_itself_fails() {
     let rig = Rig::new("open fails");
     let out = rig.run(&[("STUB_OPEN_FAILS", "closed.drydock")]);
     fails_at(&rig, &out, "closed");
+    let tries = rig.calls("open ").len();
+    assert!((2..=6).contains(&tries), "a bounded retry: {tries}");
+}
+
+#[test]
+fn the_app_is_registered_from_the_home_folder_and_unregistered_afterwards() {
+    let rig = Rig::new("home");
+    // The user's own Applications folder and what is in it stay.
+    let own = rig.0.join("home/Applications/Other.app/keep");
+    write(&own, "keep", 0o644);
+    let out = rig.run(&[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+
+    let registered = rig.calls("lsregister -f ");
+    assert_eq!(registered.len(), 1, "{registered:?}");
+    let app = registered[0].strip_prefix("lsregister -f ").unwrap();
+    assert!(
+        app.contains("/home/Applications/drydock-open-check.") && app.ends_with("/Drydock.app"),
+        "{app}"
+    );
+    assert_eq!(
+        rig.calls("lsregister -u "),
+        [format!("lsregister -u {app}")],
+        "unregistered while the app is still there"
+    );
+    let left: Vec<_> = std::fs::read_dir(rig.0.join("home/Applications"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["Other.app"], "only this run's folder is removed");
+    assert!(own.is_file());
+}
+
+#[test]
+fn an_open_that_works_a_little_later_is_enough() {
+    for name in ["closed.drydock", "running.drydock"] {
+        let rig = Rig::new(&format!("late {name}"));
+        let out = rig.run(&[("STUB_LATE", name)]);
+        assert!(out.status.success(), "{name}: {}", stderr(&out));
+        assert_eq!(rig.calls("open ").len(), 4, "{:?}", rig.log());
+        assert_eq!(rig.started().len(), 1);
+        for line in rig.calls("open ") {
+            for flag in [" -a ", " -b ", "--args"] {
+                assert!(!line.contains(flag), "the system picks the app: {line}");
+            }
+        }
+    }
+}
+
+/// The workflow's annotation keeps the last 20 lines of the log.
+#[test]
+fn the_last_lines_of_a_failure_name_the_cause() {
+    let rig = Rig::new("findings");
+    let out = rig.run(&[("STUB_OPEN_FAILS", "closed.drydock")]);
+    fails_at(&rig, &out, "closed");
+    let text = stderr(&out);
+    let lines: Vec<&str> = text.lines().collect();
+    let end = lines[lines.len().saturating_sub(20)..].join("\n");
+    for part in [
+        "Code=-10814",
+        "OK-from-plutil",
+        "type-from-mdls",
+        "type-from-osascript, opens with no app",
+        "Identifier=drydock-from-codesign",
+        "Signature=adhoc",
+        "Info.plist=not bound",
+        "in-temp-dir",
+        "com.subspacesystems.drydock.model",
+    ] {
+        assert!(end.contains(part), "{part}: {end}");
+    }
+    assert!(!text.contains("other-app-flag"), "only our record: {end}");
+    assert!(!text.contains("filler:"), "only our record: {end}");
+    assert!(text.contains("system log line"), "{text}");
+}
+
+#[test]
+fn broken_diagnostic_tools_do_not_hide_the_failure() {
+    let rig = Rig::new("broken tools");
+    let out = rig.run(&[
+        ("STUB_OPEN_FAILS", "running.drydock"),
+        ("STUB_TOOLS_FAIL", "1"),
+    ]);
+    fails_at(&rig, &out, "running");
+    for tool in [
+        "plutil",
+        "mdls",
+        "osascript",
+        "codesign",
+        "lsregister -dump",
+    ] {
+        assert_eq!(rig.calls(tool).len(), 1, "{tool}: {:?}", rig.log());
+    }
 }
 
 #[test]
