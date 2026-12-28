@@ -84,6 +84,11 @@ Get-FileHash .\drydock-X.Y.Z-setup.exe -Algorithm SHA256
 
 and compare the result with `SHA256SUMS` in the release.
 
+### macOS
+
+When the release has one, download `drydock-X.Y.Z-macos-universal.dmg` (Apple silicon and Intel),
+open it and drag Drydock to Applications.
+
 ### Ubuntu 24.04 or newer, Debian
 
 ```sh
