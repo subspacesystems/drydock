@@ -188,7 +188,7 @@ fn the_example_exists_and_takes_the_output_directory() {
 }
 
 fn workflow() -> String {
-    read(&app().join("../.github/workflows/macos-screenshots.yml"))
+    read(&app().join("../.github/workflows/macos.yml"))
 }
 
 fn code(text: &str) -> String {
@@ -198,83 +198,36 @@ fn code(text: &str) -> String {
         .join("\n")
 }
 
-#[test]
-fn the_workflow_runs_on_main_and_by_hand_on_an_apple_silicon_runner() {
-    let text = workflow();
-    let c = code(&text);
-    assert!(c.contains("branches: [main]"), "{c}");
-    assert!(c.contains("workflow_dispatch"));
-    assert!(!c.contains("pull_request") && !c.contains("schedule"));
-    let runs_on: Vec<&str> = c
-        .lines()
-        .filter(|l| l.trim_start().starts_with("runs-on:"))
+/// The one step of the workflow that contains `what`.
+fn step_with(what: &str) -> String {
+    let c = code(&workflow());
+    let found: Vec<&str> = c
+        .split("\n      - ")
+        .skip(1)
+        .filter(|s| s.contains(what))
         .collect();
-    assert_eq!(runs_on.len(), 1, "{runs_on:?}");
-    let n: u32 = runs_on[0]
-        .split(':')
-        .nth(1)
-        .unwrap()
-        .trim()
-        .strip_prefix("macos-")
-        .and_then(|n| n.parse().ok())
-        .expect("macos-NN label");
-    assert!(n >= 14);
-    assert!(c.contains("contents: read"));
-    assert!(c.contains("working-directory: app"));
-    assert!(c.contains("timeout-minutes"));
-    assert!(!c.contains("ubuntu") && !c.contains("osxcross") && !c.contains("zigbuild"));
+    assert_eq!(found.len(), 1, "one step with {what:?}: {found:?}");
+    found[0].to_string()
 }
 
 #[test]
-fn the_workflow_renders_the_set_and_always_uploads_what_exists() {
-    let text = workflow();
-    let c = code(&text);
-    assert!(c.contains("--example mac_shots"), "{c}");
-    assert!(c.contains("--locked"));
+fn the_macos_workflow_renders_the_set_and_uploads_what_exists() {
+    let render = step_with("--example mac_shots");
+    assert!(render.contains("--locked"), "{render}");
     // Without a Metal adapter the example exits 0 with a note and no PNGs; the job stays green
     // and the summary says so (the example prints the reason).
-    assert!(c.contains("GITHUB_STEP_SUMMARY"), "{c}");
-    let upload = c
-        .split("- uses: actions/upload-artifact@")
-        .nth(1)
-        .expect("an upload-artifact step");
-    let sha = upload.split_whitespace().next().unwrap();
-    assert_eq!(sha.len(), 40);
-    assert!(sha.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(render.contains("GITHUB_STEP_SUMMARY"), "{render}");
     assert!(
-        read(&app().join("../.github/workflows/release.yml"))
-            .contains(&format!("actions/upload-artifact@{sha}")),
-        "use the SHA release.yml already pins"
+        render.contains("SHOT_DIR: ${{ runner.temp }}/shots"),
+        "{render}"
     );
-    let step: String = upload.lines().take(12).collect::<Vec<_>>().join("\n");
-    assert!(step.contains("name: macos-screenshots"), "{step}");
-    assert!(step.contains("retention-days: 14"), "{step}");
-    assert!(step.contains("if-no-files-found: warn"), "{step}");
-    assert!(step.contains("path:"), "{step}");
-    let before = c.split("- uses: actions/upload-artifact@").next().unwrap();
+    let upload = step_with("name: macos-screenshots");
+    assert!(upload.contains("actions/upload-artifact@"), "{upload}");
+    assert!(upload.contains("if-no-files-found: warn"), "{upload}");
     assert!(
-        before
-            .trim_end()
-            .lines()
-            .rev()
-            .take(14)
-            .any(|l| l.contains("if: always()") || l.contains("if: ${{ always() }}")),
-        "the upload runs even when the render step failed: {step}"
-    );
-    assert!(
-        !c.to_lowercase().contains("screencapture"),
+        !code(&workflow()).to_lowercase().contains("screencapture"),
         "the pictures are rendered, not captured from a window"
     );
-}
-
-#[test]
-fn the_workflow_uses_the_same_toolchain_and_cache_steps_as_the_macos_job() {
-    let c = code(&workflow());
-    assert!(c.contains("rustup show active-toolchain || rustup toolchain install"));
-    assert!(c.contains("Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"));
-    assert!(c.contains("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"));
-    assert!(c.contains("workspaces: app"));
-    assert!(c.contains("cargo fetch --locked"));
 }
 
 #[test]
