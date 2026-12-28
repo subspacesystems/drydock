@@ -16,8 +16,8 @@ Drydock can update itself on a Mac, in the same way as on Windows: choose Help >
 
 ## Your files
 
-Drydock keeps its settings in `~/Library/Application Support/Drydock` and its cache in `~/Library/Caches/Drydock`. Your models stay wherever you saved them; removing Drydock never touches them.
+Drydock keeps its settings in `~/Library/Application Support/Drydock` and its cache in `~/Library/Caches/Drydock`. These folders belong to your user account and hold preferences, recent files and temporary data. Your models stay wherever you saved them, in your own folders, and removing Drydock never touches them.
 
 ## Removing Drydock
 
-To remove the program, open the Applications folder and drag Drydock to the Trash. Your settings and your models stay on the Mac. To remove the settings and cache too, delete the two folders named under Your files above.
+To remove the program, open the Applications folder and drag Drydock to the Trash. Your settings and your models stay on the Mac. To remove the settings and cache too, delete the two folders named under Your files above; your models still stay where you saved them.

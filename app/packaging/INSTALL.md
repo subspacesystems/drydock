@@ -102,10 +102,12 @@ To update, install a newer package the same way; the package manager replaces th
 
 ## Signature and SmartScreen
 
-The Windows installer and the program are signed by Subspace Systems LLC. To check, open the installer's
-Properties > Digital Signatures. The publisher is new, so for a while Windows SmartScreen may
-still say "Windows protected your PC". Click More info, check that the publisher is Subspace
-Systems LLC, then click Run anyway.
+On Windows, the installer and the program are signed by Subspace Systems LLC. To check, open the
+installer's Properties > Digital Signatures. The publisher is new, so for a while Windows
+SmartScreen may still say "Windows protected your PC". Click More info, check that the publisher
+is Subspace Systems LLC, then click Run anyway. On a Mac, the `.dmg` and the program inside it are
+signed and notarized by Subspace Systems LLC; Gatekeeper checks them when you open the image or
+start Drydock.
 
 ## Smart App Control
 
