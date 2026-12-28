@@ -22,10 +22,12 @@ const OWN_PROGRAM: [&str; 8] = [
     // Asserts a process-wide flag that other tests set.
     "update_ui_hidden",
     // The three below came in with merges after this task's spec commit froze `tests/it.rs`, so
-    // they cannot be modules of it; each runs as a program of its own.
-    "mac_notarize",
+    // they cannot be modules of it; each runs as a program of its own. (`mac_notarize` and
+    // `mac_sign` are the other way round: the frozen `tests/it.rs` lists them, so they are
+    // modules of it and not declared here.)
     "mac_script_open",
-    "mac_sign",
+    "mac_update",
+    "sign_release_script",
 ];
 
 fn read(path: &str) -> String {

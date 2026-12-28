@@ -133,19 +133,19 @@ name = "window_text_focus_x11"
 name = "face_speed_bench"
 
 [[test]]
-name = "mac_notarize"
-
-[[test]]
 name = "mac_screenshots"
 
 [[test]]
 name = "mac_script_open"
 
 [[test]]
-name = "mac_sign"
+name = "mac_update"
 
 [[test]]
 name = "print_setup_render"
+
+[[test]]
+name = "sign_release_script"
 
 [[test]]
 name = "speed_bench"
