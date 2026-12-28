@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use drydock_update::{
@@ -44,7 +45,7 @@ pub fn force_supported(on: bool) {
 /// Updating is offered: the OS is Windows, or a test forced it with [`force_supported`]. The
 /// menu item, the window and the checks all gate on this one function.
 pub fn supported() -> bool {
-    cfg!(windows) || FORCED_SUPPORTED.load(Ordering::SeqCst)
+    cfg!(windows) || cfg!(target_os = "macos") || FORCED_SUPPORTED.load(Ordering::SeqCst)
 }
 
 /// The user's choice, kept in the file `updates` of the config folder.
@@ -271,6 +272,11 @@ enum Restart {
     Saving,
 }
 
+struct Install {
+    version: Version,
+    result: Receiver<Result<PathBuf, String>>,
+}
+
 /// The updater, the setting, the windows and the restart guard.
 pub struct UpdateUi {
     updater: Option<Arc<Updater>>,
@@ -278,6 +284,10 @@ pub struct UpdateUi {
     setting: UpdateSetting,
     settings_file: Option<PathBuf>,
     launcher: Box<dyn Launcher>,
+    replacer: Option<Arc<dyn Replacer>>,
+    /// The last [`Replacer::check`] answer, remembered per version.
+    replace_check: Option<(Version, Result<(), String>)>,
+    install: Option<Install>,
     dialog_open: bool,
     /// A manual check is in flight or has produced the status text.
     manual: bool,
@@ -330,6 +340,9 @@ impl UpdateUi {
             setting,
             settings_file,
             launcher,
+            replacer: None,
+            replace_check: None,
+            install: None,
             dialog_open: false,
             manual: false,
             check_requested: false,
@@ -342,13 +355,28 @@ impl UpdateUi {
     }
 
     /// Updates by replacing the app: `launcher` is then never used.
-    pub fn with_replacer(self, _replacer: Arc<dyn Replacer>) -> UpdateUi {
-        unimplemented!()
+    pub fn with_replacer(mut self, replacer: Arc<dyn Replacer>) -> UpdateUi {
+        self.replacer = Some(replacer);
+        self
     }
 
     /// An install by the [`Replacer`] is running or its result has not been handled yet.
     pub fn installing(&self) -> bool {
-        false
+        self.install.is_some()
+    }
+
+    /// Why the app cannot replace itself, asked once per version.
+    fn cannot_update(&mut self, version: &Version) -> Option<String> {
+        let replacer = self.replacer.as_ref()?.clone();
+        if let Some((cached, result)) = &self.replace_check
+            && cached == version
+        {
+            return result.as_ref().err().cloned();
+        }
+        let result = replacer.check();
+        let text = result.as_ref().err().cloned();
+        self.replace_check = Some((*version, result));
+        text
     }
 
     /// A channel is configured.
@@ -382,6 +410,7 @@ impl UpdateUi {
             | Some(State::Ready { .. }) => {
                 self.manual = true;
                 self.launcher_error = None;
+                self.replace_check = None;
             }
             _ => self.check_now(),
         }
@@ -453,6 +482,56 @@ impl UpdateUi {
         if !supported() {
             return None;
         }
+        if self.install.is_some() {
+            let received =
+                self.install
+                    .as_ref()
+                    .and_then(|install| match install.result.try_recv() {
+                        Ok(result) => Some(result),
+                        Err(TryRecvError::Empty) => None,
+                        Err(TryRecvError::Disconnected) => {
+                            Some(Err("The update could not be installed.".to_owned()))
+                        }
+                    });
+            if let Some(outcome) = received {
+                let install = self.install.take().expect("install state");
+                match outcome {
+                    Ok(path) => match self.replacer.as_ref().map(|r| r.relaunch(&path)) {
+                        Some(Ok(())) => {
+                            self.launcher_error = None;
+                            return Some(UpdateEvent::Quit);
+                        }
+                        Some(Err(_)) | None => {
+                            self.launcher_error = Some(format!(
+                                "Drydock {} is installed. Quit and open Drydock again to use it.",
+                                install.version
+                            ));
+                        }
+                    },
+                    Err(reason) => {
+                        self.launcher_error = Some(reason);
+                    }
+                }
+            }
+        }
+        if let Some(install) = &self.install {
+            let title = format!("Installing Drydock {}...", install.version);
+            let mut open = true;
+            crate::dialog::dialog_window(
+                ctx,
+                &crate::dialog::DialogWindow {
+                    title: &title,
+                    size: egui::vec2(300.0, 100.0),
+                },
+                &mut open,
+                |ui| {
+                    ui.label(&title);
+                    ui.spinner();
+                },
+            );
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return None;
+        }
         let state = self.state();
         let showing = self.prompt_showing();
         if showing && !self.prompt_armed {
@@ -480,6 +559,10 @@ impl UpdateUi {
         let has_channel = self.has_channel();
         let status = self.status_text();
         let notice = self.notice_showing();
+        let cannot_update = match &state {
+            Some(State::Available(manifest)) => self.cannot_update(&manifest.version),
+            _ => None,
+        };
         let mut chosen = self.setting;
         let mut check_clicked = false;
         let mut download_clicked = false;
@@ -507,11 +590,12 @@ impl UpdateUi {
                     if let Some(text) = &status {
                         ui.label(text);
                     }
-                    if !notice
-                        && matches!(state, Some(State::Available(_)))
-                        && ui.button("Download and update").clicked()
-                    {
-                        download_clicked = true;
+                    if matches!(state, Some(State::Available(_))) {
+                        if let Some(text) = &cannot_update {
+                            ui.label(text);
+                        } else if !notice && ui.button("Download and update").clicked() {
+                            download_clicked = true;
+                        }
                     }
                 },
             );
@@ -551,7 +635,11 @@ impl UpdateUi {
                                     "Release notes",
                                 )
                             });
-                            if crate::look::primary_button(ui, "Download and update").clicked() {
+                            if let Some(text) = &cannot_update {
+                                ui.label(text);
+                            } else if crate::look::primary_button(ui, "Download and update")
+                                .clicked()
+                            {
                                 start_download = true;
                             }
                             if ui.button("Later").clicked() {
@@ -617,6 +705,9 @@ impl UpdateUi {
                 &mut open,
                 |ui| {
                     ui.label(format!("Drydock {} is ready to install", manifest.version));
+                    if let Some(error) = &self.launcher_error {
+                        ui.label(error);
+                    }
                     let link = ui.hyperlink_to("Release notes", &manifest.notes_url);
                     link.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Link, true, "Release notes")
@@ -672,6 +763,9 @@ impl UpdateUi {
         let Some(State::Available(manifest)) = self.state() else {
             return;
         };
+        if self.cannot_update(&manifest.version).is_some() {
+            return;
+        }
         if self.later == Some(manifest.version) {
             self.later = None;
         }
@@ -691,12 +785,13 @@ impl UpdateUi {
 
     /// The state is `Ready` and the user has not answered "Later" for that version this run.
     pub fn prompt_showing(&self) -> bool {
-        matches!(
-            self.state(),
-            Some(State::Ready { manifest, .. })
-                if self.later != Some(manifest.version)
-                    && self.requested_download != Some(manifest.version)
-        )
+        !self.installing()
+            && matches!(
+                self.state(),
+                Some(State::Ready { manifest, .. })
+                    if self.later != Some(manifest.version)
+                        && self.requested_download != Some(manifest.version)
+            )
     }
 
     /// "Restart and update": with the state not `Ready` -> `Stay`. With `modified` (unsaved
@@ -750,13 +845,28 @@ impl UpdateUi {
 
     /// A restart is waiting for the unsaved-changes answer or for the save.
     pub fn restart_pending(&self) -> bool {
-        matches!(self.restart, Restart::Asking | Restart::Saving)
+        self.installing() || matches!(self.restart, Restart::Asking | Restart::Saving)
     }
 
     fn launch(&mut self) -> Step {
-        let Some(State::Ready { path, .. }) = self.state() else {
+        let Some(State::Ready { path, manifest }) = self.state() else {
             return Step::Stay;
         };
+        if let Some(replacer) = self.replacer.as_ref().cloned() {
+            let (tx, rx) = mpsc::channel();
+            let version = manifest.version;
+            let package = path.clone();
+            std::thread::spawn(move || {
+                let result = replacer.install(&package, &manifest);
+                let _ = tx.send(result);
+            });
+            self.launcher_error = None;
+            self.install = Some(Install {
+                version,
+                result: rx,
+            });
+            return Step::Install;
+        }
         match self.launcher.launch(&path) {
             Ok(()) => {
                 self.launcher_error = None;

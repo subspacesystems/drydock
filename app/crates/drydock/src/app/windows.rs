@@ -655,7 +655,7 @@ pub(super) fn update_ui_for_new() -> Option<UpdateUi> {
     let channel = update_ui::resolve_channel(built_in, channel_bytes.as_deref());
     let download_dir = update_ui::download_dir(var)
         .unwrap_or_else(|| std::env::temp_dir().join("drydock-update-downloads"));
-    Some(UpdateUi::new(Parts {
+    let ui = UpdateUi::new(Parts {
         channel,
         transport: update_transport(),
         launcher: Box::new(ProcessLauncher),
@@ -669,7 +669,13 @@ pub(super) fn update_ui_for_new() -> Option<UpdateUi> {
         setting,
         startup_delay: Duration::from_secs(20),
         interval: Duration::from_secs(24 * 60 * 60),
-    }))
+    });
+    #[cfg(target_os = "macos")]
+    let ui = match crate::update_mac::SystemBundle::current() {
+        Ok(replacer) => ui.with_replacer(std::sync::Arc::new(replacer)),
+        Err(_) => return None,
+    };
+    Some(ui)
 }
 
 /// The transport for the library: the native one for the official library, or one that may use
@@ -726,7 +732,11 @@ fn update_transport() -> std::sync::Arc<dyn drydock_update::Transport> {
     {
         std::sync::Arc::new(drydock_update::WinHttpTransport::new())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        std::sync::Arc::new(drydock_net::NativeTransport::new())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         struct Offline;
 

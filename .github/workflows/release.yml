@@ -291,6 +291,8 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
       DRYDOCK_VERSION: ${{ needs.check.outputs.version }}
+      DRYDOCK_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/manifest-mac
+      DRYDOCK_UPDATE_KEY: ${{ vars.DRYDOCK_UPDATE_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust toolchain (app/rust-toolchain.toml)
