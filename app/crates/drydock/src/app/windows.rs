@@ -671,7 +671,7 @@ pub(super) fn update_ui_for_new() -> Option<UpdateUi> {
         interval: Duration::from_secs(24 * 60 * 60),
     });
     #[cfg(target_os = "macos")]
-    let ui = match crate::update_mac::SystemBundle::current() {
+    let ui = match drydock::update_mac::SystemBundle::current() {
         Ok(replacer) => ui.with_replacer(std::sync::Arc::new(replacer)),
         Err(_) => return None,
     };
