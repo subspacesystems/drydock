@@ -87,8 +87,8 @@ installing). Keep the signatures.
 ## Tests
 
 `tests/mac_update.rs`: `run-tests -p drydock --test it t_mac_update::`. Also keep green:
-`t_update_ui::`, `t_mac_platform::`, `t_mac_sign::`, `t_mac_notarize::`, `--test update_ui_hidden`,
-and `run-tests -p drydock-update`. Do not edit tests or `tests/it.rs`.
+`t_update_ui::`, `t_mac_platform::`, `--test mac_sign`, `--test mac_notarize`,
+`--test update_ui_hidden`, and `run-tests -p drydock-update`. Do not edit tests or `tests/it.rs`.
 
 ## Where to look
 
