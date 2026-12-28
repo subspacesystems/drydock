@@ -316,6 +316,8 @@ mod t_look;
 mod t_look_default_dark;
 #[path = "mac_app_menu.rs"]
 mod t_mac_app_menu;
+#[path = "mac_open_files.rs"]
+mod t_mac_open_files;
 #[path = "mac_paths.rs"]
 mod t_mac_paths;
 #[path = "mac_platform.rs"]

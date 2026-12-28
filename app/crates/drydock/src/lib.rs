@@ -52,6 +52,7 @@ pub mod mesh_export;
 pub mod mesh_import;
 pub mod model_source;
 pub mod open_buttons;
+pub mod open_files;
 pub mod overlay;
 pub mod panel_tool;
 pub mod picker;
