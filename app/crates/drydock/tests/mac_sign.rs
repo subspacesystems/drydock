@@ -549,7 +549,7 @@ fn a_mac_failure_does_not_hold_back_the_draft_release() {
         .unwrap();
     assert_eq!(
         needs.trim(),
-        "needs: [check, windows, linux, packages, install-test, mac]"
+        "needs: [check, windows, linux, packages, install-test]"
     );
     job("mac");
 }
