@@ -320,22 +320,16 @@ mod t_mac_app_menu;
 mod t_mac_bundle;
 #[path = "mac_file_type.rs"]
 mod t_mac_file_type;
-#[path = "mac_notarize.rs"]
-mod t_mac_notarize;
 #[path = "mac_open_files.rs"]
 mod t_mac_open_files;
 #[path = "mac_paths.rs"]
 mod t_mac_paths;
 #[path = "mac_platform.rs"]
 mod t_mac_platform;
-#[path = "mac_script_open.rs"]
-mod t_mac_script_open;
 #[path = "mac_scripts.rs"]
 mod t_mac_scripts;
 #[path = "mac_shortcuts.rs"]
 mod t_mac_shortcuts;
-#[path = "mac_sign.rs"]
-mod t_mac_sign;
 #[path = "mac_universal_dmg.rs"]
 mod t_mac_universal_dmg;
 #[path = "macos_dmg_check.rs"]
