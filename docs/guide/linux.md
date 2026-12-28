@@ -20,7 +20,7 @@ The package installs the program to `/usr/bin/drydock`, a menu entry and its ico
 
 ## Updating
 
-To update, install a newer package the same way; the package manager replaces the old version. Your models and settings stay. The in-app updater is Windows-only, so the Updates window does not appear on Linux; see [Updates](updates.md).
+To update, install a newer package the same way; the package manager replaces the old version. Your models and settings stay. The in-app updater is for Windows and Mac; on Linux, see [Updates](updates.md).
 
 Flatpak, Snap, AppImage and a hosted repository are not offered.
 
