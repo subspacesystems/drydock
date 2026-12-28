@@ -139,6 +139,9 @@ name = "face_speed_bench"
 name = "mac_screenshots"
 
 [[test]]
+name = "mac_universal_dmg"
+
+[[test]]
 name = "print_setup_render"
 
 [[test]]
