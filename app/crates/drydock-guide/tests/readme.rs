@@ -114,6 +114,7 @@ fn readme_install_section_covers_every_download() {
         "apt remove drydock",
         "dnf remove drydock",
         "zypper remove drydock",
+        "-macos-universal.dmg",
     ]);
     let missing: Vec<&str> = needed.filter(|text| !install.contains(text)).collect();
     assert!(
