@@ -8,9 +8,6 @@ rust-version.workspace = true
 publish.workspace = true
 autotests = false
 
-[lib]
-path = "src/lib_drydock.rs"
-
 [features]
 default = ["links"]
 links = ["egui-winit/links"]
