@@ -138,12 +138,31 @@ fn condition(step: &str) -> String {
 
 // ---- the workflow --------------------------------------------------------------------------
 
+// The schedule and the retry are `macos-retry.yml`'s (`mac_ci_retry.rs`): this workflow has no
+// `schedule`, so a run that skipped its Mac job can never read as macOS being green.
 #[test]
-fn runs_on_pushes_to_main_and_by_hand_only() {
-    let on = block(&workflow(), "on").join("\n");
+fn runs_on_mac_changes_pushed_to_main_and_by_hand_only() {
+    let lines: Vec<String> = block(&workflow(), "on")
+        .into_iter()
+        .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .collect();
+    let on = lines.join("\n");
     assert!(on.contains("push:"), "{on}");
     assert!(on.contains("branches: [main]"), "{on}");
     assert!(on.contains("workflow_dispatch"), "{on}");
+    let paths: Vec<&str> = lines
+        .iter()
+        .skip_while(|l| l.trim() != "paths:")
+        .skip(1)
+        .map_while(|l| l.trim().strip_prefix("- "))
+        .map(|p| p.trim_matches(|c| c == '\'' || c == '"'))
+        .collect();
+    assert_eq!(
+        paths,
+        ["app/packaging/macos/**", ".github/workflows/macos.yml"],
+        "{on}"
+    );
+    assert!(!on.contains("paths-ignore"), "{on}");
     assert!(
         !on.contains("pull_request"),
         "macOS minutes cost 10x on a private repo: {on}"

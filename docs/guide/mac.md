@@ -1,6 +1,6 @@
 # Drydock on a Mac
 
-Drydock runs on macOS 11 or newer, on both Apple silicon and Intel Macs. This page covers installing the program, opening your models from the Finder, updating Drydock, where your files live and how to remove the program. For the keys on a Mac, see the "On a Mac" section of [Keyboard shortcuts](shortcuts.md); they are the same everywhere in the guide.
+Drydock runs on macOS 11 or newer, on both Apple silicon and Intel Macs. This page covers installing the program, opening your models from the Finder, updating Drydock, where your files live and how to remove the program. For the keys on a Mac, see the "On a Mac" section of [Keyboard shortcuts](shortcuts.md): where this guide writes `Ctrl`, you usually press ⌘ (Command).
 
 ## Installing
 
