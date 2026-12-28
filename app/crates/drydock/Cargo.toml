@@ -70,6 +70,10 @@ name = "it"
 path = "tests/it.rs"
 
 [[test]]
+name = "mac_bundle"
+path = "tests/mac_bundle.rs"
+
+[[test]]
 name = "dialog_app_id_x11"
 
 [[test]]
