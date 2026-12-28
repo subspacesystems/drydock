@@ -1,12 +1,18 @@
 # Builds Drydock for both Apple targets, tests it natively on an Apple silicon runner and reports
 # the graphics adapter wgpu finds there. It also renders the macOS UI screenshots and builds,
-# mounts, checks and uploads the universal .dmg. The workflow is separate from ci.yml so macOS
-# minutes are only spent on pushes to main and manual runs, never on pull requests.
+# mounts, checks and uploads the universal .dmg. It runs on pushes to main that change the Mac
+# packaging or this workflow, and by hand (Run workflow on the Actions tab, or
+# `gh workflow run macos.yml`). Otherwise macos-retry.yml starts it when main has not been tested
+# for about 6 hours, and re-runs a run that got no runner. It is separate from ci.yml so macOS
+# minutes are only spent on pushes to main, retries and manual runs, never on pull requests.
 name: macOS
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'app/packaging/macos/**'
+      - '.github/workflows/macos.yml'
   workflow_dispatch:
 
 permissions:
