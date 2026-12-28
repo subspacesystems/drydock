@@ -139,6 +139,12 @@ if [ -n "$guide" ] && { [ ! -d "$guide" ] || [ ! -f "$guide/index.html" ]; }; th
     exit 1
 fi
 
+icon=$app_dir/crates/drydock/assets/drydock.icns
+if [ ! -f "$icon" ]; then
+    echo "icon not found: $icon" >&2
+    exit 1
+fi
+
 app=$dest/Drydock.app
 contents=$app/Contents
 resources=$contents/Resources
@@ -158,6 +164,8 @@ cat > "$contents/Info.plist" <<EOF
 	<string>Drydock</string>
 	<key>CFBundleExecutable</key>
 	<string>drydock</string>
+	<key>CFBundleIconFile</key>
+	<string>drydock.icns</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.subspacesystems.Drydock</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -185,6 +193,7 @@ EOF
 cp "$binary" "$contents/MacOS/drydock"
 cp "$repo/LICENSE" "$resources/LICENSE"
 cp "$app_dir/NOTICE" "$resources/NOTICE"
+cp "$icon" "$resources/drydock.icns"
 
 if [ -n "$guide" ]; then
     mkdir -p "$resources/guide"
