@@ -188,3 +188,50 @@ fn the_action_becomes_an_effect() {
         Effect::UserGuide
     );
 }
+
+// m18-mac-guide: inside Drydock.app the program is in Contents/MacOS and the guide in
+// Contents/Resources/guide. See docs/specs/m18-mac-guide.md. Lookups are limited to the temp
+// tree (or a made-up path), so the build's own guide cannot stand in for the bundled one.
+
+#[test]
+fn bundle_guide_comes_first_in_a_bundle() {
+    let exe_dir = Path::new("/Applications/Drydock.app/Contents/MacOS");
+    let c = guide_candidates(Some(exe_dir));
+    assert_eq!(
+        c[0],
+        Path::new("/Applications/Drydock.app/Contents/Resources/guide").join(GUIDE_INDEX)
+    );
+    assert_eq!(c[1], exe_dir.join("guide").join(GUIDE_INDEX));
+    assert_eq!(c.len(), 4, "{c:?}");
+    assert_eq!(c[3], Path::new(env!("DRYDOCK_DEV_GUIDE")).join(GUIDE_INDEX));
+}
+
+#[test]
+fn the_guide_is_found_in_a_bundle_tree() {
+    // A space in the path, and a bundle the user renamed.
+    let root = temp_tree("guide-bundle");
+    let contents = root.join("My Apps/Drydock 2.app/Contents");
+    std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+    write_page(&contents.join("Resources/guide"));
+    let c = guide_candidates(Some(&contents.join("MacOS")));
+    let stub = Stub::default();
+    let message = open_guide(&c, |p| p.is_file() && p.starts_with(&root), &stub);
+    let page = contents.join("Resources/guide").join(GUIDE_INDEX);
+    assert_eq!(*stub.opened.borrow(), vec![page], "{message}");
+    assert_eq!(message, "Opened the Drydock User Guide in your browser.");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn only_a_contents_macos_folder_counts_as_a_bundle() {
+    for dir in [
+        "/opt/MacOS",
+        "/opt/Contents",
+        "/opt/Contents/bin",
+        "/opt/Contents/MacOS/x",
+    ] {
+        let c = guide_candidates(Some(Path::new(dir)));
+        assert_eq!(c.len(), 3, "{dir}: {c:?}");
+        assert_eq!(c[0], Path::new(dir).join("guide").join(GUIDE_INDEX));
+    }
+}

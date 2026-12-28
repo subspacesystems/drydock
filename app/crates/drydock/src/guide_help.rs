@@ -45,13 +45,21 @@ impl BrowserLauncher for SystemBrowser {
     }
 }
 
-/// Where the guide's index page may be, best first: the tarball layout (`guide/index.html`
-/// next to the executable, when `exe_dir` is known), the system install layout
-/// (`../share/doc/drydock/guide/index.html` relative to the executable), then the dev folder
-/// the build script built the guide into (`DRYDOCK_DEV_GUIDE`).
+/// Where the guide's index page may be, best first: inside a Mac bundle (`Drydock.app`), the
+/// built guide in `Contents/Resources/guide` (the executable is `Contents/MacOS/drydock`),
+/// then the tarball layout (`guide/index.html` next to the executable, when `exe_dir` is
+/// known), the system install layout (`../share/doc/drydock/guide/index.html` relative to the
+/// executable), then the dev folder the build script built the guide into
+/// (`DRYDOCK_DEV_GUIDE`).
 pub fn guide_candidates(exe_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(dir) = exe_dir {
+        if is_in_bundle(dir) {
+            // `<Contents>/Resources/guide`, without `..`.
+            if let Some(contents) = dir.parent() {
+                candidates.push(contents.join("Resources").join("guide").join(GUIDE_INDEX));
+            }
+        }
         candidates.push(dir.join("guide").join(GUIDE_INDEX));
         candidates.push(
             dir.join("..")
@@ -66,6 +74,16 @@ pub fn guide_candidates(exe_dir: Option<&Path>) -> Vec<PathBuf> {
         candidates.push(Path::new(dev).join(GUIDE_INDEX));
     }
     candidates
+}
+
+/// True when `exe_dir` is inside a Mac bundle: the last folder is `MacOS` and the folder
+/// above it is `Contents` (the `.app` folder's own name does not matter).
+fn is_in_bundle(exe_dir: &Path) -> bool {
+    exe_dir.file_name() == Some(std::ffi::OsStr::new("MacOS"))
+        && exe_dir
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == "Contents")
 }
 
 /// The first candidate for which `exists` is true.
