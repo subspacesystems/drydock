@@ -4,7 +4,7 @@ Drydock runs on macOS 11 or newer, on both Apple silicon and Intel Macs. This pa
 
 ## Installing
 
-Download `drydock-X.Y.Z-macos-universal.dmg` from the [releases page](https://github.com/subspacesystems/drydock/releases/latest). The image is universal: one file works on Apple silicon and Intel Macs alike, so you do not need to pick. Open the `.dmg` you downloaded, and in the window that appears drag Drydock to the Applications folder. Then start Drydock from Applications, as with any other program. The first time you open it, macOS knows the program is signed and notarized, so it opens without a warning. Help > User Guide opens this guide from inside the program.
+Download `drydock-X.Y.Z-macos-universal.dmg` from the [releases page](https://github.com/subspacesystems/drydock/releases/latest). The image is universal: one file works on Apple silicon and Intel Macs alike, so you do not need to pick. Open the `.dmg` you downloaded, and in the window that appears drag Drydock to the Applications folder. Then start Drydock from Applications, as with any other program. The program is signed and notarized. The first time you open it, macOS may ask you to confirm that you want to open an app downloaded from the internet. Help > User Guide opens this guide from inside the program.
 
 ## Opening files from the Finder
 
@@ -12,7 +12,7 @@ Drydock registers its own `.drydock` file type, so you can open a model from the
 
 ## Updating
 
-Drydock can update itself on a Mac, in the same way as on Windows: choose Help > Check for Updates, or [Updates](updates.md) explains all of it. When Drydock cannot install an update, the window says why. If you run Drydock from the `.dmg` or from another read-only place, it says "Drydock can't update itself here. Drag it to the Applications folder and open it from there." If the folder is not writable for you, it says "You don't have permission to change ..." and names the folder. In that case, download the new version and install it by hand, as described under Installing above.
+Drydock can update itself on a Mac, in the same way as on Windows: choose Help > Check for Updates. [Updates](updates.md) explains all of it. When Drydock cannot install an update, the window says why. If you run Drydock from the `.dmg` or from another read-only place, it says "Drydock can't update itself here. Drag it to the Applications folder and open it from there." If the folder is not writable for you, it says "You don't have permission to change ..." and names the folder. In that case, download the new version and install it by hand, as described under Installing above.
 
 ## Your files
 
