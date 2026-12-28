@@ -133,7 +133,19 @@ name = "window_text_focus_x11"
 name = "face_speed_bench"
 
 [[test]]
+name = "mac_file_type"
+
+[[test]]
+name = "mac_open_files"
+
+[[test]]
 name = "mac_screenshots"
+
+[[test]]
+name = "mac_sign"
+
+[[test]]
+name = "macos_dmg_check"
 
 [[test]]
 name = "print_setup_render"
