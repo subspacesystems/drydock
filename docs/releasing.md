@@ -97,14 +97,24 @@ private key ends automatic updates for every copy that has it.
      "Linux packages" below);
    - `drydock-X.Y.Z-macos-universal.dmg`, signed, notarized and stapled (Apple silicon and
      Intel), with the Mac update URL and public key built in;
-   - `SHA256SUMS`, which also lists the `.dmg` when the mac job made one.
+   - `SHA256SUMS` for the files above; the `mac-attach` job adds the `.dmg` and its line to the
+     list.
 
-   It puts them on a **draft** release. Drafts are visible only to maintainers. The draft waits
-   for the mac job, but if mac fails it goes out without the image.
+   It puts them on a **draft** release. Drafts are visible only to maintainers. The draft holds
+   the Windows and Linux files first, so it can appear while the mac job is still running or
+   waiting for approval; the `mac-attach` job then adds the `.dmg`, its `SHA256SUMS` line and the
+   macOS sentence to the notes. Do not publish until the `.dmg` is on the draft.
 
    The Windows and mac jobs wait for approval first, because they code-sign (see "Code signing"
    below). GitHub emails the reviewers. Open the run and choose **Review deployments > Approve and
    deploy**.
+
+   If the mac job got no runner (GitHub cancels a job that waits for one after 15 minutes) or
+   failed for a passing reason, choose **Re-run failed jobs** on the run and approve the mac job
+   again: `mac-attach` then adds the image to the draft. Do not use **Re-run all jobs**: the check
+   step skips a tag that already has a release. The one exception is `attach-dmg.sh`'s "no
+   SHA256SUMS" error: delete the draft release first, then **Re-run all jobs**. A failure of the
+   mac job leaves the Windows and Linux files and the draft as they are.
 
    The mirror sometimes delivers a tag twice, which starts two runs. The second one skips its build
    and names the first in a notice. If a release fails, re-run the first run, not the skipped one;
@@ -150,10 +160,11 @@ of repacking the tarball build.
 
 ### How they are published
 
-The draft job uploads both packages to the draft release, and `SHA256SUMS` lists them too. When
-the mac job produced one, the draft also carries the notarized `.dmg`, and `SHA256SUMS` lists it
-too. Step 5 of "Making a release" publishes the release, and the packages go out with the rest.
-They are not signed by the update key: Linux copies never check for updates.
+The draft job uploads both packages to the draft release, and `SHA256SUMS` lists them too. The
+draft holds the Windows and Linux files first and may appear while the mac job is still running
+or waiting for approval; the `mac-attach` job then adds the notarized `.dmg` and its
+`SHA256SUMS` line. Step 5 of "Making a release" publishes the release, and the packages go out
+with the rest. They are not signed by the update key: Linux copies never check for updates.
 
 ### Install tests
 
@@ -233,8 +244,9 @@ environment. The certificate comes from that environment's three secrets: `MACOS
 the `.p12` file in base64, `MACOS_CERT_PASSWORD` its password and `APPLE_TEAM_ID` the team the
 certificate was issued to. Notarization uses that environment's three other secrets:
 `APPLE_API_KEY_P8` holds the `.p8` key file's contents, `APPLE_API_KEY_ID` its key ID and
-`APPLE_API_ISSUER_ID` the issuer ID. The notarized, stapled image is on the draft release and
-listed in `SHA256SUMS`. If the notary rejects it, the notary log is in the job's output. The draft
-waits for the mac job, but goes out without the image if it fails; re-running jobs after the
-draft exists does not add it. A failure of the mac job leaves the Windows and Linux files to go
-out without it.
+`APPLE_API_ISSUER_ID` the issuer ID. The `mac-attach` job adds the notarized, stapled image to
+the draft release, with its `SHA256SUMS` line and the macOS sentence in the notes. If the notary
+rejects it, the notary log is in the job's output. A failure of the mac job leaves the Windows
+and Linux files and the draft as they are; if mac got no runner or failed for a passing reason,
+**Re-run failed jobs** on the run adds the image to the draft afterwards (see "Making a
+release").

@@ -17,8 +17,10 @@
 # The mac job builds the universal .dmg, signs it with the Developer ID certificate from the
 # release environment's three signing secrets (MACOS_CERT_P12, MACOS_CERT_PASSWORD, APPLE_TEAM_ID)
 # and has Apple notarize and staple it using APPLE_API_KEY_P8, APPLE_API_KEY_ID and
-# APPLE_API_ISSUER_ID. The notarized image is kept as the artifact "mac" and added to the draft
-# release; a mac failure leaves the image out but does not hold back the other files.
+# APPLE_API_ISSUER_ID. The notarized image is kept as the artifact "mac", and the mac-attach job
+# adds it to the draft release afterwards: the draft holds the Windows and Linux files first, so
+# re-running a failed mac job adds the image to the draft that is already there. A mac failure
+# leaves those files and the draft unchanged.
 name: Release
 
 on:
@@ -279,7 +281,8 @@ jobs:
             --version "$VERSION"
 
   # The .dmg is notarized and stapled before the artifact is kept, so the artifact "mac" exists
-  # only for a notarized image. A failure here leaves the Windows and Linux files alone.
+  # only for a notarized image. mac-attach adds it to the draft afterwards; a failure here leaves
+  # the Windows and Linux files and the draft alone.
   mac:
     needs: check
     if: needs.check.outputs.skip != 'true'
@@ -346,10 +349,10 @@ jobs:
             '
           fi
 
-  # Waits for mac, but goes out without the image if mac fails; re-running mac after the draft
-  # exists does not add it.
+  # Publishes the Windows and Linux files as a draft without waiting for mac, so a re-run of a
+  # failed mac job can add the image to the draft instead of failing on the release.
   draft:
-    needs: [check, windows, linux, packages, install-test, mac]
+    needs: [check, windows, linux, packages, install-test]
     if: ${{ !cancelled() && needs.check.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' && needs.packages.result == 'success' && needs.install-test.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -369,13 +372,9 @@ jobs:
       - name: Draft release
         run: |
           cd dist
-          dmg="drydock-$VERSION-macos-universal.dmg"
           # The packages are not signed in this milestone.
           sha256sum INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz" \
             drydock_"$VERSION"_*.deb drydock-"$VERSION"-*.rpm > SHA256SUMS
-          if [ -f "$dmg" ]; then
-            sha256sum "$dmg" >> SHA256SUMS
-          fi
           cat SHA256SUMS
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "::error::release v$VERSION already exists; not overwriting"
@@ -384,10 +383,28 @@ jobs:
           notes="Windows: run drydock-$VERSION-setup.exe (see INSTALL.txt). Linux: unpack the tar.gz and run ./drydock, or install the .deb / .rpm. SHA256SUMS lists each file's hash."
           files=(INSTALL.txt "drydock-$VERSION-setup.exe" "drydock-$VERSION-linux-x86_64.tar.gz"
             drydock_"$VERSION"_*.deb drydock-"$VERSION"-*.rpm SHA256SUMS)
-          if [ -f "$dmg" ]; then
-            notes="$notes macOS: download $dmg and drag Drydock to Applications."
-            files+=("$dmg")
-          fi
           gh release create "v$VERSION" --draft --verify-tag --title "Drydock $VERSION" \
             --notes "$notes" \
             "${files[@]}"
+
+  # Adds the notarized image to the draft: the .dmg, its SHA256SUMS line and the macOS sentence
+  # in the notes. Needs check, draft and mac, so it runs only when all three succeeded; a mac
+  # failure leaves the Windows and Linux files and the draft as they are.
+  mac-attach:
+    needs: [check, draft, mac]
+    if: needs.check.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac
+          path: ${{ runner.temp }}/mac
+      - name: Attach the image to the draft release
+        run: packaging/macos/attach-dmg.sh "$VERSION" "$RUNNER_TEMP/mac/drydock-$VERSION-macos-universal.dmg"

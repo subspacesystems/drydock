@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Subspace Systems
 
 //! m18-mac-notarize: `notarize.sh` with stand-ins for `xcrun` and `spctl` at the front of `PATH`,
-//! and the Release workflow's `mac` and `draft` jobs. See docs/specs/m18-mac-notarize.md.
+//! and the Release workflow's `mac`, `draft` and `mac-attach` jobs, with `attach-dmg.sh` against a
+//! stand-in `gh` that holds one release. See docs/specs/m18-mac-notarize.md and
+//! docs/specs/m18-mac-release-rerun.md.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -385,28 +387,81 @@ fn the_mac_job_notarizes_before_it_keeps_the_image() {
     assert!(!step.contains("if:"));
 }
 
+fn line_of(job_name: &str, start: &str) -> String {
+    job(job_name)
+        .iter()
+        .find(|l| l.starts_with(start))
+        .unwrap_or_else(|| panic!("{job_name} has no `{start}`"))
+        .trim()
+        .to_string()
+}
+
 #[test]
-fn the_draft_release_waits_for_the_mac_job_but_does_not_depend_on_it() {
-    let draft = job("draft");
-    let line = |start: &str| {
-        draft
-            .iter()
-            .find(|l| l.starts_with(start))
-            .unwrap_or_else(|| panic!("draft has no `{start}`"))
-            .trim()
-            .to_string()
-    };
+fn the_draft_release_does_not_need_the_mac_job() {
+    // A job that needs `mac` runs again with "Re-run failed jobs" and fails on the release.
     assert_eq!(
-        line("    needs:"),
-        "needs: [check, windows, linux, packages, install-test, mac]"
+        line_of("draft", "    needs:"),
+        "needs: [check, windows, linux, packages, install-test]"
     );
-    // Runs when `mac` failed, and only then: every other job it needs must have succeeded.
     assert_eq!(
-        line("    if:"),
+        line_of("draft", "    if:"),
         "if: ${{ !cancelled() && needs.check.result == 'success' && \
          needs.windows.result == 'success' && needs.linux.result == 'success' && \
          needs.packages.result == 'success' && needs.install-test.result == 'success' }}"
     );
+    let draft = job("draft").join("\n");
+    assert!(!draft.contains("dmg"), "{draft}");
+    assert!(!draft.contains("macOS"), "{draft}");
+}
+
+#[test]
+fn a_job_of_its_own_adds_the_image_to_the_draft() {
+    assert_eq!(
+        line_of("mac-attach", "    needs:"),
+        "needs: [check, draft, mac]"
+    );
+    // No status function, so it runs only when `draft` and `mac` both succeeded.
+    assert_eq!(
+        line_of("mac-attach", "    if:"),
+        "if: needs.check.outputs.skip != 'true'"
+    );
+    assert!(line_of("mac-attach", "    runs-on:").contains("ubuntu-"));
+    let text = job("mac-attach").join("\n");
+    assert!(text.contains("      contents: write"), "{text}");
+    assert!(!text.contains("environment:"), "no approval: {text}");
+    assert!(!text.contains("secrets."), "{text}");
+    assert!(!text.contains("continue-on-error"), "{text}");
+    for line in [
+        "VERSION: ${{ needs.check.outputs.version }}",
+        "GH_TOKEN: ${{ github.token }}",
+        "GH_REPO: ${{ github.repository }}",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    let steps = steps("mac-attach");
+    let at = |what: &str| {
+        steps
+            .iter()
+            .position(|s| s.contains(what))
+            .unwrap_or_else(|| panic!("mac-attach has no step with {what}"))
+    };
+    let download = at("actions/download-artifact@");
+    assert!(
+        steps[download].lines().any(|l| l.trim() == "name: mac"),
+        "only the mac artifact: {}",
+        steps[download]
+    );
+    let run = at("packaging/macos/attach-dmg.sh");
+    assert!(at("actions/checkout@") < run);
+    assert!(download < run);
+    assert!(steps[run].contains("drydock-$VERSION-macos-universal.dmg"));
+}
+
+#[test]
+fn the_workflow_comments_no_longer_say_a_rerun_cannot_add_the_image() {
+    let text = workflow().replace("\n  # ", " ").replace("\n# ", " ");
+    assert!(!text.contains("does not add it"));
+    assert!(!text.contains("Waits for mac"));
 }
 
 /// The shell text of the `Draft release` step.
@@ -476,27 +531,21 @@ fn draft_release(test: &str, extra: &[&str]) -> (Vec<String>, Vec<String>) {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn the_draft_release_has_the_image_when_the_mac_job_made_one() {
-    let image = "drydock-1.2.3-macos-universal.dmg";
-    let (hashed, args) = draft_release("draft-mac", &[image]);
-    assert_eq!(hashed.len(), 6, "{hashed:?}");
-    assert!(hashed.iter().any(|f| f == image), "{hashed:?}");
-    assert!(args.iter().any(|a| a == image), "{args:?}");
-    assert!(args.iter().any(|a| a == "--draft"));
-    assert!(args.iter().any(|a| a == "SHA256SUMS"));
-    assert!(value_after(&args, "--notes").contains(image), "{args:?}");
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn the_draft_release_goes_out_without_an_image() {
-    let (hashed, args) = draft_release("draft-no-mac", &[]);
-    assert_eq!(hashed.len(), 5, "{hashed:?}");
-    for file in &hashed {
-        assert!(args.contains(file), "{file}: {args:?}");
+fn the_draft_release_leaves_the_image_to_the_later_job() {
+    // `download-artifact` may or may not have the image, depending on which job ended first.
+    let both: [&[&str]; 2] = [&[], &["drydock-1.2.3-macos-universal.dmg"]];
+    for (i, extra) in both.into_iter().enumerate() {
+        let (hashed, args) = draft_release(&format!("draft-{i}"), extra);
+        assert_eq!(hashed.len(), 5, "{hashed:?}");
+        for file in &hashed {
+            assert!(args.contains(file), "{file}: {args:?}");
+        }
+        assert!(args.iter().any(|a| a == "--draft"));
+        assert!(args.iter().any(|a| a == "SHA256SUMS"));
+        assert!(args.iter().all(|a| !a.is_empty()), "{args:?}");
+        assert!(args.iter().all(|a| !a.contains(".dmg")), "{args:?}");
+        assert!(!value_after(&args, "--notes").contains("macOS"), "{args:?}");
     }
-    assert!(args.iter().all(|a| !a.is_empty()), "{args:?}");
-    assert!(args.iter().all(|a| !a.contains(".dmg")), "{args:?}");
 }
 
 #[test]
@@ -513,4 +562,322 @@ fn releasing_docs_name_the_notary_secrets() {
         );
     }
     assert!(!docs.contains("TODO(m18-mac-notarize)"));
+}
+
+#[test]
+fn releasing_docs_say_how_to_add_the_image_after_the_draft() {
+    let docs = std::fs::read_to_string(app_dir().join("../docs/releasing.md")).unwrap();
+    let docs = docs.split_whitespace().collect::<Vec<_>>().join(" ");
+    for words in ["Re-run failed jobs", "Re-run all jobs", "15 minutes"] {
+        assert!(docs.contains(words), "docs/releasing.md lacks `{words}`");
+    }
+    for stale in [
+        "does not add it",
+        "draft waits for the mac job",
+        "draft waits for mac",
+        "goes out without the image",
+    ] {
+        assert!(
+            !docs.contains(stale),
+            "docs/releasing.md still says `{stale}`"
+        );
+    }
+}
+
+/// `gh` over one release kept in `$REL`: `assets/`, `notes` and `draft`. Only the calls the spec
+/// lists work. `FAIL_UPLOAD=name` fails that upload after removing the old asset, as `--clobber`
+/// does.
+#[cfg(target_os = "linux")]
+const GH: &str = r#"#!/usr/bin/env bash
+set -eu
+{ printf '%s ' "$@" | tr '\n' ' '; echo; } >> "$LOG"
+[ "${GH_REPO:-}" = owner/repo ] || { echo "no GH_REPO" >&2; exit 99; }
+[ "$1" = release ] || exit 99
+verb=$2
+[ "$3" = v1.2.3 ] || exit 99
+shift 3
+[ -f "$REL/draft" ] || { echo "release not found" >&2; exit 1; }
+case $verb in
+  view)
+    case "$*" in
+      "--json isDraft --jq .isDraft") cat "$REL/draft" ;;
+      "--json body --jq .body") cat "$REL/notes"; echo ;;
+      "--json assets --jq .assets[].name") ls "$REL/assets" ;;
+      *) echo "unexpected view: $*" >&2; exit 99 ;;
+    esac ;;
+  download)
+    pattern= dir=. clobber=
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --pattern) pattern=$2; shift 2 ;;
+        --dir) dir=$2; shift 2 ;;
+        --clobber) clobber=1; shift ;;
+        *) echo "unexpected download: $1" >&2; exit 99 ;;
+      esac
+    done
+    [ -n "$pattern" ] || exit 99
+    [ -f "$REL/assets/$pattern" ] || { echo "no assets match" >&2; exit 1; }
+    mkdir -p "$dir"
+    if [ -z "$clobber" ] && [ -e "$dir/$pattern" ]; then echo "$pattern exists" >&2; exit 1; fi
+    cp "$REL/assets/$pattern" "$dir/$pattern" ;;
+  upload)
+    clobber= files=()
+    for a in "$@"; do
+      case $a in
+        --clobber) clobber=1 ;;
+        -*) echo "unexpected upload: $a" >&2; exit 99 ;;
+        *) files+=("$a") ;;
+      esac
+    done
+    for f in "${files[@]}"; do
+      name=$(basename "$f")
+      if [ -z "$clobber" ] && [ -e "$REL/assets/$name" ]; then echo "$name exists" >&2; exit 1; fi
+      rm -f "$REL/assets/$name"
+      if [ "${FAIL_UPLOAD:-}" = "$name" ]; then echo "upload failed" >&2; exit 1; fi
+      cp "$f" "$REL/assets/$name"
+    done ;;
+  edit)
+    case "${1:-} $#" in
+      "--notes 2") printf '%s' "$2" > "$REL/notes" ;;
+      "--notes-file 2") if [ "$2" = - ]; then cat > "$REL/notes"; else cat "$2" > "$REL/notes"; fi ;;
+      *) echo "unexpected edit: $*" >&2; exit 99 ;;
+    esac ;;
+  *) echo "unexpected: $verb" >&2; exit 99 ;;
+esac
+"#;
+
+#[cfg(target_os = "linux")]
+const IMAGE: &str = "drydock-1.2.3-macos-universal.dmg";
+#[cfg(target_os = "linux")]
+const MAC_NOTE: &str =
+    "macOS: download drydock-1.2.3-macos-universal.dmg and drag Drydock to Applications.";
+/// The notes of a draft, with a maintainer's own text after the workflow's.
+#[cfg(target_os = "linux")]
+const NOTES: &str = "Windows: run drydock-1.2.3-setup.exe.\n\n## What's new\n\n- \"Quoted\" $things and `ticks`, 100% \\n kept.";
+#[cfg(target_os = "linux")]
+const OTHERS: [&str; 3] = [
+    "INSTALL.txt",
+    "drydock-1.2.3-setup.exe",
+    "drydock-1.2.3-linux-x86_64.tar.gz",
+];
+
+#[cfg(target_os = "linux")]
+fn hash_line(dir: &Path, name: &str) -> String {
+    let out = Command::new("sha256sum")
+        .arg(name)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text_of(&out));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// A draft release as the `draft` job leaves it, and the `mac` job's image next to it.
+#[cfg(target_os = "linux")]
+struct Release {
+    dir: PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl Release {
+    fn new(test: &str) -> Release {
+        let dir = fresh(test);
+        write(&dir.join("bin/gh"), GH.as_bytes(), 0o755);
+        let release = Release { dir };
+        let assets = release.dir.join("release/assets");
+        let mut sums = String::new();
+        for name in OTHERS {
+            write(&assets.join(name), name.as_bytes(), 0o644);
+            sums.push_str(&hash_line(&assets, name));
+        }
+        write(&assets.join("SHA256SUMS"), sums.as_bytes(), 0o644);
+        write(&release.dir.join("release/notes"), NOTES.as_bytes(), 0o644);
+        write(&release.dir.join("release/draft"), b"true\n", 0o644);
+        release.build(b"image one\n");
+        release
+    }
+
+    fn build(&self, bytes: &[u8]) {
+        write(&self.dir.join("mac artifact").join(IMAGE), bytes, 0o644);
+    }
+
+    fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        Command::new("bash")
+            .arg(app_dir().join("packaging/macos/attach-dmg.sh"))
+            .args(args)
+            .current_dir(&self.dir)
+            .env("PATH", path_with(&self.dir.join("bin")))
+            .env("TMPDIR", self.dir.join("scratch dir"))
+            .env("LOG", self.dir.join("log"))
+            .env("REL", self.dir.join("release"))
+            .env("GH_REPO", "owner/repo")
+            .env("GH_TOKEN", "stand-in")
+            .envs(env.iter().copied())
+            .output()
+            .unwrap()
+    }
+
+    fn attach(&self, env: &[(&str, &str)]) -> Output {
+        self.run(&["1.2.3", &format!("mac artifact/{IMAGE}")], env)
+    }
+
+    fn asset(&self, name: &str) -> String {
+        std::fs::read_to_string(self.dir.join("release/assets").join(name))
+            .unwrap_or_else(|e| panic!("asset {name}: {e}"))
+    }
+
+    fn notes(&self) -> String {
+        std::fs::read_to_string(self.dir.join("release/notes")).unwrap()
+    }
+
+    /// Every asset's name and text, and the notes.
+    fn state(&self) -> (Vec<(String, String)>, String) {
+        let mut names: Vec<String> = std::fs::read_dir(self.dir.join("release/assets"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        let assets = names
+            .into_iter()
+            .map(|n| (n.clone(), self.asset(&n)))
+            .collect();
+        (assets, self.notes())
+    }
+
+    fn assert_complete(&self, image: &str) {
+        assert_eq!(self.asset(IMAGE), image);
+        let assets = self.dir.join("release/assets");
+        let mut want: String = OTHERS.iter().map(|n| hash_line(&assets, n)).collect();
+        want.push_str(&hash_line(&assets, IMAGE));
+        assert_eq!(self.asset("SHA256SUMS"), want);
+        assert_eq!(self.state().0.len(), OTHERS.len() + 2, "{:?}", self.state());
+        let notes = self.notes();
+        assert!(notes.starts_with(NOTES), "{notes}");
+        assert_eq!(notes.matches(MAC_NOTE).count(), 1, "{notes}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_image_its_hash_and_the_note_are_added_to_the_draft() {
+    let release = Release::new("attach");
+    let out = release.attach(&[]);
+    assert!(out.status.success(), "{}", text_of(&out));
+    release.assert_complete("image one\n");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn running_again_replaces_the_image_and_adds_nothing_twice() {
+    let release = Release::new("attach-twice");
+    for image in ["image one\n", "image one\n", "image two, rebuilt\n"] {
+        release.build(image.as_bytes());
+        let out = release.attach(&[]);
+        assert!(out.status.success(), "{}", text_of(&out));
+        release.assert_complete(image);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_published_release_is_not_changed() {
+    let release = Release::new("attach-published");
+    write(&release.dir.join("release/draft"), b"false\n", 0o644);
+    let before = release.state();
+    let out = release.attach(&[]);
+    assert!(!out.status.success(), "{}", text_of(&out));
+    assert!(text_of(&out).contains("not a draft"), "{}", text_of(&out));
+    assert_eq!(release.state(), before);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_missing_release_or_image_changes_nothing() {
+    let release = Release::new("attach-nothing");
+    let before = release.state();
+    for args in [
+        &["1.2.3", "mac artifact/absent.dmg"][..],
+        &["1.2.3", "release/assets/INSTALL.txt"][..],
+        &["1.2.3"][..],
+        &[][..],
+    ] {
+        let out = release.run(args, &[]);
+        assert!(!out.status.success(), "{args:?}: {}", text_of(&out));
+        assert_eq!(release.state(), before, "{args:?}");
+    }
+    std::fs::remove_file(release.dir.join("release/draft")).unwrap();
+    let out = release.attach(&[]);
+    assert!(!out.status.success(), "{}", text_of(&out));
+    assert_eq!(release.state(), before);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_draft_without_the_other_hashes_is_left_alone() {
+    for (test, sums) in [("attach-no-sums", None), ("attach-empty-sums", Some(""))] {
+        let release = Release::new(test);
+        let path = release.dir.join("release/assets/SHA256SUMS");
+        match sums {
+            None => std::fs::remove_file(path).unwrap(),
+            Some(text) => std::fs::write(path, text).unwrap(),
+        }
+        let before = release.state();
+        let out = release.attach(&[]);
+        assert!(!out.status.success(), "{}", text_of(&out));
+        let said = text_of(&out);
+        assert!(said.contains("SHA256SUMS"), "{said}");
+        assert!(said.contains("Re-run all jobs"), "{said}");
+        assert_eq!(release.state(), before);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_image_left_without_its_hash_is_finished_by_the_next_run() {
+    let release = Release::new("attach-half");
+    write(
+        &release.dir.join("release/assets").join(IMAGE),
+        b"from an earlier run\n",
+        0o644,
+    );
+    let out = release.attach(&[]);
+    assert!(out.status.success(), "{}", text_of(&out));
+    release.assert_complete("image one\n");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failed_upload_is_reported_and_never_leaves_a_short_hash_list() {
+    let release = Release::new("attach-image-fails");
+    let sums = release.asset("SHA256SUMS");
+    let out = release.attach(&[("FAIL_UPLOAD", IMAGE)]);
+    assert!(!out.status.success(), "{}", text_of(&out));
+    assert_eq!(release.asset("SHA256SUMS"), sums);
+    assert_eq!(release.notes(), NOTES);
+    let out = release.attach(&[]);
+    assert!(out.status.success(), "{}", text_of(&out));
+    release.assert_complete("image one\n");
+
+    let release = Release::new("attach-sums-fails");
+    let out = release.attach(&[("FAIL_UPLOAD", "SHA256SUMS")]);
+    assert!(!out.status.success(), "{}", text_of(&out));
+    assert_eq!(release.notes(), NOTES);
+    // `--clobber` removed the old list: the next run must not write one with the image alone.
+    let before = release.state();
+    let out = release.attach(&[]);
+    assert!(!out.status.success(), "{}", text_of(&out));
+    assert_eq!(release.state(), before);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_attach_script_is_licensed_strict_and_executable() {
+    let path = app_dir().join("packaging/macos/attach-dmg.sh");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with("#!/usr/bin/env bash\n# SPDX-License-Identifier: GPL-3.0-or-later\n"));
+    assert!(text.contains("Copyright (C) 2026 Subspace Systems"));
+    assert!(text.contains("set -euo pipefail"));
+    assert!(!text.contains("set -x"));
+    let mode = std::fs::metadata(path).unwrap().permissions().mode();
+    assert_ne!(mode & 0o111, 0, "attach-dmg.sh is executable");
 }
