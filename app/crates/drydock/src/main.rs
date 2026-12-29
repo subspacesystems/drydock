@@ -227,6 +227,7 @@ fn main() -> ExitCode {
                 .with_inner_size([1280.0, 800.0])
                 .with_drag_and_drop(true),
         ),
+        wgpu_options: drydock::gpu_setup::wgpu_options(),
         ..Default::default()
     };
     #[cfg(target_os = "macos")]
