@@ -35,6 +35,7 @@ pub mod follow_tool;
 pub mod freeform;
 pub mod geo_panel;
 pub mod globe;
+pub mod gpu_setup;
 pub mod guide_help;
 pub mod helpers;
 pub mod hints;

@@ -224,6 +224,8 @@ mod t_geo_panel;
 mod t_globe;
 #[path = "gpu_info.rs"]
 mod t_gpu_info;
+#[path = "gpu_setup.rs"]
+mod t_gpu_setup;
 #[path = "guide_coverage.rs"]
 mod t_guide_coverage;
 #[path = "guide_dev.rs"]
