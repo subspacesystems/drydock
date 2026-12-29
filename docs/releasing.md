@@ -109,12 +109,12 @@ private key ends automatic updates for every copy that has it.
    below). GitHub emails the reviewers. Open the run and choose **Review deployments > Approve and
    deploy**.
 
-   If the mac job got no runner (GitHub cancels a run that waits for one after 15 minutes) or
-   failed for a passing reason, choose **Re-run failed jobs** on the run: `mac-attach` then adds
-   the image to the draft. Do not use **Re-run all jobs**: the check step skips a tag that
-   already has a release, and mac needs the environment approval again. The one exception is
-   `attach-dmg.sh`'s "no SHA256SUMS" error: delete the draft release first, then **Re-run all
-   jobs**. A failure of the mac job leaves the Windows and Linux files and the draft as they are.
+   If the mac job got no runner (GitHub cancels a job that waits for one after 15 minutes) or
+   failed for a passing reason, choose **Re-run failed jobs** on the run and approve the mac job
+   again: `mac-attach` then adds the image to the draft. Do not use **Re-run all jobs**: the check
+   step skips a tag that already has a release. The one exception is `attach-dmg.sh`'s "no
+   SHA256SUMS" error: delete the draft release first, then **Re-run all jobs**. A failure of the
+   mac job leaves the Windows and Linux files and the draft as they are.
 
    The mirror sometimes delivers a tag twice, which starts two runs. The second one skips its build
    and names the first in a notice. If a release fails, re-run the first run, not the skipped one;

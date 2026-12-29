@@ -42,16 +42,20 @@ mac_note="macOS: download $dmg_name and drag Drydock to Applications."
 work=$(mktemp -d "${TMPDIR:-/tmp}/drydock-attach.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-if ! draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null) ||
+if ! draft=$(gh release view "$tag" --json isDraft --jq .isDraft) ||
     [ "$draft" != true ]; then
     echo "attach-dmg.sh: release $tag is not a draft; not changing it" >&2
     exit 1
 fi
 
-if ! gh release download "$tag" --pattern SHA256SUMS --dir "$work" 2>/dev/null; then
+# Only a list that is really missing calls for a new draft; a failed request stops here with gh's
+# own error, and running the job again is enough.
+assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+if ! grep -Fxq SHA256SUMS <<<"$assets"; then
     echo "attach-dmg.sh: the draft release has no SHA256SUMS; delete the draft release $tag and use \"Re-run all jobs\"" >&2
     exit 1
 fi
+gh release download "$tag" --pattern SHA256SUMS --dir "$work"
 # The old lines for every other file, unchanged and in order; the DMG's own line comes last.
 awk -v name="$dmg_name" '
     { line = $0; sub(/^[^[:space:]]+[[:space:]]+/, "", line); if (line != name) print }
