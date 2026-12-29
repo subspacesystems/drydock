@@ -1,0 +1,2 @@
+# Core dumps: they hold the environment, secrets included
+core.[0-9]*
