@@ -128,18 +128,22 @@ private key ends automatic updates for every copy that has it.
 
    The script:
    - downloads the draft's installer and checks it against `SHA256SUMS`;
+   - refuses to continue if the draft has no `.dmg`, so a release is not published without the
+     Mac image by accident: if the `mac` job failed, **Re-run failed jobs** on the run, wait for
+     the `.dmg` to appear on the draft, then run the script again; or pass `--without-mac` to
+     publish without it (a note says Mac copies get no update from that release);
    - signs a manifest for it;
-   - when the draft also carries `drydock-X.Y.Z-macos-universal.dmg`, checks the image against
-     `SHA256SUMS`, signs a manifest for it and signs and uploads `manifest-mac` and
-     `manifest-mac.sig` too; with no `.dmg` in the release it says so, and Mac copies get no
-     update from it;
+   - when the draft also carries `drydock-X.Y.Z-macos-universal.dmg` (with or without
+     `--without-mac`), checks the image against `SHA256SUMS`, signs a manifest for it and signs
+     and uploads `manifest-mac` and `manifest-mac.sig` too;
    - uploads `manifest` and `manifest.sig`;
    - publishes the release as the latest;
    - checks that the update URL serves the new manifest, and the Mac update URL serves the new
      `manifest-mac` when there is one.
 
    It needs `gh`, signed in to an account that can edit the repository's releases. Pass
-   `--dry-run` to stop before uploading.
+   `--dry-run` to stop before uploading, and `--without-mac` to publish a draft that has no
+   `.dmg`.
 
 Installed copies find the new version within a day: they check 20 seconds after starting and then
 every 24 hours.

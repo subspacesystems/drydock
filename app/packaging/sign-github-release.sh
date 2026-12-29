@@ -4,29 +4,31 @@
 
 # Sign the update manifest for a draft GitHub release that the Release workflow built, add it to
 # the release and publish the release (docs/releasing.md). When the draft also carries the Mac
-# image drydock-VERSION-macos-universal.dmg, sign its manifest (manifest-mac) too. Run it where
-# the private update key is, never on GitHub. Needs gh (signed in to an account that can edit the
-# repository's releases), cargo, sha256sum and curl.
+# image drydock-VERSION-macos-universal.dmg, sign its manifest (manifest-mac) too. Refuse a draft
+# with no .dmg unless --without-mac is passed, so a release is not published without the Mac
+# image by accident. Run it where the private update key is, never on GitHub. Needs gh (signed in
+# to an account that can edit the repository's releases), cargo, sha256sum and curl.
 
 set -euo pipefail
 
 usage() {
     cat <<'USAGE'
-Usage: sign-github-release.sh [--repo OWNER/NAME] [--key-env NAME] [--dry-run] VERSION
+Usage: sign-github-release.sh [--repo OWNER/NAME] [--key-env NAME] [--dry-run] [--without-mac] VERSION
 
 Download the draft release vVERSION's installer, check it against the release's SHA256SUMS,
 sign a manifest for it with the private key in the environment variable NAME (default
 DRYDOCK_UPDATE_SIGNING_KEY), upload manifest and manifest.sig, and publish the release as the
 latest. When the draft also carries the Mac image drydock-VERSION-macos-universal.dmg, sign its
-manifest-mac (and manifest-mac.sig) the same way and upload them too. --repo defaults to
-subspacesystems/drydock. --dry-run signs and prints the manifests but uploads and publishes
-nothing.
+manifest-mac (and manifest-mac.sig) the same way and upload them too. Refuse a draft with no .dmg
+unless --without-mac is passed. --repo defaults to subspacesystems/drydock. --dry-run signs and
+prints the manifests but uploads and publishes nothing.
 USAGE
 }
 
 repo=subspacesystems/drydock
 key_env=DRYDOCK_UPDATE_SIGNING_KEY
 dry_run=0
+without_mac=0
 version=
 
 while [ $# -gt 0 ]; do
@@ -36,6 +38,7 @@ while [ $# -gt 0 ]; do
         --key-env) key_env=${2:?--key-env needs a value}; shift 2 ;;
         --key-env=*) key_env=${1#--key-env=}; shift ;;
         --dry-run) dry_run=1; shift ;;
+        --without-mac) without_mac=1; shift ;;
         -h | --help) usage; exit 0 ;;
         -*) echo "unknown argument: $1" >&2; exit 2 ;;
         *)
@@ -94,6 +97,13 @@ have_mac=0
 if grep -Fx "$dmg" "$work/assets.txt" >/dev/null ||
     grep -F "  $dmg" "$work/SHA256SUMS" >/dev/null; then
     have_mac=1
+fi
+
+if [ "$have_mac" = 0 ] && [ "$without_mac" = 0 ]; then
+    echo "the draft release has no .dmg ($dmg); refusing to publish without the Mac image." >&2
+    echo "If the workflow's Mac job failed, run it again with Re-run failed jobs, wait for the .dmg to appear on the draft, then run this script again." >&2
+    echo "Or pass --without-mac to publish without it." >&2
+    exit 1
 fi
 
 (
