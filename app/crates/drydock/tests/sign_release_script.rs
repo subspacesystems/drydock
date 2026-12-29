@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Subspace Systems
 
 //! `packaging/sign-github-release.sh` against stub `gh`, `cargo`, `curl` and `sleep` programs:
-//! it signs the Windows manifest, and the Mac one when the draft release has a `.dmg`.
-//! See docs/specs/m18-mac-update-manifest.md.
+//! it signs the Windows manifest, and the Mac one when the draft release has a `.dmg`. A draft
+//! without a `.dmg` is published only with `--without-mac`.
+//! See docs/specs/m18-mac-update-manifest.md and docs/specs/m18-mac-release-nodmg.md.
 
 #![cfg(unix)]
 
@@ -247,9 +248,32 @@ fn with_a_dmg_both_manifests_are_uploaded_and_published() {
 }
 
 #[test]
-fn without_a_dmg_only_the_windows_manifest_goes_out() {
+fn a_draft_without_a_dmg_is_refused() {
     let rig = Rig::new("nodmg", false);
     let o = rig.run(&[], &[]);
+    untouched(&rig, &o);
+    let said = text(&o);
+    for part in ["no .dmg", "Re-run failed jobs", "--without-mac"] {
+        assert!(said.contains(part), "say {part:?}: {said}");
+    }
+    let log = rig.log();
+    assert!(!log.contains("cargo "), "nothing to sign: {log}");
+    assert!(!log.contains("gh release upload"), "{log}");
+    assert!(!log.contains("gh release edit"), "{log}");
+}
+
+#[test]
+fn a_dry_run_of_a_draft_without_a_dmg_is_refused_too() {
+    let rig = Rig::new("nodmg-dry", false);
+    let o = rig.run(&["--dry-run"], &[]);
+    untouched(&rig, &o);
+    assert!(text(&o).contains("--without-mac"), "{}", text(&o));
+}
+
+#[test]
+fn without_mac_publishes_the_windows_manifest_alone() {
+    let rig = Rig::new("without-mac", false);
+    let o = rig.run(&["--without-mac"], &[]);
     assert!(o.status.success(), "{}\n{}", text(&o), rig.log());
     assert_eq!(rig.uploaded(), ["manifest", "manifest.sig"]);
     assert!(rig.published());
@@ -259,6 +283,49 @@ fn without_a_dmg_only_the_windows_manifest_goes_out() {
         text(&o).contains("no .dmg"),
         "say that Mac updates get nothing: {}",
         text(&o)
+    );
+}
+
+#[test]
+fn without_mac_still_signs_a_dmg_that_is_there() {
+    let rig = Rig::new("without-mac-dmg", true);
+    let o = rig.run(&["--without-mac"], &[]);
+    assert!(o.status.success(), "{}\n{}", text(&o), rig.log());
+    assert_eq!(rig.uploaded(), ALL);
+    assert!(rig.published());
+}
+
+#[test]
+fn without_mac_does_not_excuse_a_listed_dmg_that_is_not_on_the_release() {
+    let rig = Rig::new("without-mac-lost", true);
+    std::fs::remove_file(rig.root.join("assets").join(DMG)).unwrap();
+    let o = rig.run(&["--without-mac"], &[]);
+    untouched(&rig, &o);
+}
+
+#[test]
+fn without_mac_does_not_excuse_an_unlisted_dmg() {
+    let rig = Rig::new("without-mac-unlisted", true);
+    rig.asset(
+        "SHA256SUMS",
+        sums_line(EXE, b"windows installer").as_bytes(),
+    );
+    let o = rig.run(&["--without-mac"], &[]);
+    untouched(&rig, &o);
+}
+
+#[test]
+fn the_help_and_the_release_guide_name_without_mac() {
+    let rig = Rig::new("help", false);
+    let o = rig.run(&["--help"], &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("--without-mac"), "{}", text(&o));
+
+    let guide = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/releasing.md");
+    let guide = std::fs::read_to_string(guide).unwrap();
+    assert!(
+        guide.contains("--without-mac"),
+        "docs/releasing.md does not say how to publish without the Mac"
     );
 }
 
