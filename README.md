@@ -3,7 +3,7 @@
 Subspace Drydock is a free desktop 3D modeler for buildings, rooms, furniture, products and
 anything else you can draw. You sketch flat shapes and extrude them into solids, much like drawing
 on paper with depth, and it is especially good at preparing models for 3D printing. It runs on
-Windows and Linux and is written in Rust.
+Windows, macOS and Linux and is written in Rust.
 
 ![A house with a gable roof, recessed windows, a door and three trees, with afternoon shadows](docs/images/drydock-house.png)
 
@@ -30,7 +30,7 @@ The model in the screenshots is [docs/examples/house.drydock](docs/examples/hous
   export.
 - **Files:** its own `.drydock` format ([docs/format.md](docs/format.md)); opens and imports
   COLLADA (DAE), STL and 3MF.
-- **Updates:** on Windows the program checks for new releases (this can be turned off) and
+- **Updates:** on Windows and macOS the program checks for new releases (this can be turned off) and
   installs one when you press Download and update; on Linux, install the newer package.
 
 ![The Shadows panel: time of day, date, light and dark](docs/images/drydock-shadows.png)
@@ -57,6 +57,7 @@ The user guide ships with the program: open it with Help > User Guide or press F
 - [Keyboard shortcuts](docs/guide/shortcuts.md)
 - [Updates](docs/guide/updates.md)
 - [Drydock on Linux](docs/guide/linux.md)
+- [Drydock on a Mac](docs/guide/mac.md)
 
 ## Status
 
@@ -87,7 +88,11 @@ and compare the result with `SHA256SUMS` in the release.
 ### macOS
 
 When the release has one, download `drydock-X.Y.Z-macos-universal.dmg` (Apple silicon and Intel),
-open it and drag Drydock to Applications.
+open it and drag Drydock to Applications. It needs macOS 11 or newer. To open a model from the
+Finder, double-click a `.drydock` file. To check the download, with `SHA256SUMS` in the same
+folder, run `shasum -a 256 drydock-X.Y.Z-macos-universal.dmg` and compare the result with the
+recorded hash. To remove Drydock, drag it from Applications to the Trash; your models and settings
+stay.
 
 ### Ubuntu 24.04 or newer, Debian
 

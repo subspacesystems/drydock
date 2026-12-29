@@ -529,8 +529,8 @@ fn checks_its_arguments_before_touching_anything() {
 
 // ---- the workflow --------------------------------------------------------------------------
 
-/// The steps of the `dmg` job, without comment lines; a step starts at `      - `.
-fn dmg_steps() -> Vec<String> {
+/// The steps of the `macos` job, without comment lines; a step starts at `      - `.
+fn mac_steps() -> Vec<String> {
     let text = std::fs::read_to_string(app().join("../.github/workflows/macos.yml")).unwrap();
     let mut out: Vec<String> = Vec::new();
     let mut inside = false;
@@ -539,7 +539,7 @@ fn dmg_steps() -> Vec<String> {
             continue;
         }
         if line.starts_with("  ") && !line.starts_with("   ") {
-            inside = line.trim() == "dmg:";
+            inside = line.trim() == "macos:";
         } else if inside && line.starts_with("      - ") {
             out.push(line.to_string());
         } else if inside && let Some(step) = out.last_mut() {
@@ -551,16 +551,16 @@ fn dmg_steps() -> Vec<String> {
 }
 
 #[test]
-fn the_dmg_job_opens_a_model_after_the_upload_and_reports_a_failure() {
-    let steps = dmg_steps();
+fn the_macos_job_opens_a_model_after_the_upload_and_reports_a_failure() {
+    let steps = mac_steps();
     let index = |what: &str| {
         steps
             .iter()
             .position(|s| s.contains(what))
-            .unwrap_or_else(|| panic!("no dmg step with {what:?}"))
+            .unwrap_or_else(|| panic!("no step with {what:?}"))
     };
     let open = index("packaging/macos/check-open.sh");
-    assert!(index("actions/upload-artifact@") < open);
+    assert!(index("name: drydock-macos-universal-dmg") < open);
     assert!(open < index("::error title=dmg::"));
 
     let step = &steps[open];
@@ -573,7 +573,8 @@ fn the_dmg_job_opens_a_model_after_the_upload_and_reports_a_failure() {
     ] {
         assert!(step.contains(part), "{part}: {step}");
     }
-    assert!(!step.contains("if:"), "{step}");
+    // Its condition (after a passed check, whatever the tests did) is pinned by
+    // macos_workflow.rs.
     assert!(!step.contains("continue-on-error"), "{step}");
     assert!(app().join("../docs/examples/house.drydock").is_file());
 }

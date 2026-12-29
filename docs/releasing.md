@@ -37,13 +37,18 @@ the same gates as Drydock's own test oracle:
 The advisories job checks RustSec separately, because a new advisory can fail it without any code
 change. The Windows job builds the program and runs the tests that need no graphics adapter.
 
-The macOS jobs run separately from `ci.yml` on pushes to `main` and by hand. `.github/workflows/macos.yml`
-builds and tests on an Apple silicon runner; its `dmg` job builds, mounts and checks the universal
-`.dmg`, opens a `.drydock` file through the system with the built app once closed and once running,
-and keeps it as the `drydock-macos-universal-dmg` artifact, which can be downloaded from the
-workflow run page. That image is unsigned, so Gatekeeper refuses it by default: it is for testing,
-not for users. `.github/workflows/macos-screenshots.yml` renders the UI screenshot set. Download the
-`macos-screenshots` artifact (the PNGs and `index.md`) from the workflow run page.
+The macOS job runs separately from `ci.yml` on pushes to `main` that change the Mac packaging
+(`app/packaging/macos/**`) or `.github/workflows/macos.yml`, and by hand. Otherwise
+`.github/workflows/macos-retry.yml` checks every 30 minutes and starts it about every 6 hours if
+main's current commit has not been run; it also re-runs a run that got no runner, up to 5 attempts
+in total. To start one by hand, run `gh workflow run macos.yml`, or choose **Run workflow** on the
+Actions tab for the macOS workflow. `.github/workflows/macos.yml` builds and tests on an Apple
+silicon runner, renders the UI screenshot set, and builds, mounts and checks the universal `.dmg`;
+it opens a `.drydock` file through the system with the built app once closed and once running, and
+keeps the image as the `drydock-macos-universal-dmg` artifact. Both artifacts can be downloaded
+from the workflow run page: the image as `drydock-macos-universal-dmg` and the screenshots (the
+PNGs and `index.md`) as `macos-screenshots`. That image is unsigned, so Gatekeeper refuses it by
+default: it is for testing, not for users.
 
 ## Update signing key
 
@@ -52,6 +57,13 @@ Windows builds check for updates at
 `manifest` names the installer's size and SHA-256. Its `manifest.sig` is an Ed25519 signature of
 the manifest, and the program checks it against the public key built into it. The private key
 never goes to GitHub, so a compromised GitHub account can't push an update.
+
+Mac builds check
+`https://github.com/subspacesystems/drydock/releases/latest/download/manifest-mac`, and its
+`manifest-mac.sig` is an Ed25519 signature of that manifest with the same key. The mac job gets
+`DRYDOCK_UPDATE_URL` (the manifest-mac address) and `DRYDOCK_UPDATE_KEY` (the repository variable
+named above) built in. Mac updates also require the new program to be signed by the same Apple
+team as the installed one, so there is no `DRYDOCK_UPDATE_SIGNER` for it.
 
 To make the key pair, once, on a trusted Linux machine:
 
@@ -84,15 +96,25 @@ private key ends automatic updates for every copy that has it.
    - the Linux packages, `drydock_X.Y.Z_amd64.deb` and `drydock-X.Y.Z-1.x86_64.rpm` (see
      "Linux packages" below);
    - `drydock-X.Y.Z-macos-universal.dmg`, signed, notarized and stapled (Apple silicon and
-     Intel);
-   - `SHA256SUMS`, which also lists the `.dmg` when the mac job made one.
+     Intel), with the Mac update URL and public key built in;
+   - `SHA256SUMS` for the files above; the `mac-attach` job adds the `.dmg` and its line to the
+     list.
 
-   It puts them on a **draft** release. Drafts are visible only to maintainers. The draft waits
-   for the mac job, but if mac fails it goes out without the image.
+   It puts them on a **draft** release. Drafts are visible only to maintainers. The draft holds
+   the Windows and Linux files first, so it can appear while the mac job is still running or
+   waiting for approval; the `mac-attach` job then adds the `.dmg`, its `SHA256SUMS` line and the
+   macOS sentence to the notes. Do not publish until the `.dmg` is on the draft.
 
-   The Windows job waits for approval first, because it code-signs (see "Code signing" below).
-   GitHub emails the reviewers. Open the run and choose **Review deployments > Approve and
+   The Windows and mac jobs wait for approval first, because they code-sign (see "Code signing"
+   below). GitHub emails the reviewers. Open the run and choose **Review deployments > Approve and
    deploy**.
+
+   If the mac job got no runner (GitHub cancels a job that waits for one after 15 minutes) or
+   failed for a passing reason, choose **Re-run failed jobs** on the run and approve the mac job
+   again: `mac-attach` then adds the image to the draft. Do not use **Re-run all jobs**: the check
+   step skips a tag that already has a release. The one exception is `attach-dmg.sh`'s "no
+   SHA256SUMS" error: delete the draft release first, then **Re-run all jobs**. A failure of the
+   mac job leaves the Windows and Linux files and the draft as they are.
 
    The mirror sometimes delivers a tag twice, which starts two runs. The second one skips its build
    and names the first in a notice. If a release fails, re-run the first run, not the skipped one;
@@ -107,9 +129,14 @@ private key ends automatic updates for every copy that has it.
    The script:
    - downloads the draft's installer and checks it against `SHA256SUMS`;
    - signs a manifest for it;
+   - when the draft also carries `drydock-X.Y.Z-macos-universal.dmg`, checks the image against
+     `SHA256SUMS`, signs a manifest for it and signs and uploads `manifest-mac` and
+     `manifest-mac.sig` too; with no `.dmg` in the release it says so, and Mac copies get no
+     update from it;
    - uploads `manifest` and `manifest.sig`;
    - publishes the release as the latest;
-   - checks that the update URL serves the new manifest.
+   - checks that the update URL serves the new manifest, and the Mac update URL serves the new
+     `manifest-mac` when there is one.
 
    It needs `gh`, signed in to an account that can edit the repository's releases. Pass
    `--dry-run` to stop before uploading.
@@ -133,10 +160,11 @@ of repacking the tarball build.
 
 ### How they are published
 
-The draft job uploads both packages to the draft release, and `SHA256SUMS` lists them too. When
-the mac job produced one, the draft also carries the notarized `.dmg`, and `SHA256SUMS` lists it
-too. Step 5 of "Making a release" publishes the release, and the packages go out with the rest.
-They are not signed by the update key: Linux copies never check for updates.
+The draft job uploads both packages to the draft release, and `SHA256SUMS` lists them too. The
+draft holds the Windows and Linux files first and may appear while the mac job is still running
+or waiting for approval; the `mac-attach` job then adds the notarized `.dmg` and its
+`SHA256SUMS` line. Step 5 of "Making a release" publishes the release, and the packages go out
+with the rest. They are not signed by the update key: Linux copies never check for updates.
 
 ### Install tests
 
@@ -216,8 +244,9 @@ environment. The certificate comes from that environment's three secrets: `MACOS
 the `.p12` file in base64, `MACOS_CERT_PASSWORD` its password and `APPLE_TEAM_ID` the team the
 certificate was issued to. Notarization uses that environment's three other secrets:
 `APPLE_API_KEY_P8` holds the `.p8` key file's contents, `APPLE_API_KEY_ID` its key ID and
-`APPLE_API_ISSUER_ID` the issuer ID. The notarized, stapled image is on the draft release and
-listed in `SHA256SUMS`. If the notary rejects it, the notary log is in the job's output. The draft
-waits for the mac job, but goes out without the image if it fails; re-running jobs after the
-draft exists does not add it. A failure of the mac job leaves the Windows and Linux files to go
-out without it.
+`APPLE_API_ISSUER_ID` the issuer ID. The `mac-attach` job adds the notarized, stapled image to
+the draft release, with its `SHA256SUMS` line and the macOS sentence in the notes. If the notary
+rejects it, the notary log is in the job's output. A failure of the mac job leaves the Windows
+and Linux files and the draft as they are; if mac got no runner or failed for a passing reason,
+**Re-run failed jobs** on the run adds the image to the draft afterwards (see "Making a
+release").
