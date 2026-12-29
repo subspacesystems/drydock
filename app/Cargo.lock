@@ -751,7 +751,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "drydock"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "drydock-dae",
  "drydock-guide",
@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "drydock-dae"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "drydock-kernel",
  "glam",
@@ -798,14 +798,14 @@ dependencies = [
 
 [[package]]
 name = "drydock-guide"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "pulldown-cmark",
 ]
 
 [[package]]
 name = "drydock-kernel"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "glam",
  "proptest",
@@ -813,7 +813,7 @@ dependencies = [
 
 [[package]]
 name = "drydock-library"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "drydock-kernel",
  "drydock-net",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "drydock-mesh"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "drydock-dae",
  "drydock-kernel",
@@ -838,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "drydock-net"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "rcgen",
  "rustls",
@@ -849,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "drydock-release"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "drydock-update",
  "ed25519-dalek",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "drydock-render"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "bytemuck",
  "drydock-dae",
@@ -874,7 +874,7 @@ dependencies = [
 
 [[package]]
 name = "drydock-update"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "drydock-net",
  "ed25519-dalek",
@@ -885,7 +885,7 @@ dependencies = [
 
 [[package]]
 name = "drydock-view"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "glam",
  "proptest",
