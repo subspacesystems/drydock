@@ -14,8 +14,9 @@ use std::collections::BTreeMap;
 use glam::{DVec2, DVec3};
 
 use crate::board::{
-    EndCut, PartParams, board_corners, board_size_for_item, params_match, restock_params,
+    PartParams, board_shape, board_size_for_item, insert_box, params_match, restock_params,
 };
+use crate::geom::{LINEAR_TOL, polygon_is_simple_2d};
 use crate::meta::{Source, source_is_good};
 use crate::model::{
     BodyId, DefinitionId, Instance, MaterialId, Model, ModelEdit, ModelError, ModelRecord,
@@ -142,17 +143,49 @@ pub fn unique_stock_name(model: &Model, base: &str) -> String {
 }
 
 /// Whether `points` is a good cross-section for a board of `width` x `thickness` meters
-/// (`docs/specs/m19-profile-stock.md`).
+/// (`docs/specs/m19-profile-stock.md`): 3 to 128 finite points within and reaching all four
+/// sides (`PROFILE_TOLERANCE`), a simple counter-clockwise outline with no point or edge within
+/// the model's `LINEAR_TOL` (`geom::polygon_is_simple_2d`), and positive signed area.
 pub fn profile_is_good(points: &[DVec2], width: f64, thickness: f64) -> bool {
-    // Skeleton (m19-profile-stock).
-    let _ = (points, width, thickness);
-    false
+    let tol = PROFILE_TOLERANCE;
+    let n = points.len();
+    if !(MIN_PROFILE_POINTS..=MAX_PROFILE_POINTS).contains(&n) {
+        return false;
+    }
+    if !points.iter().all(|p| p.x.is_finite() && p.y.is_finite()) {
+        return false;
+    }
+    if points
+        .iter()
+        .any(|p| p.x < -tol || p.x > width + tol || p.y < -tol || p.y > thickness + tol)
+    {
+        return false;
+    }
+    let min_x = points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+    let max_x = points.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+    let min_y = points.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+    let max_y = points.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+    if min_x > tol || max_x < width - tol || min_y > tol || max_y < thickness - tol {
+        return false;
+    }
+    if !polygon_is_simple_2d(points, LINEAR_TOL) {
+        return false;
+    }
+    let mut area2 = 0.0;
+    for i in 0..n {
+        let a = points[i];
+        let b = points[(i + 1) % n];
+        area2 += a.x * b.y - b.x * a.y;
+    }
+    area2 > 0.0
 }
 
 /// Whether the item's name and sizes are good: the name is not empty and not only
 /// whitespace (`char::is_whitespace`); the thickness, a board's width and each of its lengths,
 /// and a sheet's length and width are finite and > 0; a board lists at most
-/// `MAX_STOCK_LENGTHS` lengths. The nominal, grain, material and source are not looked at.
+/// `MAX_STOCK_LENGTHS` lengths; a profile, if any, is only on a board and
+/// `profile_is_good` for its width and thickness. The nominal, grain, material and source are
+/// not looked at.
 pub fn stock_item_is_good(item: &StockItem) -> bool {
     if item.name.is_empty() || item.name.chars().all(char::is_whitespace) {
         return false;
@@ -166,8 +199,14 @@ pub fn stock_item_is_good(item: &StockItem) -> bool {
             positive(*width)
                 && lengths.len() <= MAX_STOCK_LENGTHS
                 && lengths.iter().all(|length| positive(*length))
+                && item
+                    .profile
+                    .as_deref()
+                    .is_none_or(|points| profile_is_good(points, *width, item.thickness))
         }
-        StockKind::Sheet { length, width } => positive(*length) && positive(*width),
+        StockKind::Sheet { length, width } => {
+            positive(*length) && positive(*width) && item.profile.is_none()
+        }
     }
 }
 
@@ -404,15 +443,24 @@ impl Model {
                     .board_params(*definition)
                     .expect("definition has values")
                     .clone();
-                let is_box = self
+                let expected = match &from.profile {
+                    Some(profile) => {
+                        let n = profile.len();
+                        (2 * n, 3 * n, n + 2)
+                    }
+                    None => (8, 12, 6),
+                };
+                let is_untouched = self
                     .body(BodyId::Definition(*definition))
                     .is_some_and(|body| {
                         let geometry = body.geometry();
-                        geometry.vertex_count() == 8
-                            && geometry.edge_count() == 12
-                            && geometry.face_count() == 6
+                        (
+                            geometry.vertex_count(),
+                            geometry.edge_count(),
+                            geometry.face_count(),
+                        ) == expected
                     });
-                if !is_box {
+                if !is_untouched {
                     self.turn_freeform(*definition, &mut local)?;
                 } else if restock_params(&values, &item) != values {
                     let record = ModelRecord::Stock(StockRecord::SetBoard {
@@ -480,12 +528,18 @@ impl Model {
                     .expect("definition has values")
                     .clone();
                 let size = self.board_size(&values)?;
-                let ends = match &values {
-                    PartParams::Board(board) => board.ends,
-                    PartParams::Panel(_) => [EndCut::SQUARE; 2],
+                let (corners, faces) = board_shape(size, &values, &item);
+                let same_kind = match (&from.profile, &item.profile) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => a.len() == b.len(),
+                    _ => false,
                 };
-                let corners = board_corners(size, &ends);
                 let body = BodyId::Definition(*definition);
+                if !same_kind {
+                    self.delete_board_geometry(*definition, &mut local)?;
+                    insert_box(self, *definition, &corners, &faces, &mut local)?;
+                    continue;
+                }
                 let current: Vec<(VertexId, DVec3)> = self
                     .body(body)
                     .expect("definition body")

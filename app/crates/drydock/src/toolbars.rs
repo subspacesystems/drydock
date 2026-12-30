@@ -7,7 +7,7 @@
 //!
 //! Behaviour: `docs/specs/m6-toolbar-layout.md`.
 
-use crate::chrome::{TOOL_BUTTONS, menu_check_item, menu_item, tool_shortcut};
+use crate::chrome::{TOOL_BUTTONS, tool_shortcut};
 use crate::dialog::{DialogWindow, confirm_dialog, dialog_window, name_dialog};
 use crate::icons::{self, Icon};
 use crate::input::Tool;
@@ -920,21 +920,25 @@ pub enum CustomizePrompt {
 /// Behaviour: `docs/specs/m6-toolbar-customize.md`.
 pub fn toolbars_menu(ui: &mut egui::Ui, layout: &mut ToolbarLayout) -> Option<ToolbarsMenuEvent> {
     let mut event = None;
-    let count = layout.toolbars().len();
-    for index in 0..count {
-        let name = layout.toolbars()[index].name.clone();
-        let visible = layout.toolbars()[index].visible;
-        if menu_check_item(ui, &name, visible).clicked() {
-            layout.set_visible(index, !visible);
-            event = Some(ToolbarsMenuEvent::Changed);
+    for entry in crate::menu_model::toolbar_entries(layout) {
+        match entry {
+            crate::menu_model::MenuEntry::Separator => {
+                ui.separator();
+            }
+            crate::menu_model::MenuEntry::Item(item) => {
+                if crate::menubar::draw_menu_item(ui, &item).clicked() {
+                    let outcome = crate::menu_model::apply(item.command, Some(layout));
+                    if outcome.toolbars_changed {
+                        event = Some(ToolbarsMenuEvent::Changed);
+                    } else if outcome.customize_toolbars {
+                        event = Some(ToolbarsMenuEvent::Customize);
+                    } else if outcome.reset_toolbars {
+                        event = Some(ToolbarsMenuEvent::Reset);
+                    }
+                }
+            }
+            crate::menu_model::MenuEntry::Submenu(_) => {}
         }
-    }
-    ui.separator();
-    if menu_item(ui, None, "Customize...", "", false).clicked() {
-        event = Some(ToolbarsMenuEvent::Customize);
-    }
-    if menu_item(ui, None, "Reset Toolbars...", "", false).clicked() {
-        event = Some(ToolbarsMenuEvent::Reset);
     }
     event
 }

@@ -260,9 +260,27 @@ pub fn board_corners(size: DVec3, ends: &[EndCut; 2]) -> [DVec3; 8] {
 /// point (see `EndCut`), so the corners span exactly x = 0 to `length`. Doesn't check the
 /// values.
 pub fn profile_corners(length: f64, profile: &[DVec2], ends: &[EndCut; 2]) -> Vec<DVec3> {
-    // Skeleton (m19-profile-board).
-    let _ = (length, profile, ends);
-    Vec::new()
+    let start = profile_insets(ends[0], profile);
+    let end = profile_insets(ends[1], profile);
+    let at_start = profile
+        .iter()
+        .zip(&start)
+        .map(|(p, &inset)| DVec3::new(inset, p.x, p.y));
+    let at_end = profile
+        .iter()
+        .zip(&end)
+        .map(|(p, &inset)| DVec3::new(length - inset, p.x, p.y));
+    at_start.chain(at_end).collect()
+}
+
+/// Each profile point's inset from the end's long point: `tan(miter)·y + tan(bevel)·z` less
+/// the smallest such value over `profile`.
+fn profile_insets(cut: EndCut, profile: &[DVec2]) -> Vec<f64> {
+    let m = cut.miter.to_radians().tan();
+    let b = cut.bevel.to_radians().tan();
+    let raw: Vec<f64> = profile.iter().map(|p| m * p.x + b * p.y).collect();
+    let least = raw.iter().copied().fold(f64::INFINITY, f64::min);
+    raw.into_iter().map(|value| value - least).collect()
 }
 
 /// Whether two sets of values describe the same board or panel: the same variant and stock
@@ -299,6 +317,11 @@ pub fn restock_params(params: &PartParams, item: &StockItem) -> PartParams {
                 return params.clone();
             };
             let mut result = board.clone();
+            if item.profile.is_some() {
+                result.rip = None;
+                result.planed = None;
+                return PartParams::Board(result);
+            }
             if let Some(rip) = board.rip
                 && rip > *width + LINEAR_TOL
             {
@@ -350,6 +373,9 @@ pub(crate) fn board_size_for_item(
             if !is_positive(board.length) {
                 return Err(ModelError::BadBoard);
             }
+            if item.profile.is_some() && (board.rip.is_some() || board.planed.is_some()) {
+                return Err(ModelError::BadBoard);
+            }
             if let Some(rip) = board.rip
                 && !(is_positive(rip) && rip <= *width + LINEAR_TOL)
             {
@@ -374,12 +400,23 @@ pub(crate) fn board_size_for_item(
                 board.rip.unwrap_or(*width),
                 board.planed.unwrap_or(item.thickness),
             );
-            for (y, z) in [(0.0, 0.0), (size.y, 0.0), (0.0, size.z), (size.y, size.z)] {
-                let remaining = board.length
-                    - end_inset(board.ends[0], y, z, size.y, size.z)
-                    - end_inset(board.ends[1], y, z, size.y, size.z);
-                if remaining.is_nan() || remaining <= LINEAR_TOL {
-                    return Err(ModelError::BadBoard);
+            if let Some(profile) = &item.profile {
+                let start = profile_insets(board.ends[0], profile);
+                let end = profile_insets(board.ends[1], profile);
+                for (a, b) in start.iter().zip(&end) {
+                    let remaining = board.length - a - b;
+                    if remaining.is_nan() || remaining <= LINEAR_TOL {
+                        return Err(ModelError::BadBoard);
+                    }
+                }
+            } else {
+                for (y, z) in [(0.0, 0.0), (size.y, 0.0), (0.0, size.z), (size.y, size.z)] {
+                    let remaining = board.length
+                        - end_inset(board.ends[0], y, z, size.y, size.z)
+                        - end_inset(board.ends[1], y, z, size.y, size.z);
+                    if remaining.is_nan() || remaining <= LINEAR_TOL {
+                        return Err(ModelError::BadBoard);
+                    }
                 }
             }
             Ok(size)
@@ -400,12 +437,41 @@ pub(crate) fn board_size_for_item(
     }
 }
 
-/// Put a clean hexahedron with these eight corners (`board_corners` order) into the
-/// definition's fresh body.
-fn insert_box(
+/// The corners and outward faces of the shape `params` make against `item` at `size`.
+pub(crate) fn board_shape(
+    size: DVec3,
+    params: &PartParams,
+    item: &StockItem,
+) -> (Vec<DVec3>, Vec<Vec<usize>>) {
+    if let (PartParams::Board(board), Some(profile)) = (params, &item.profile) {
+        let n = profile.len();
+        let corners = profile_corners(board.length, profile, &board.ends);
+        let mut faces: Vec<Vec<usize>> = (0..n)
+            .map(|k| {
+                let j = (k + 1) % n;
+                vec![k, j, n + j, n + k]
+            })
+            .collect();
+        faces.push((n..2 * n).collect());
+        faces.push((0..n).rev().collect());
+        return (corners, faces);
+    }
+    let ends = match params {
+        PartParams::Board(board) => board.ends,
+        PartParams::Panel(_) => [EndCut::SQUARE; 2],
+    };
+    let corners = board_corners(size, &ends).to_vec();
+    let faces = BOX_FACES.iter().map(|face| face.to_vec()).collect();
+    (corners, faces)
+}
+
+/// Put a clean solid with these corners and outward faces (each a loop of corner indices) into
+/// the definition's fresh body.
+pub(crate) fn insert_box(
     model: &mut Model,
     definition: DefinitionId,
-    corners: [DVec3; 8],
+    corners: &[DVec3],
+    faces: &[Vec<usize>],
     log: &mut ModelEdit,
 ) -> Result<(), ModelError> {
     let body = BodyId::Definition(definition);
@@ -416,7 +482,7 @@ fn insert_box(
                 .map(|&position| ctx.insert_vertex(position, edit))
                 .collect();
             let mut edges: BTreeMap<(usize, usize), EdgeId> = BTreeMap::new();
-            for face in BOX_FACES {
+            for face in faces {
                 let mut uses = Vec::with_capacity(face.len());
                 for i in 0..face.len() {
                     let (a, b) = (face[i], face[(i + 1) % face.len()]);
@@ -509,18 +575,18 @@ impl Model {
             .stock_item(stock)
             .map(|item| item.name.clone())
             .unwrap_or_default();
+        let (corners, faces) = {
+            let item = self.stock_item(stock).expect("stock checked by board_size");
+            board_shape(size, params, item)
+        };
         let name = unique_definition_name(self, &base, false);
         let mut local = ModelEdit::new();
         let definition = self.add_definition(
             crate::model::DefinitionInfo { name, group: false },
             &mut local,
         );
-        let corners = match params {
-            PartParams::Board(board) => board_corners(size, &board.ends),
-            PartParams::Panel(_) => board_corners(size, &[EndCut::SQUARE; 2]),
-        };
         let outcome = (|| -> Result<(), ModelError> {
-            insert_box(self, definition, corners, &mut local)?;
+            insert_box(self, definition, &corners, &faces, &mut local)?;
             self.set_made_from(definition, Some(stock), &mut local)?;
             let record = ModelRecord::Stock(StockRecord::SetBoard {
                 definition,
@@ -630,22 +696,18 @@ impl Model {
         }
     }
 
-    /// Remove the definition and its body's geometry when nothing is placed in it; returns
-    /// whether it was removed. A body that holds instances or guides is left alone.
-    pub(crate) fn remove_board_definition(
+    /// Delete a board or panel definition's geometry and face materials, keeping its body,
+    /// instances and guides.
+    pub(crate) fn delete_board_geometry(
         &mut self,
         definition: DefinitionId,
         log: &mut ModelEdit,
-    ) -> Result<bool, ModelError> {
+    ) -> Result<(), ModelError> {
         let old_body = BodyId::Definition(definition);
-        let removable = self
-            .body(old_body)
-            .is_some_and(|body| body.instances().next().is_none() && body.guides().is_empty());
-        if !removable {
-            return Ok(false);
-        }
         let (curves, faces, edges, vertices, materials) = {
-            let body = self.body(old_body).expect("body checked");
+            let Some(body) = self.body(old_body) else {
+                return Ok(());
+            };
             let geometry = body.geometry();
             (
                 geometry.curves().map(|(id, _)| id).collect::<Vec<_>>(),
@@ -674,6 +736,24 @@ impl Model {
         for (face, _) in materials {
             self.set_face_materials(old_body, face, FaceMaterials::default(), log)?;
         }
+        Ok(())
+    }
+
+    /// Remove the definition and its body's geometry when nothing is placed in it; returns
+    /// whether it was removed. A body that holds instances or guides is left alone.
+    pub(crate) fn remove_board_definition(
+        &mut self,
+        definition: DefinitionId,
+        log: &mut ModelEdit,
+    ) -> Result<bool, ModelError> {
+        let old_body = BodyId::Definition(definition);
+        let removable = self
+            .body(old_body)
+            .is_some_and(|body| body.instances().next().is_none() && body.guides().is_empty());
+        if !removable {
+            return Ok(false);
+        }
+        self.delete_board_geometry(definition, log)?;
         self.remove_definition(definition, log)?;
         Ok(true)
     }

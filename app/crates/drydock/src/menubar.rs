@@ -4,19 +4,16 @@
 //! The menu bar and its rows: the bar itself, the File, Edit, View, Tools and Help menus
 //! and the menu rows (icon, label, shortcut, check mark).
 
-use crate::chrome::{TOOL_BUTTONS, TOOL_GROUPS, tool_shortcut};
-use crate::dock::PanelId;
 use crate::icons::Icon;
-use crate::input::{Action, EditKey, Tool};
+use crate::input::{Action, Tool};
+use crate::menu_model::{self, Menu, MenuCommand, MenuEntry, MenuItem, MenuModel, MenuPlatform};
 use crate::menu_popup::{
     IN_SUBMENU, MENU_BAR_BOTTOM, MENU_LABELS, MENU_STEP, MENU_STEP_FOCUS, ROOT_INNER,
     clear_submenu, close_menus_from_root, menu_popup_title, open_menu, open_submenu, set_open_menu,
     submenu_button, top_menu,
 };
-use crate::mesh_export::ExportFormat;
 use crate::popup::popup_mode_in;
-use crate::toolbars::{self, ToolbarLayout, ToolbarsMenuEvent};
-use drydock_view::StandardView;
+use crate::toolbars::ToolbarLayout;
 use eframe::egui::{
     Align2, Id, Label, Rect, Response, RichText, Sense, Shape, Stroke, TextStyle, Ui, WidgetInfo,
     WidgetType, pos2, vec2,
@@ -298,27 +295,89 @@ pub fn menu_check_item(ui: &mut Ui, label: &str, checked: bool) -> Response {
     response
 }
 
+/// Draw one model row following the menu drawing rules.
+pub(crate) fn draw_menu_item(ui: &mut Ui, item: &MenuItem) -> Response {
+    let draw = |ui: &mut Ui| {
+        let response = if let Some(icon) = item.icon {
+            menu_item(
+                ui,
+                Some(icon),
+                &item.label,
+                item.shortcut,
+                item.checked == Some(true),
+            )
+        } else if let Some(checked) = item.checked {
+            menu_check_item(ui, &item.label, checked)
+        } else {
+            menu_item(ui, None, &item.label, item.shortcut, false)
+        };
+        if let Some(hover) = &item.hover {
+            response.on_hover_text(hover)
+        } else {
+            response
+        }
+    };
+    if item.enabled {
+        draw(ui)
+    } else {
+        ui.add_enabled_ui(false, draw).inner
+    }
+}
+
+fn merge_outcome(outcome: &mut MenuOutcome, result: MenuOutcome) {
+    if result.action.is_some() {
+        outcome.action = result.action;
+    }
+    outcome.toolbars_changed |= result.toolbars_changed;
+    outcome.customize_toolbars |= result.customize_toolbars;
+    outcome.reset_toolbars |= result.reset_toolbars;
+}
+
+fn draw_entries(
+    ui: &mut Ui,
+    entries: &[MenuEntry],
+    toolbars: &mut Option<&mut ToolbarLayout>,
+    outcome: &mut MenuOutcome,
+) {
+    for entry in entries {
+        match entry {
+            MenuEntry::Separator => {
+                ui.separator();
+            }
+            MenuEntry::Item(item) => {
+                if draw_menu_item(ui, item).clicked() {
+                    let result = menu_model::apply(item.command, toolbars.as_deref_mut());
+                    merge_outcome(outcome, result);
+                    if !matches!(item.command, MenuCommand::ToggleToolbar(_)) {
+                        ui.close();
+                    }
+                }
+            }
+            MenuEntry::Submenu(submenu) => {
+                if submenu.id == "view.toolbars" {
+                    if let Some(layout) = toolbars.as_deref_mut() {
+                        toolbars_submenu(ui, submenu, layout, outcome);
+                    }
+                } else {
+                    submenu_button(ui, &submenu.title, |ui| {
+                        draw_entries(ui, &submenu.entries, toolbars, outcome);
+                    });
+                }
+            }
+        }
+    }
+}
+
 /// The View > Toolbars submenu, keeping its parent menu's outcome up to date.
 fn toolbars_submenu(
     ui: &mut Ui,
+    submenu: &Menu,
     layout: &mut ToolbarLayout,
-    toolbars_changed: &mut bool,
-    customize_toolbars: &mut bool,
-    reset_toolbars: &mut bool,
+    outcome: &mut MenuOutcome,
 ) {
-    submenu_button(ui, "Toolbars", |ui| {
-        match toolbars::toolbars_menu(ui, layout) {
-            Some(ToolbarsMenuEvent::Changed) => *toolbars_changed = true,
-            Some(ToolbarsMenuEvent::Customize) => {
-                *customize_toolbars = true;
-                ui.close();
-            }
-            Some(ToolbarsMenuEvent::Reset) => {
-                *reset_toolbars = true;
-                ui.close();
-            }
-            None => {}
-        }
+    submenu_button(ui, &submenu.title, |ui| {
+        let mut toolbars = Some(layout);
+        draw_entries(ui, &submenu.entries, &mut toolbars, outcome);
     });
 }
 
@@ -352,12 +411,14 @@ pub fn menu_bar_with_toolbars(
 fn menu_bar_inner(
     ui: &mut eframe::egui::Ui,
     state: &MenuState<'_>,
-    toolbars: Option<&mut ToolbarLayout>,
+    mut toolbars: Option<&mut ToolbarLayout>,
 ) -> MenuOutcome {
-    let mut chosen = None;
-    let mut toolbars_changed = false;
-    let mut customize_toolbars = false;
-    let mut reset_toolbars = false;
+    let mut outcome = MenuOutcome::default();
+    let platform = MenuPlatform {
+        app_menu_installed: crate::app_menu::installed(ui.ctx()),
+        updates_supported: crate::update_ui::supported(),
+    };
+    let model: MenuModel = menu_model::menu_model(state, toolbars.as_deref(), platform);
     let root_inner = ui.ctx().input(|input| input.viewport().inner_rect);
     ui.ctx()
         .data_mut(|data| data.insert_temp(Id::new(ROOT_INNER), root_inner));
@@ -368,391 +429,11 @@ fn menu_bar_inner(
     eframe::egui::MenuBar::new().ui(ui, |ui| {
         ui.ctx()
             .data_mut(|data| data.insert_temp(Id::new(MENU_BAR_BOTTOM), ui.min_rect().bottom()));
-        top_menu(ui, "File", |ui| {
-            if menu_item(ui, None, "New", "Ctrl+N", false).clicked() {
-                chosen = Some(Action::New);
-                ui.close();
-            }
-            if menu_item(ui, None, "Open...", "Ctrl+O", false).clicked() {
-                chosen = Some(Action::Open);
-                ui.close();
-            }
-            if menu_item(ui, None, "Import...", "", false).clicked() {
-                chosen = Some(Action::Import);
-                ui.close();
-            }
-            if menu_item(ui, None, "Library...", "Ctrl+Shift+L", false).clicked() {
-                chosen = Some(Action::Library);
-                ui.close();
-            }
-            ui.separator();
-            for format in [ExportFormat::ThreeMf, ExportFormat::Stl] {
-                let label = format!("Export {}...", format.label());
-                let item = ui
-                    .add_enabled_ui(state.can_export, |ui| {
-                        menu_item(ui, None, &label, "", false)
-                    })
-                    .inner;
-                if item.clicked() {
-                    chosen = Some(Action::ExportMesh(format));
-                    ui.close();
-                }
-            }
-            ui.separator();
-            if menu_item(ui, None, "Save", "Ctrl+S", false).clicked() {
-                chosen = Some(Action::Save);
-                ui.close();
-            }
-            if menu_item(ui, None, "Save As...", "Ctrl+Shift+S", false).clicked() {
-                chosen = Some(Action::SaveAs);
-                ui.close();
-            }
-            if !state.recent.is_empty() {
-                ui.separator();
-                for (index, (path, label)) in state
-                    .recent
-                    .iter()
-                    .zip(recent_labels(state.recent))
-                    .enumerate()
-                {
-                    if menu_item(ui, None, &label, "", false)
-                        .on_hover_text(path.display().to_string())
-                        .clicked()
-                    {
-                        chosen = Some(Action::OpenRecent(index));
-                        ui.close();
-                    }
-                }
-            }
-            if crate::app_menu::show_in_window(
-                crate::app_menu::installed(ui.ctx()),
-                crate::app_menu::AppMenuItem::Quit,
-            ) {
-                ui.separator();
-                if menu_item(ui, None, "Exit", "", false).clicked() {
-                    chosen = Some(Action::Exit);
-                    ui.close();
-                }
-            }
-        });
-        top_menu(ui, "Edit", |ui| {
-            let undo_label = match state.undo {
-                Some(label) => format!("Undo {label}"),
-                None => "Undo".to_owned(),
-            };
-            let undo = ui
-                .add_enabled_ui(state.undo.is_some(), |ui| {
-                    menu_item(ui, None, &undo_label, "Ctrl+Z", false)
-                })
-                .inner;
-            if undo.clicked() {
-                chosen = Some(Action::Edit(EditKey::Undo));
-                ui.close();
-            }
-            let redo_label = match state.redo {
-                Some(label) => format!("Redo {label}"),
-                None => "Redo".to_owned(),
-            };
-            let redo = ui
-                .add_enabled_ui(state.redo.is_some(), |ui| {
-                    menu_item(ui, None, &redo_label, "Ctrl+Y", false)
-                })
-                .inner;
-            if redo.clicked() {
-                chosen = Some(Action::Edit(EditKey::Redo));
-                ui.close();
-            }
-            ui.separator();
-            let cut = ui
-                .add_enabled_ui(state.has_selection, |ui| {
-                    menu_item(ui, None, "Cut", "Ctrl+X", false)
-                })
-                .inner;
-            if cut.clicked() {
-                chosen = Some(Action::Cut);
-                ui.close();
-            }
-            let copy = ui
-                .add_enabled_ui(state.has_selection, |ui| {
-                    menu_item(ui, None, "Copy", "Ctrl+C", false)
-                })
-                .inner;
-            if copy.clicked() {
-                chosen = Some(Action::Copy);
-                ui.close();
-            }
-            let paste = ui
-                .add_enabled_ui(state.has_clipboard, |ui| {
-                    menu_item(ui, None, "Paste", "Ctrl+V", false)
-                })
-                .inner;
-            if paste.clicked() {
-                chosen = Some(Action::Paste);
-                ui.close();
-            }
-            ui.separator();
-            let erase = ui
-                .add_enabled_ui(state.has_selection, |ui| {
-                    menu_item(ui, None, "Erase", "Delete", false)
-                })
-                .inner;
-            if erase.clicked() {
-                chosen = Some(Action::Erase);
-                ui.close();
-            }
-            ui.separator();
-            let make_component = ui
-                .add_enabled_ui(state.has_selection, |ui| {
-                    menu_item(ui, None, "Make Component...", "", false)
-                })
-                .inner;
-            if make_component.clicked() {
-                chosen = Some(Action::MakeComponent);
-                ui.close();
-            }
-            let make_group = ui
-                .add_enabled_ui(state.has_selection, |ui| {
-                    menu_item(ui, None, "Make Group...", "", false)
-                })
-                .inner;
-            if make_group.clicked() {
-                chosen = Some(Action::MakeGroup);
-                ui.close();
-            }
-            let explode = ui
-                .add_enabled_ui(state.can_explode, |ui| {
-                    menu_item(ui, None, "Explode", "", false)
-                })
-                .inner;
-            if explode.clicked() {
-                chosen = Some(Action::Explode);
-                ui.close();
-            }
-            ui.separator();
-            for (axis, label) in [
-                (0, "Flip Along Red"),
-                (1, "Flip Along Green"),
-                (2, "Flip Along Blue"),
-            ] {
-                let flip = ui
-                    .add_enabled_ui(state.has_selection, |ui| {
-                        menu_item(ui, None, label, "", false)
-                    })
-                    .inner;
-                if flip.clicked() {
-                    chosen = Some(Action::Flip(axis));
-                    ui.close();
-                }
-            }
-        });
-        top_menu(ui, "View", |ui| {
-            let projection = if state.parallel {
-                "Switch to Perspective"
-            } else {
-                "Switch to Parallel Projection"
-            };
-            if menu_item(ui, None, projection, "Shift+P", false).clicked() {
-                chosen = Some(Action::ToggleProjection);
-                ui.close();
-            }
-            if menu_item(ui, None, "Zoom Extents", "Shift+Z", false).clicked() {
-                chosen = Some(Action::ZoomExtents);
-                ui.close();
-            }
-            ui.separator();
-            for (label, shortcut, view) in [
-                ("Iso", "F2", StandardView::Iso),
-                ("Top", "F3", StandardView::Top),
-                ("Front", "F4", StandardView::Front),
-                ("Right", "F5", StandardView::Right),
-                ("Back", "F6", StandardView::Back),
-                ("Left", "F7", StandardView::Left),
-                ("Bottom", "F8", StandardView::Bottom),
-            ] {
-                if menu_item(ui, None, label, shortcut, false).clicked() {
-                    chosen = Some(Action::View(view));
-                    ui.close();
-                }
-            }
-            ui.separator();
-            let label = if state.hide_rest {
-                "Show Rest of Model"
-            } else {
-                "Hide Rest of Model"
-            };
-            if menu_item(ui, None, label, "", false).clicked() {
-                chosen = Some(Action::ToggleHideRest);
-                ui.close();
-            }
-            ui.separator();
-            if menu_check_item(ui, "Axes", state.axes).clicked() {
-                chosen = Some(Action::ToggleAxes);
-                ui.close();
-            }
-            if menu_check_item(ui, "Overhangs", state.overhangs).clicked() {
-                chosen = Some(Action::ToggleOverhangs);
-                ui.close();
-            }
-            ui.separator();
-            for (open, label, action) in [
-                (
-                    state.entity_info,
-                    "Entity Info",
-                    Action::TogglePanel(PanelId::EntityInfo),
-                ),
-                (
-                    state.materials,
-                    "Materials",
-                    Action::TogglePanel(PanelId::Materials),
-                ),
-                (
-                    state.components,
-                    "Components",
-                    Action::TogglePanel(PanelId::Components),
-                ),
-                (state.tags, "Tags", Action::TogglePanel(PanelId::Tags)),
-                (state.shadows, "Shadows", Action::ToggleShadows),
-                (
-                    state.texture_position,
-                    "Texture Position",
-                    Action::TogglePanel(PanelId::TexturePosition),
-                ),
-            ] {
-                if menu_check_item(ui, label, open).clicked() {
-                    chosen = Some(action);
-                    ui.close();
-                }
-            }
-            if let Some(layout) = toolbars {
-                ui.separator();
-                toolbars_submenu(
-                    ui,
-                    layout,
-                    &mut toolbars_changed,
-                    &mut customize_toolbars,
-                    &mut reset_toolbars,
-                );
-            }
-            if menu_item(ui, None, "Reset Panels...", "", false).clicked() {
-                chosen = Some(Action::ResetPanels);
-                ui.close();
-            }
-            ui.separator();
-            if menu_item(ui, None, "Model Info...", "", false).clicked() {
-                chosen = Some(Action::ModelInfo);
-                ui.close();
-            }
-        });
-        top_menu(ui, "Tools", |ui| {
-            for (group_index, group) in TOOL_GROUPS.iter().enumerate() {
-                if group_index > 0 {
-                    ui.separator();
-                }
-                for tool in *group {
-                    if *tool == Tool::Library {
-                        continue;
-                    }
-                    let label = TOOL_BUTTONS
-                        .iter()
-                        .find(|(button, _)| button == tool)
-                        .map(|(_, label)| *label)
-                        .unwrap_or("");
-                    if menu_item(
-                        ui,
-                        Some(Icon::Tool(*tool)),
-                        label,
-                        tool_shortcut(*tool),
-                        state.tool == *tool,
-                    )
-                    .clicked()
-                    {
-                        chosen = Some(Action::SelectTool(*tool));
-                        ui.close();
-                    }
-                }
-            }
-            ui.separator();
-            let fit_check = ui
-                .add_enabled_ui(state.can_fit_check || state.fit_check, |ui| {
-                    menu_check_item(ui, "Fit Check", state.fit_check)
-                })
-                .inner;
-            if fit_check.clicked() {
-                chosen = Some(Action::FitCheck);
-                ui.close();
-            }
-            let (grow, shrink) = ui
-                .add_enabled_ui(state.can_offset, |ui| {
-                    (
-                        menu_item(ui, None, "Grow by Clearance", "", false),
-                        menu_item(ui, None, "Shrink by Clearance", "", false),
-                    )
-                })
-                .inner;
-            if grow.clicked() {
-                chosen = Some(Action::GrowByClearance);
-                ui.close();
-            }
-            if shrink.clicked() {
-                chosen = Some(Action::ShrinkByClearance);
-                ui.close();
-            }
-            let text = ui
-                .add_enabled_ui(state.can_text, |ui| {
-                    menu_item(ui, None, "3D Text...", "", false)
-                })
-                .inner;
-            if text.clicked() {
-                chosen = Some(Action::Text3d);
-                ui.close();
-            }
-            if menu_item(ui, None, "Cut List...", "", false).clicked() {
-                chosen = Some(Action::CutList);
-                ui.close();
-            }
-            if menu_item(ui, None, "Stock...", "", false).clicked() {
-                chosen = Some(Action::Stock);
-                ui.close();
-            }
-            if menu_item(ui, None, "Library...", "Ctrl+Shift+L", false).clicked() {
-                chosen = Some(Action::Library);
-                ui.close();
-            }
-            if menu_item(ui, None, "Print Setup...", "", false).clicked() {
-                chosen = Some(Action::PrintSetup);
-                ui.close();
-            }
-        });
-        top_menu(ui, "Help", |ui| {
-            if menu_item(ui, None, "User Guide", "F1", false).clicked() {
-                chosen = Some(Action::UserGuide);
-                ui.close();
-            }
-            if crate::update_ui::supported() {
-                let label = if state.update_channel {
-                    "Check for Updates..."
-                } else {
-                    "Check for Updates... (not set up)"
-                };
-                let item = ui
-                    .add_enabled_ui(state.update_channel, |ui| {
-                        menu_item(ui, None, label, "", false)
-                    })
-                    .inner;
-                if item.clicked() {
-                    chosen = Some(Action::CheckForUpdates);
-                    ui.close();
-                }
-            }
-            if crate::app_menu::show_in_window(
-                crate::app_menu::installed(ui.ctx()),
-                crate::app_menu::AppMenuItem::About,
-            ) && menu_item(ui, None, "About Drydock...", "", false).clicked()
-            {
-                chosen = Some(Action::About);
-                ui.close();
-            }
-        });
+        for menu in &model.menus {
+            top_menu(ui, &menu.title, |ui| {
+                draw_entries(ui, &menu.entries, &mut toolbars, &mut outcome);
+            });
+        }
     });
 
     let requested_step = ui
@@ -802,10 +483,5 @@ fn menu_bar_inner(
         clear_submenu(ui.ctx());
     }
 
-    MenuOutcome {
-        action: chosen,
-        toolbars_changed,
-        customize_toolbars,
-        reset_toolbars,
-    }
+    outcome
 }

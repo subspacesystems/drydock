@@ -1365,6 +1365,12 @@ impl App {
         let (events, dropped) = ctx.input(|i| (i.events.clone(), i.raw.dropped_files.clone()));
         let os = shortcuts::os(ctx);
         self.track_move_copy_modifier(os, &events, ctx.egui_wants_keyboard_input());
+        let events = if drydock::app_menu::installed(ctx) {
+            let bar = self.native_bar(ctx);
+            drydock::native_menu::unowned_events(&bar, events)
+        } else {
+            events
+        };
         if let Some(path) = dropped.into_iter().find_map(|file| {
             let path = file.path();
             (!path.as_os_str().is_empty()).then(|| path.to_path_buf())
@@ -1813,6 +1819,83 @@ impl App {
             tool: self.view.tool,
         }
     }
+
+    fn apply_menu_outcome(
+        &mut self,
+        outcome: chrome::MenuOutcome,
+        ctx: &egui::Context,
+        frame: &eframe::Frame,
+    ) {
+        if outcome.toolbars_changed {
+            self.save_toolbars();
+        }
+        if outcome.customize_toolbars {
+            self.customize_open = true;
+        }
+        if outcome.reset_toolbars {
+            self.app_confirm = Some(AppConfirm::ResetToolbars);
+        }
+        if let Some(action) = outcome.action {
+            self.apply(action, ctx, frame);
+        }
+    }
+
+    fn native_model(&self) -> drydock::menu_model::MenuModel {
+        drydock::menu_model::menu_model(
+            &self.menu_state(),
+            Some(&self.toolbars),
+            drydock::menu_model::MenuPlatform {
+                app_menu_installed: true,
+                updates_supported: drydock::update_ui::supported(),
+            },
+        )
+    }
+
+    fn native_context(&self, ctx: &egui::Context) -> drydock::native_menu::NativeContext {
+        drydock::native_menu::NativeContext {
+            modal: self.modal_open() || self.picker.is_busy(),
+            text_focus: drydock::native_menu::text_focus(ctx),
+            typing: self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| !editor.typed().is_empty()),
+        }
+    }
+
+    fn native_bar(&self, ctx: &egui::Context) -> drydock::native_menu::NativeMenuBar {
+        let model = self.native_model();
+        drydock::native_menu::native_menus(
+            &model,
+            drydock::update_ui::supported(),
+            self.native_context(ctx),
+        )
+    }
+
+    #[cfg(target_os = "macos")]
+    fn poll_native_menu(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        let chosen = self
+            .native_menu
+            .as_ref()
+            .map(|menu| menu.poll())
+            .unwrap_or_default();
+        for id in chosen {
+            let choice = {
+                let model = self.native_model();
+                let context = self.native_context(ctx);
+                drydock::native_menu::choose(&id, &model, drydock::update_ui::supported(), context)
+            };
+            match choice {
+                drydock::native_menu::Choice::Nothing => {}
+                drydock::native_menu::Choice::Text(command) => {
+                    drydock::native_menu::queue_text_command(ctx, command);
+                }
+                drydock::native_menu::Choice::Command(command) => {
+                    let outcome = drydock::menu_model::apply(command, Some(&mut self.toolbars));
+                    self.apply_menu_outcome(outcome, ctx, frame);
+                }
+            }
+        }
+    }
 }
 
 impl eframe::App for App {
@@ -1843,6 +1926,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        drydock::native_menu::viewport_pass(ui.ctx());
         let ctx = ui.ctx().clone();
         let modal_open = self.modal_open();
         let may_start_picker = self.modal_gate.frame(modal_open);
@@ -1890,45 +1974,13 @@ impl eframe::App for App {
         self.poll_texture_job(&ctx, frame);
         self.print_setup.sync_report(self.editor.as_ref());
         #[cfg(target_os = "macos")]
-        {
-            let chosen = self
-                .native_menu
-                .as_ref()
-                .map(|menu| menu.poll())
-                .unwrap_or_default();
-            for item in chosen {
-                if let Some(action) = drydock::app_menu::action(item) {
-                    self.apply(action, &ctx, frame);
-                }
-            }
-        }
+        self.poll_native_menu(&ctx, frame);
 
-        let mut menu_action = None;
-        let mut toolbars_changed = false;
-        let mut customize_toolbars = false;
-        let mut reset_toolbars = false;
         {
             let mut toolbars = std::mem::take(&mut self.toolbars);
-            egui::Panel::top("menu").show(ui, |ui| {
-                let outcome = chrome::menu_bar_with_toolbars(ui, &self.menu_state(), &mut toolbars);
-                menu_action = outcome.action;
-                toolbars_changed = outcome.toolbars_changed;
-                customize_toolbars = outcome.customize_toolbars;
-                reset_toolbars = outcome.reset_toolbars;
-            });
+            let outcome = drydock::native_menu::menu_panel(ui, &self.menu_state(), &mut toolbars);
             self.toolbars = toolbars;
-        }
-        if toolbars_changed {
-            self.save_toolbars();
-        }
-        if customize_toolbars {
-            self.customize_open = true;
-        }
-        if reset_toolbars {
-            self.app_confirm = Some(AppConfirm::ResetToolbars);
-        }
-        if let Some(action) = menu_action {
-            self.apply(action, &ctx, frame);
+            self.apply_menu_outcome(outcome, &ctx, frame);
         }
         let toolbar_events = self.draw_toolbars(ui);
         for event in toolbar_events {
@@ -2030,6 +2082,13 @@ impl eframe::App for App {
             }
         });
         self.show_windows(&ctx, frame, modal_open);
+        #[cfg(target_os = "macos")]
+        if self.native_menu.is_some() {
+            let bar = self.native_bar(&ctx);
+            if let Some(menu) = &mut self.native_menu {
+                menu.sync(bar);
+            }
+        }
         if self.picker.has_queued() {
             ctx.request_repaint();
         }

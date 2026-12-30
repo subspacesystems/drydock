@@ -508,6 +508,7 @@ fn dialog_window_impl(
         let scroll_id = viewport_id.0.with("dialog-fit-scroll");
         let mut scroll = ctx.data_mut(|data| *data.get_temp_mut_or(scroll_id, false));
         ctx.show_viewport_immediate(viewport_id, builder, |ui, _class| {
+            crate::native_menu::viewport_pass(ui.ctx());
             let monitor = ui.input(|input| input.viewport().monitor_size);
             let monitor_height = monitor.map(|size| size.y);
             let monitor_width = monitor.map(|size| size.x);
