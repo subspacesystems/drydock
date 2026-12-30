@@ -144,6 +144,12 @@ pub fn csv_request(path: &Path) -> PickRequest {
     PickRequest::save(SaveMode::Csv, dir, format!("{stem}-cut-list.csv"))
 }
 
+/// The request naming the cut layout page of the document at `path`.
+pub fn cut_layout_request(path: &Path) -> PickRequest {
+    // Skeleton: docs/specs/m20-cutplan-export.md.
+    csv_request(path)
+}
+
 /// What Save did.
 #[derive(Debug, PartialEq)]
 pub enum Saved {

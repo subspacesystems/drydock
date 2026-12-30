@@ -147,6 +147,8 @@ impl CutLayoutCache {
 /// What the Cut layout window keeps between frames.
 #[derive(Debug, Default)]
 pub struct CutLayoutDialog {
+    /// "Save as HTML..." was clicked; the app takes it and asks for the file.
+    pub save_clicked: bool,
     /// The window is showing.
     pub open: bool,
     /// The allowances in use.
