@@ -613,7 +613,7 @@ fn dialog_window_impl(
             // egui can run a second pass in the same frame, which draws nothing; such a
             // pass sends no resize and asks for a repaint, so the content is drawn next.
             let fit = pass_fit(
-                drew_content.then(|| panel.inner.y + margin_height),
+                drew_content.then_some(panel.inner.y + margin_height),
                 scroll,
                 monitor_height,
             );
