@@ -22,7 +22,8 @@
 //! by a clearance), `docs/specs/m9-sweep-path.md` (sweep paths for Follow Me),
 //! `docs/specs/m10-tags-kernel.md` (tags on groups and components),
 //! `docs/specs/m10-background-kernel.md` (background, sky and ground settings),
-//! `docs/specs/m14-cutlist.md` (cut list parts and rows).
+//! `docs/specs/m14-cutlist.md` (cut list parts and rows), `docs/specs/m20-cutplan-kernel.md`
+//! (cut layout of the parts on boards and sheets).
 
 pub mod background;
 pub mod board;
@@ -32,6 +33,7 @@ pub mod component;
 pub mod copy;
 pub mod curve;
 pub mod cutlist;
+pub mod cutplan;
 pub mod editpath;
 pub mod erase;
 pub mod explode;

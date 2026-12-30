@@ -52,6 +52,10 @@ mod t_curves_props;
 mod t_cutlist;
 #[path = "cutlist_props.rs"]
 mod t_cutlist_props;
+#[path = "cutplan.rs"]
+mod t_cutplan;
+#[path = "cutplan_props.rs"]
+mod t_cutplan_props;
 #[path = "dedup.rs"]
 mod t_dedup;
 #[path = "edit_path.rs"]
