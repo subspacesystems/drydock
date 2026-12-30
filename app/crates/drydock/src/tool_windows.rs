@@ -13,6 +13,7 @@ use eframe::egui;
 
 use crate::clearance_offset::selected_instances;
 use crate::cutlist_ui::{self, CutListDialog, CutListEvent, CutListTable};
+use crate::cutplan_ui::CutLayoutDialog;
 use crate::editor::Editor;
 use crate::library_panel::{
     BatchResult, Fetched, LibraryPanel, apply_batch, apply_fetched, batch_summary,
@@ -64,6 +65,28 @@ pub fn cut_list_window(
     let (scope, can_select) = cut_list_scope(editor, dialog.selection_only);
     let table = dialog.cache.get(model, &scope, Model::length_format(model));
     cutlist_ui::cut_list_window(ctx, dialog, can_select, &table)
+}
+
+/// The Cut layout window, when open, for the Cut List's scope (`selection_only`). It closes
+/// when there is no model.
+pub fn cut_layout_window(
+    ctx: &egui::Context,
+    dialog: &mut CutLayoutDialog,
+    selection_only: bool,
+    editor: Option<&Editor>,
+    model: Option<&Model>,
+) {
+    if !dialog.open {
+        return;
+    }
+    let Some(model) = model else {
+        dialog.open = false;
+        return;
+    };
+    let (scope, _) = cut_list_scope(editor, selection_only);
+    let format = model.length_format();
+    let view = dialog.cache.get(model, &scope, format, dialog.settings);
+    crate::cutplan_ui::cut_layout_window(ctx, dialog, format, &view);
 }
 
 /// The Stock window, when open, with its event applied through the editor. It closes when

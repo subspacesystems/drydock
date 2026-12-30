@@ -88,6 +88,8 @@ pub enum CutListEvent {
     None,
     /// "Save as CSV..." was pressed.
     SaveCsv,
+    /// "Cut layout..." was pressed.
+    CutLayout,
 }
 
 /// Strip the unit suffix from a decimal length, leaving the number through its last digit.
@@ -351,6 +353,9 @@ pub fn cut_list_ui(
         );
         if ui.button("Save as CSV...").clicked() {
             event = CutListEvent::SaveCsv;
+        }
+        if ui.button("Cut layout...").clicked() {
+            event = CutListEvent::CutLayout;
         }
     });
 
