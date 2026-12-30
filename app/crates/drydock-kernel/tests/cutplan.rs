@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Subspace Systems
 
-//! Cut layouts whose best answer is known by hand (`docs/specs/m20-cutplan-kernel.md`).
+//! Cut layouts whose best answer is known by hand (`docs/specs/m20-cutplan-kernel.md`; for which
+//! board lengths to buy, `docs/specs/m20-cutplan-lengths.md`).
 
 mod cutplan_common;
 use cutplan_common::*;
@@ -136,6 +137,90 @@ fn equal_totals_take_the_fewest_boards() {
     let rows = [stick(48.0, 6)];
     let plan = plan_one(&rows, LUMBER, &lumber(&[96.0, 144.0]), allow(0.0, 0.0));
     assert_eq!(boards(&plan), [144, 144]);
+}
+
+// ---- which board lengths to buy ----
+
+/// 8, 10, 12, 14 and 16 ft.
+const YARD: [f64; 5] = [96.0, 120.0, 144.0, 168.0, 192.0];
+
+/// The boards bought for `rows` with a 1/8 in kerf and no trim.
+fn buy(rows: &[drydock_kernel::cutlist::CutRow], lengths: &[f64]) -> Vec<i64> {
+    let plan = plan_one(rows, LUMBER, &lumber(lengths), allow(0.125, 0.0));
+    boards(&plan)
+}
+
+#[test]
+fn studs_come_from_short_boards() {
+    // Two of them on a 16 ft board leave less over, but cost more than two 8 ft boards.
+    assert_eq!(buy(&[stick(92.0, 6)], &YARD), [96; 6]);
+    // Not even when nothing at all is left over of the 16 ft one.
+    let plan = plan_one(
+        &[stick(96.0, 2)],
+        LUMBER,
+        &lumber(&[96.0, 192.0]),
+        allow(0.0, 0.0),
+    );
+    assert_eq!(boards(&plan), [96, 96]);
+}
+
+#[test]
+fn a_longer_board_is_bought_when_it_saves_a_tenth() {
+    // Two 80 in parts: 14 ft x 1.1 = 15.4 against two of 8 ft.
+    let rows = [stick(92.0, 6), stick(80.0, 4)];
+    assert_eq!(buy(&rows, &YARD), [168, 168, 96, 96, 96, 96, 96, 96]);
+    // Three 63 in parts: 16 ft x 1.1 = 17.6 against three of 8 ft.
+    assert_eq!(buy(&[stick(63.0, 3)], &[96.0, 192.0]), [192]);
+    // 100 + 80 in: 17.6 against 10 + 8.
+    assert_eq!(buy(&[stick(100.0, 1), stick(80.0, 1)], &YARD), [192]);
+}
+
+#[test]
+fn a_long_board_is_split_when_two_short_ones_cost_less() {
+    // 57 + 57 + 32 + 32 fills a 16 ft board well; two of 57 + 32 on 8 ft cost less.
+    let rows = [stick(57.0, 4), stick(32.0, 2)];
+    assert_eq!(buy(&rows, &YARD), [120, 96, 96]);
+}
+
+#[test]
+fn a_part_over_12_ft_takes_the_board_it_needs() {
+    assert_eq!(buy(&[stick(168.0, 1)], &YARD), [168]);
+    assert_eq!(
+        buy(&[stick(160.0, 1), stick(92.0, 2)], &YARD),
+        [168, 96, 96]
+    );
+}
+
+#[test]
+fn boards_over_16_ft_are_only_for_parts_that_need_them() {
+    let lengths = [96.0, 120.0, 144.0, 168.0, 192.0, 240.0, 288.0];
+    assert_eq!(buy(&[stick(204.0, 1)], &lengths), [240]);
+    assert_eq!(
+        buy(&[stick(204.0, 1), stick(92.0, 3)], &lengths),
+        [240, 96, 96, 96]
+    );
+    // What is left of it is used,
+    assert_eq!(buy(&[stick(204.0, 1), stick(30.0, 1)], &lengths), [240]);
+    // but it isn't made longer to hold more.
+    assert_eq!(buy(&[stick(204.0, 1), stick(40.0, 1)], &lengths), [240, 96]);
+    // Five 57 in parts fill a 24 ft board; no part needs one.
+    let long = buy(&[stick(57.0, 5)], &lengths);
+    assert!(long.iter().all(|l| *l <= 192), "{long:?}");
+}
+
+#[test]
+fn a_part_with_no_room_after_the_trim_needs_the_longer_board() {
+    let item = lumber(&[192.0, 240.0]);
+    let plan = plan_one(&[stick(192.0, 1)], LUMBER, &item, allow(0.125, 0.0));
+    assert_eq!(boards(&plan), [192]);
+    let plan = plan_one(&[stick(192.0, 1)], LUMBER, &item, allow(0.125, 0.5));
+    assert_eq!(boards(&plan), [240]);
+}
+
+#[test]
+fn an_item_sold_only_in_long_boards_still_gets_a_layout() {
+    // 20 ft and 24 ft: two parts of 100 in fit either.
+    assert_eq!(buy(&[stick(100.0, 4)], &[288.0, 240.0]), [240, 240]);
 }
 
 #[test]

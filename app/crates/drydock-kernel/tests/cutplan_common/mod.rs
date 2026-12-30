@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Subspace Systems
 
 //! Helpers for the cut layout tests: sample stock, the rules every plan keeps (`check`) and the
-//! two simple layouts no plan may be worse than (`first_fit_total`, `shelf_count`).
+//! two simple layouts no plan may be worse than (`first_fit_cost`, `shelf_count`).
 #![allow(dead_code)]
 
 use drydock_kernel::cutlist::CutRow;
@@ -327,60 +327,173 @@ fn placed_parts(rows: &[CutRow], item: &StockItem, plan: &StockPlan) -> Vec<DVec
         .collect()
 }
 
-/// The spec's first-fit layout with new boards of length `main`: the total length bought.
-pub fn first_fit_total(
-    rows: &[CutRow],
-    item: &StockItem,
-    s: Settings,
-    plan: &StockPlan,
-    main: f64,
-) -> f64 {
+/// The longest board that costs its length (12 ft), and the longest one bought for parts that
+/// a shorter one holds (16 ft).
+const BEST: f64 = 144.0 * IN;
+const FAIR: f64 = 192.0 * IN;
+
+/// What a board of this length costs (`docs/specs/m20-cutplan-lengths.md`).
+pub fn cost(length: f64) -> f64 {
+    if length <= BEST + LINEAR_TOL {
+        length
+    } else {
+        1.1 * length
+    }
+}
+
+/// What the plan's boards cost together.
+pub fn plan_cost(plan: &StockPlan) -> f64 {
+    plan.pieces.iter().map(|p| cost(p.size.x)).sum()
+}
+
+/// The item's lengths up to 16 ft, and those over it.
+fn short_and_long(item: &StockItem) -> (Vec<f64>, Vec<f64>) {
     let StockKind::Board { lengths, .. } = &item.kind else {
         panic!("not a board");
     };
-    let shortest = |need: f64| {
-        let fits = lengths
-            .iter()
-            .filter(|l| need <= **l - 2.0 * s.trim + LINEAR_TOL);
-        fits.copied().fold(f64::INFINITY, f64::min)
-    };
-    let mut parts: Vec<f64> = placed_parts(rows, item, plan).iter().map(|p| p.x).collect();
+    lengths.iter().partition(|l| **l <= FAIR + LINEAR_TOL)
+}
+
+/// The shortest of `lengths` with room for `need`, infinite when none has.
+fn shortest(lengths: &[f64], need: f64, s: Settings) -> f64 {
+    let fits = lengths
+        .iter()
+        .filter(|l| need <= **l - 2.0 * s.trim + LINEAR_TOL);
+    fits.copied().fold(f64::INFINITY, f64::min)
+}
+
+/// The room these part lengths take on one board.
+fn need_of(parts: &[f64], s: Settings) -> f64 {
+    parts.iter().sum::<f64>() + s.kerf * parts.len().saturating_sub(1) as f64
+}
+
+/// The lengths of the parts on a board that satisfy `keep`.
+fn part_lengths(piece: &Piece, keep: impl Fn(f64) -> bool) -> Vec<f64> {
+    let all = piece.parts.iter().map(|p| p.size.x);
+    all.filter(|x| keep(*x)).collect()
+}
+
+/// What first fit costs, longest part first: each part goes on the first of the `open` boards
+/// (length, length needed so far) with room, else on a new one of length `main`, or the shortest
+/// of `lengths` that holds it. New boards are cut down to the shortest length that will do.
+fn first_fit(
+    open: &[(f64, f64)],
+    mut parts: Vec<f64>,
+    lengths: &[f64],
+    s: Settings,
+    main: f64,
+) -> f64 {
     parts.sort_by(|a, b| b.total_cmp(a));
-    // (board length, length needed so far)
-    let mut boards: Vec<(f64, f64)> = Vec::new();
+    let mut boards = open.to_vec();
     for part in parts {
-        let open = boards
+        let found = boards
             .iter_mut()
             .find(|(l, need)| *need + s.kerf + part <= *l - 2.0 * s.trim + LINEAR_TOL);
-        if let Some((_, need)) = open {
+        if let Some((_, need)) = found {
             *need += s.kerf + part;
         } else if part <= main - 2.0 * s.trim + LINEAR_TOL {
             boards.push((main, part));
         } else {
-            boards.push((shortest(part), part));
+            boards.push((shortest(lengths, part, s), part));
         }
     }
-    boards.iter().map(|(_, need)| shortest(*need)).sum()
+    let (old, new) = boards.split_at(open.len());
+    let old: f64 = old.iter().map(|(l, _)| cost(*l)).sum();
+    let new: f64 = new
+        .iter()
+        .map(|(_, need)| cost(shortest(lengths, *need, s)))
+        .sum();
+    old + new
 }
 
-/// Two boards of the plan that one listed length, no longer than the two together, could
-/// replace.
+/// Panics unless boards over 16 ft are bought only for parts no shorter length holds, no longer
+/// than those parts need, and at no more than first fit costs for them.
+pub fn check_long_boards(item: &StockItem, s: Settings, plan: &StockPlan) {
+    let (short, long) = short_and_long(item);
+    let needy = |x: f64| shortest(&short, x, s).is_infinite();
+    let (mut parts, mut spent) = (Vec::new(), 0.0);
+    for piece in plan.pieces.iter().filter(|p| p.size.x > FAIR + LINEAR_TOL) {
+        let mine = part_lengths(piece, needy);
+        assert!(!mine.is_empty(), "no part needs this long board: {piece:?}");
+        assert_eq!(
+            piece.size.x,
+            shortest(&long, need_of(&mine, s), s),
+            "longer than the parts that need it: {piece:?}"
+        );
+        parts.extend(mine);
+        spent += cost(piece.size.x);
+    }
+    for main in &long {
+        let simple = first_fit(&[], parts.clone(), &long, s, *main);
+        assert!(
+            spent <= simple + 1e-9,
+            "long boards cost {spent} but first fit with {main} only {simple}"
+        );
+    }
+}
+
+/// The cost of the spec's first-fit layout for each listed length up to 16 ft, with the plan's
+/// longer boards open from the start.
+pub fn first_fit_costs(item: &StockItem, s: Settings, plan: &StockPlan) -> Vec<(f64, f64)> {
+    let (short, _) = short_and_long(item);
+    let needy = |x: f64| shortest(&short, x, s).is_infinite();
+    let open: Vec<(f64, f64)> = plan
+        .pieces
+        .iter()
+        .filter(|p| p.size.x > FAIR + LINEAR_TOL)
+        .map(|p| (p.size.x, need_of(&part_lengths(p, needy), s)))
+        .collect();
+    let pieces = plan.pieces.iter();
+    let rest: Vec<f64> = pieces
+        .flat_map(|p| part_lengths(p, |x| !needy(x)))
+        .collect();
+    let costs = short.iter().map(|main| {
+        let cost = first_fit(&open, rest.clone(), &short, s, *main);
+        (*main, cost)
+    });
+    costs.collect()
+}
+
+/// Two boards of the plan that one board could replace for less: a listed length up to 16 ft, or
+/// the longer of the two as it is.
 pub fn joinable(item: &StockItem, s: Settings, plan: &StockPlan) -> Option<(usize, usize)> {
-    let StockKind::Board { lengths, .. } = &item.kind else {
-        panic!("not a board");
-    };
-    let need = |p: &Piece| {
-        p.parts.iter().map(|p| p.size.x).sum::<f64>() + s.kerf * (p.parts.len() - 1) as f64
-    };
+    let (short, _) = short_and_long(item);
+    let need = |p: &Piece| need_of(&part_lengths(p, |_| true), s);
     for (i, a) in plan.pieces.iter().enumerate() {
         for (j, b) in plan.pieces.iter().enumerate().skip(i + 1) {
             let need = need(a) + s.kerf + need(b);
-            let one = lengths.iter().any(|l| {
+            let one = short.iter().chain([&a.size.x, &b.size.x]).any(|l| {
                 // A hair inside the tolerance, so rounding decides nothing.
-                need <= *l - 2.0 * s.trim + 0.5 * LINEAR_TOL && *l <= a.size.x + b.size.x - 1e-9
+                need <= *l - 2.0 * s.trim + 0.5 * LINEAR_TOL
+                    && cost(*l) <= cost(a.size.x) + cost(b.size.x) - 1e-9
             });
             if one {
                 return Some((i, j));
+            }
+        }
+    }
+    None
+}
+
+/// A board between 12 and 16 ft whose parts two listed lengths would hold for less, and those
+/// two lengths. Boards of more than 10 parts are not looked at.
+pub fn splittable(item: &StockItem, s: Settings, plan: &StockPlan) -> Option<(usize, f64, f64)> {
+    let (short, _) = short_and_long(item);
+    for (i, piece) in plan.pieces.iter().enumerate() {
+        let parts = part_lengths(piece, |_| true);
+        let length = piece.size.x;
+        if length <= BEST + LINEAR_TOL || length > FAIR + LINEAR_TOL || parts.len() > 10 {
+            continue;
+        }
+        for set in 1..(1usize << parts.len()) - 1 {
+            let side = |bit: usize| {
+                let mine = parts.iter().enumerate();
+                let mine = mine.filter(|(k, _)| set >> k & 1 == bit).map(|(_, x)| *x);
+                shortest(&short, need_of(&mine.collect::<Vec<_>>(), s), s)
+            };
+            let (a, b) = (side(1), side(0));
+            if cost(a) + cost(b) < cost(length) - 1e-6 {
+                return Some((i, a, b));
             }
         }
     }

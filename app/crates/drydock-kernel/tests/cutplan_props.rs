@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Subspace Systems
 
-//! Rules every cut layout keeps, on random cut lists (`docs/specs/m20-cutplan-kernel.md`).
+//! Rules every cut layout keeps, on random cut lists (`docs/specs/m20-cutplan-kernel.md`; for
+//! which board lengths to buy, `docs/specs/m20-cutplan-lengths.md`).
 
 mod cutplan_common;
 use cutplan_common::*;
@@ -76,15 +77,16 @@ proptest! {
             return Ok(());
         }
         for stock in &plan.stock {
-            for main in lengths {
-                let simple = first_fit_total(&rows, &item, s, stock, *main);
+            check_long_boards(&item, s, stock);
+            let spent = plan_cost(stock);
+            for (main, simple) in first_fit_costs(&item, s, stock) {
                 prop_assert!(
-                    stock.bought <= simple + 1e-9,
-                    "bought {} but first fit with {main} needs only {simple}",
-                    stock.bought
+                    spent <= simple + 1e-9,
+                    "boards cost {spent} but first fit with {main} only {simple}"
                 );
             }
             prop_assert_eq!(joinable(&item, s, stock), None);
+            prop_assert_eq!(splittable(&item, s, stock), None);
         }
     }
 
