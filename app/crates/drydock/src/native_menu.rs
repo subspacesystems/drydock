@@ -142,11 +142,11 @@ pub fn chord(shortcut: &str) -> Option<Chord> {
             alt,
             key: key.to_owned(),
         })
-    } else if !shift && !alt && is_function_key(key) {
+    } else if is_function_key(key) {
         Some(Chord {
             cmd: false,
-            shift: false,
-            alt: false,
+            shift,
+            alt,
             key: key.to_owned(),
         })
     } else {
