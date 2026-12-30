@@ -24,6 +24,7 @@ In build order. Each milestone ends when every listed task is merged and Tyrel's
 | M17 | Tech debt | dead code gone, large files split, duplicates merged, better test coverage, faster large models | M16 |
 | M18 | Mac release: packaging, signing and updates | universal `Drydock.app` in a `.dmg`, signed and notarized, with in-app updates and `.drydock` files opening from Finder | M15 |
 | M19 | Mac menu bar and trim profiles | native macOS menu bar; library stock with an optional `profile` cross-section, drawn by the Board tool | M14, M18 |
+| M20 | Cut-list optimizer | lay the cut list parts out on lumber lengths and sheets, with kerf, edge trim and grain; diagrams and a printable file | M14, M19 |
 
 MVP = M0 to M5 (all High features).
 
@@ -659,6 +660,24 @@ A small milestone. On macOS the menus move to the menu bar at the top of the scr
 | `m19-profile-library` | The library client reads `profile`; protocol doc, guide and README | `m19-profile-board` |
 
 Done when: every row has merged; on a Mac every menu and submenu is in the screen's menu bar, works, and shows its shortcuts and ticks, with none left in the window; Linux and Windows menus are unchanged; a profiled trim item from a library draws boards with that cross-section, mitred ends included, which survive save and reopen.
+
+## M20: Cut-list optimizer
+
+Lay the Cut List's parts out on the lumber lengths and sheets of their stock items, to show what to buy and how to cut it.
+
+- **Boards:** parts are crosscut from the stock item's lengths, keeping the total length bought small. No ripping of several parts from one board's width.
+- **Sheets:** parts are placed with straight edge-to-edge (guillotine) cuts, and turned only when the grain allows it.
+- **Allowances:** saw kerf between parts and an optional trim off each edge, kept in the app's settings.
+- **Not placed:** parts with no stock item, or too big for it, are listed with the reason.
+- **Out of scope:** offcuts already on hand, prices, unfolding or nesting of irregular outlines (see ADR-005).
+
+| Task | What | Needs |
+| --- | --- | --- |
+| `m20-cutplan-kernel` | Kernel: the layout of cut list rows on board lengths and sheets; property tests | |
+| `m20-cutplan-ui` | Cut layout window: kerf and trim, a diagram of each board and sheet, totals, waste and unplaced parts; guide and README | `m20-cutplan-kernel` |
+| `m20-cutplan-export` | Save the layout as a printable file; guide and README | `m20-cutplan-ui` |
+
+Done when: every row has merged; in the real window a model with boards and plywood panels gives a layout whose parts all appear once, respect kerf and grain and need no more stock than a hand layout of the same example, and the saved file prints the same diagrams.
 
 ## Future (unscheduled)
 
