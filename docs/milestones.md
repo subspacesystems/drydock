@@ -25,8 +25,9 @@ In build order. Each milestone ends when every listed task is merged and Tyrel's
 | M18 | Mac release: packaging, signing and updates | universal `Drydock.app` in a `.dmg`, signed and notarized, with in-app updates and `.drydock` files opening from Finder | M15 |
 | M19 | Mac menu bar and trim profiles | native macOS menu bar; library stock with an optional `profile` cross-section, drawn by the Board tool | M14, M18 |
 | M20 | Cut-list optimizer | lay the cut list parts out on lumber lengths and sheets, with kerf, edge trim and grain; diagrams and a printable file | M14, M19 |
-| M21 | Resize stock with the Scale tool | drag a board's end, or a panel's length or width, to set its size; the stored length and width follow | M14 |
-| M22 | Snapping | wider axis-meets-edge snap, intersections, parallel and perpendicular, from a hovered point, Shift lock that combines with a second snap | M2 |
+| M21 | Signed library items | the app installs from the official library only what carries a valid signature from a key built into Drydock | M14 |
+| M22 | Resize stock with the Scale tool | drag a board's end, or a panel's length or width, to set its size; the stored length and width follow | M14 |
+| M23 | Snapping | wider axis-meets-edge snap, intersections, parallel and perpendicular, from a hovered point, Shift lock that combines with a second snap | M2 |
 
 MVP = M0 to M5 (all High features).
 
@@ -686,7 +687,27 @@ Lay the Cut List's parts out on the lumber lengths and sheets of their stock ite
 
 Done when: every row has merged; in the real window a model with boards and plywood panels gives a layout whose parts all appear once, respect kerf and grain and need no more stock than a hand layout of the same example, and the saved file prints the same diagrams.
 
-## M21: Resize stock with the Scale tool
+## M21: Signed library items
+
+The official library signs each version's manifest with Ed25519. Drydock checks that signature before it installs anything, so a component, material or stock item can't be changed on the server or on the way. The manifest holds the hash of every file, so a good signature covers the files too.
+
+- **Official library:** a version with a missing or wrong signature is refused, with the reason shown. Searching, thumbnails and descriptions work without signatures.
+- **Keys:** the public keys are built into the app and found by key id, so a new key can ship before the library switches to it.
+- **What is checked:** the exact bytes of `GET /v1/items/{id}/versions/{n}`, before they are parsed; never the copy inside `GET /v1/items/{id}`.
+- **Cache:** the exact bytes and their signature are stored together and checked again on every read. Manifests cached by older versions of Drydock are not trusted; they are fetched again.
+- **Other libraries:** may be unsigned, the `DRYDOCK_LIBRARY_URL` test library included.
+
+| Task | What | Needs |
+| --- | --- | --- |
+| `m21-library-signature` | Library crate: key ids, the signature answer and its check, a client call that returns only a verified version, a fake server that signs; `docs/library-protocol.md` | |
+| `m21-library-signed-cache` | The cached client takes a list of trusted keys; with keys it stores and re-checks signed bytes and ignores unsigned cached manifests; without keys nothing changes | `m21-library-signature` |
+| `m21-library-official-key` | The official public key is built in and used for the official library; clear messages in the Library window; guide and README. Only once the official library has signed its published versions | `m21-library-signed-cache` |
+
+Done when: every row has merged; every published version in the official library has a signature that checks out against the built-in key; in the real window a component, a material and a stock item install from the official library, also offline once fetched; an unsigned or altered version is refused with a clear message; the test library still works unsigned.
+
+## M22: Resize stock with the Scale tool
+
+Planned as M21 at first, so its task names keep the `m21-` prefix.
 
 On a board the Scale tool offers only its length, on a panel its length and width. Dragging sets the stored size (so Entity Info and the cut list agree), snaps to model geometry, and a typed value adds to or takes from the size in the direction of the drag (1.5 with a longer drag adds 1.5" in inches). Several boards or panels whose ends line up are resized together from those ends, each by the same distance. In any other selection Scale stretches the box as before, and the stored lengths of the boards in it follow.
 
@@ -701,7 +722,9 @@ On a board the Scale tool offers only its length, on a panel its length and widt
 
 **Done when:** all rows are merged, and in the real window a board, a panel and several boards with aligned ends are resized by dragging to a line and by typing, and boards with unaligned ends are box-scaled, with Entity Info and the cut list showing the new sizes each time.
 
-## M22: Snapping
+## M23: Snapping
+
+Planned as M22 at first, so its task names keep the `m22-` prefix.
 
 Inference while drawing and moving. An axis or locked direction meets edges and faces within the normal snap radius; crossing edges snap, also into components; hovering an edge offers parallel and perpendicular to it; hovering a point offers the axes from it; Shift holds the current direction while a second snap sets the length.
 
