@@ -37,9 +37,9 @@ pub fn cut_layout_html(
         html,
         "<style>\n\
          @page {{ size: landscape; margin: 10mm; }}\n\
-         body {{ color: #000000; background: #ffffff; }}\n\
+         body {{ color: #000000; background: #ffffff; margin: 0; }}\n\
          section.group + section.group {{ break-before: page; }}\n\
-         figure {{ break-inside: avoid; }}\n\
+         figure {{ break-inside: avoid; margin: 1em 0; }}\n\
          </style>"
     );
     let _ = writeln!(html, "</head>");
