@@ -680,6 +680,9 @@ Lay the Cut List's parts out on the lumber lengths and sheets of their stock ite
 | `m20-cutplan-export` | Save the layout as a printable file; guide and README | `m20-cutplan-ui` |
 | `m20-dialog-fit-tall` | A dialog with more content than the screen is tall (a long Cut List, a big Cut layout) opens at full height, scrolls, and stays on the screen | |
 | `m20-cutplan-print-fit` | The saved cut layout's diagrams fit the printable width of a US Letter page | `m20-cutplan-export` |
+| `m20-cutplan-lengths` | Kernel: the cut layout prefers boards of 12 ft or less, then 14 and 16 ft, and buys longer ones only for parts that need them | `m20-cutplan-kernel` |
+| `m20-cutplan-labels` | Narrow boards are drawn tall enough to show their part names, on screen and in the saved page; window titles use title capitalization (Cut Layout) | `m20-cutplan-export` |
+| `m20-cutlayout-on-top` | The Cut Layout window opens above the Cut List, and `Cut layout...` raises it when already open | `m20-cutplan-ui` |
 
 Done when: every row has merged; in the real window a model with boards and plywood panels gives a layout whose parts all appear once, respect kerf and grain and need no more stock than a hand layout of the same example, and the saved file prints the same diagrams.
 
