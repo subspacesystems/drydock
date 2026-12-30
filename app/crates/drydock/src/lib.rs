@@ -47,6 +47,7 @@ pub mod library_source;
 pub mod library_thumbs;
 pub mod look;
 pub mod materials_panel;
+pub mod menu_model;
 pub mod menu_popup;
 pub mod menubar;
 pub mod mesh_export;

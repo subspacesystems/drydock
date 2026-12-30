@@ -1,9 +1,9 @@
-# Native model file, version 11
+# Native model file, version 12
 
 The native file stores a whole `Model` (`drydock-kernel`, `src/model.rs`): materials,
 definitions, and for the root and every definition its geometry (vertices, edges, faces,
 curves),
-face materials, instances and guides, plus the model's tags and which instances carry them, where library items came from, the attributes of definitions, its stock items and which definitions are made from them, its geolocation, shadow settings, length format and background. Code: `drydock_kernel::format`. Owner: orchestrator.
+face materials, instances and guides, plus the model's tags and which instances carry them, where library items came from, the attributes of definitions, its stock items (including a board's cross-section profile) and which definitions are made from them, its geolocation, shadow settings, length format and background. Code: `drydock_kernel::format`. Owner: orchestrator.
 
 Design goals: exact round trip (ids and every number come back bit for bit), readable and
 diffable, no dependencies, easy to extend. Lengths are meters.
@@ -45,6 +45,7 @@ Then, one per line:
 | `source definition <id> <library> <item> <version>` / `source material <id> <library> <item> <version>` / `source stock <id> <library> <item> <version>` | (version 10) the library item the definition, material or stock item was inserted from (`drydock_kernel::meta::Source`, `docs/specs/m14-format-source-attr.md`; for a stock item its `source` field, `docs/specs/m14-stock-items.md`): three strings, the library's stable id, the item's id in that library and its version; the definition, material or stock item must already exist; at most one per definition, material and stock item; anywhere before `end` |
 | `stockitem <id> board <thickness> <width> <grain> <material> <name> <nominal> [<length>]...` | (version 10) a board stock item (`drydock_kernel::stock_items::StockItem`, `docs/specs/m14-stock-items.md`): actual thickness and width in meters; `grain` is `length`, `width` or `none`; `material` is a material id or `-`; `name` and `nominal` are strings; then zero or more lengths in meters, in the item's order; the material must already exist; anywhere before `end` |
 | `stockitem <id> sheet <thickness> <length> <width> <grain> <material> <name> <nominal>` | (version 10) a sheet stock item: thickness, then one sheet's length and width, in meters; the other fields as for a board |
+| `stockprofile <stock id> <x0> <y0> <x1> <y1> ...` | (version 12) a board stock item's cross-section profile (`drydock_kernel::stock_items::StockItem::profile`, `docs/specs/m19-profile-stock.md`): at least 3 and at most 128 `[x, y]` points in meters, `x` across the width and `y` through the thickness with `y = 0` the back face, counter-clockwise and implicitly closed; points are stored exactly as given; the stock item must already exist, be a board and have no profile yet; anywhere before `end` |
 | `madefrom <definition id> <stock id>` | (version 10) the definition is made from the stock item; both must already exist; at most one per definition; anywhere before `end` |
 | `board <definition id> <stock id> <length> <rip> <planed> [<miter 0> <bevel 0> <miter 1> <bevel 1>]` | (version 10) the definition is a board (`drydock_kernel::board::BoardParams`, `docs/specs/m14-board-kernel.md`): cut from the board stock item to `length` meters (the long-point length), ripped to `rip` meters wide and planed to `planed` meters thick, each of those two a real or `-` for the stock's own size; then, only when an end isn't square, the miter and bevel angles of end 0 and end 1 in degrees (`drydock_kernel::board::EndCut`, `docs/specs/m14-end-cuts.md`); without them both ends are square; the definition must already be made from that stock item; at most one `board` or `panel` per definition; anywhere before `end` |
 | `panel <definition id> <stock id> <length> <width>` | (version 10) the definition is a panel (`drydock_kernel::board::PanelParams`) cut from the sheet stock item, `length` by `width` meters; otherwise as `board` |
@@ -74,8 +75,9 @@ values. A `guide` record in a version 1 file is an unknown record; a `texmap` re
 version 1 or 2 file is too, a `geolocation` or `sun` record in a version 1 to 3 file, and a
 `units` record in a version 1 to 4 file, a `curve` record in a version 1 to 5 file, and a
 `tag` or `tagged` record in a version 1 to 6 file, a `background` record in a version 1 to 7
-file, a `stock` record in a version 1 to 8 file, and a `source`, `attr`, `stockitem`, `madefrom`,
-`board` or `panel` record in a version 1 to 9 file.
+file, a `stock` record in a version 1 to 8 file, a `source`, `attr`, `stockitem`, `madefrom`,
+`board` or `panel` record in a version 1 to 9 file, and a `stockprofile` record in a version
+1 to 11 file.
 A `curve` record needs at least 17 tokens, finite numbers and `u64` ids; its vertices must
 exist in the current body (else it is rejected with the first missing one), and the curve
 must fit them (`curve::fits`: vertices on the circle in order from `start` to `end`, each
@@ -105,6 +107,11 @@ and its name and nominal quoted strings, else it is a bad field. An id already i
 material that doesn't exist yet, and an item the model refuses (a name that is empty or only
 whitespace, a size that isn't `> 0`, more than 64 lengths) are rejected (`IdInUse`,
 `MissingMaterial`, `BadStockItem`).
+A `stockprofile` record needs a `u64` stock id and an even number of coordinates forming at
+least 3 pairs, each a finite real, else it is a bad field. A stock item that doesn't exist yet
+is rejected (`MissingStock`), and so is an item the model refuses (a bad profile, more than
+128 points, a sheet) (`BadStockItem`). A second `stockprofile` record for the same stock item
+is a bad field too.
 A `madefrom` record has exactly 3 tokens, both `u64` ids, else it is a bad field; a second
 `madefrom` record for the same definition is a bad field too. A definition or stock item that
 doesn't exist yet is rejected (`MissingDefinition`, `MissingStock`).
@@ -151,7 +158,8 @@ without the path.
 
 ## What writers produce
 Exactly this order, one space between tokens, every line ending in `\n`:
-1. the header, with the lowest version that holds the model: `11` when a material's texture
+1. the header, with the lowest version that holds the model: `12` when a stock item has a
+   profile; else `11` when a material's texture
    is a library texture; else `10` when a definition or
    material has a source, a definition has an attribute, or the model has a stock item
    (`9` is never written); else `8` when the background settings differ from their defaults; else `7`
@@ -167,7 +175,7 @@ Exactly this order, one space between tokens, every line ending in `\n`:
    height; then, for a material with a source, its `source material` record (no `stock`
    records);
 4. `stockitem` records, ascending id; each is followed by its `source stock` record if it has
-   a source;
+   a source, then its `stockprofile` record if it has a profile (reals with `f64`'s `Display`);
 5. `definition` records, ascending id; each is followed by its `source definition` record if
    it has a source, then its `attr` records in ascending key order (byte order), then its
    `madefrom` record if it is made from a stock item, then its `board` or `panel` record if
@@ -202,5 +210,6 @@ the target. If anything fails, the temporary file is removed and the target is u
 - 9 (M14): adds the `stock` record (read and ignored since materials lost their stock type; no writer produces version 9 any more).
 - 10 (M14): adds the `source`, `attr`, `stockitem`, `madefrom`, `board` and `panel` records.
 - 11 (M14): adds library textures (the library form of the material record); version 10 files' library cache paths are read as library textures; a library component's textures are written the same way, with the material's `source` naming the component item.
+- 12 (M19): adds cross-section profiles for board stock items (`stockprofile` records).
 
 A later version may add records; a reader for version N reads every version up to N.
