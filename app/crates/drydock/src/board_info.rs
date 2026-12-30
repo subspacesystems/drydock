@@ -156,7 +156,8 @@ fn parse_angle(text: &str, field: &str) -> Result<f64, String> {
 /// panel; `form.stock` replaces its stock). Lengths are read with `units::parse_length` in
 /// `model.length_format().input_unit()`; an angle is a number with an optional trailing `°`.
 /// A rip or planed value within `geom::LINEAR_TOL` of the stock's own width or thickness is
-/// stored as `None`.
+/// stored as `None`. When the chosen stock item has a profile, the text of Rip width and
+/// Planed thickness is ignored and both values are `None`.
 ///
 /// Errors are the text to show, each naming its field (`Length`, `Rip width`,
 /// `Planed thickness`, `Width`, `Start miter`, `Start bevel`, `End miter`, `End bevel`,
@@ -184,25 +185,31 @@ pub fn board_form_params(
             if length <= 0.0 {
                 return Err("Length must be more than zero.".to_string());
             }
-            let rip = parse_optional_length(&form.rip, unit, "Rip width")?;
-            if let Some(value) = rip
-                && value <= 0.0
-            {
-                return Err("Rip width must be more than zero.".to_string());
-            }
-            let planed = parse_optional_length(&form.planed, unit, "Planed thickness")?;
-            if let Some(value) = planed
-                && value <= 0.0
-            {
-                return Err("Planed thickness must be more than zero.".to_string());
-            }
             let stock = form.stock;
             let item = stock.and_then(|id| model.stock_item(id));
+            let profiled = item.is_some_and(|item| item.profile.is_some());
+            let (rip, planed) = if profiled {
+                (None, None)
+            } else {
+                let rip = parse_optional_length(&form.rip, unit, "Rip width")?;
+                if let Some(value) = rip
+                    && value <= 0.0
+                {
+                    return Err("Rip width must be more than zero.".to_string());
+                }
+                let planed = parse_optional_length(&form.planed, unit, "Planed thickness")?;
+                if let Some(value) = planed
+                    && value <= 0.0
+                {
+                    return Err("Planed thickness must be more than zero.".to_string());
+                }
+                (rip, planed)
+            };
             let stock_ok = matches!(
                 (stock, item),
                 (Some(_), Some(item)) if matches!(item.kind, StockKind::Board { .. })
             );
-            if stock_ok {
+            if stock_ok && !profiled {
                 let item = model
                     .stock_item(stock.expect("stock checked"))
                     .expect("stock checked");
@@ -241,8 +248,14 @@ pub fn board_form_params(
             let StockKind::Board { width, .. } = &item.kind else {
                 unreachable!("stock checked")
             };
-            let rip = rip.filter(|value| (*value - *width).abs() > LINEAR_TOL);
-            let planed = planed.filter(|value| (*value - item.thickness).abs() > LINEAR_TOL);
+            let (rip, planed) = if profiled {
+                (None, None)
+            } else {
+                (
+                    rip.filter(|value| (*value - *width).abs() > LINEAR_TOL),
+                    planed.filter(|value| (*value - item.thickness).abs() > LINEAR_TOL),
+                )
+            };
             let mut board = BoardParams::new(stock, length);
             board.rip = rip;
             board.planed = planed;
@@ -327,14 +340,32 @@ pub fn board_rows(
         form.load(model, info);
     }
     stock_row(ui, form, info, model, action);
+    let profiled = form
+        .stock
+        .and_then(|id| model.stock_item(id))
+        .is_some_and(|item| item.profile.is_some());
     match &info.params {
         PartParams::Board(_) => {
             let response = name_field(ui, "Length", &mut form.length);
             commit_text(ui, form, info, model, action, response);
-            let response = name_field(ui, "Rip width", &mut form.rip);
-            commit_text(ui, form, info, model, action, response);
-            let response = name_field(ui, "Planed thickness", &mut form.planed);
-            commit_text(ui, form, info, model, action, response);
+            if profiled {
+                let response = ui
+                    .add_enabled_ui(false, |ui| name_field(ui, "Rip width", &mut form.rip))
+                    .inner;
+                commit_text(ui, form, info, model, action, response);
+                let response = ui
+                    .add_enabled_ui(false, |ui| {
+                        name_field(ui, "Planed thickness", &mut form.planed)
+                    })
+                    .inner;
+                commit_text(ui, form, info, model, action, response);
+                ui.label("The profile sets the thickness and width.");
+            } else {
+                let response = name_field(ui, "Rip width", &mut form.rip);
+                commit_text(ui, form, info, model, action, response);
+                let response = name_field(ui, "Planed thickness", &mut form.planed);
+                commit_text(ui, form, info, model, action, response);
+            }
             let response = name_field(ui, "Start miter", &mut form.miter[0]);
             commit_text(ui, form, info, model, action, response);
             let response = name_field(ui, "Start bevel", &mut form.bevel[0]);
