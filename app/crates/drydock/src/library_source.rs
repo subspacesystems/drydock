@@ -591,6 +591,7 @@ impl LibrarySource {
             grain,
             material: None,
             source: Some(entry.source(&self.library)),
+            // Skeleton (m19-profile-library): read the `profile` attribute.
             profile: None,
         };
         if !stock_item_is_good(&item) {

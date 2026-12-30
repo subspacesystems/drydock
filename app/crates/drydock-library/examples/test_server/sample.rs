@@ -32,6 +32,9 @@ pub const BLUE_PAINT: &str = "material/paint/blue";
 pub const BRASS: &str = "material/metal/brass";
 pub const PINE_1X4: &str = "stock/us/lumber/1x4-pine";
 pub const PLY_3_4: &str = "stock/us/sheet/ply-3-4";
+/// Trim with a `profile` (m19-profile-library adds the item).
+#[allow(dead_code)]
+pub const BASEBOARD: &str = "stock/us/trim/1x4-pine-baseboard";
 
 /// All ten ids, in id order.
 pub const ALL_IDS: [&str; 10] = [

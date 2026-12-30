@@ -208,7 +208,7 @@ fn the_catalog_lists_every_sample_item_once() {
     let kinds = |kind: Kind| items.iter().filter(|i| i.kind == kind).count();
     assert_eq!(kinds(Kind::Component), 3);
     assert_eq!(kinds(Kind::Material), 5);
-    assert_eq!(kinds(Kind::Stock), 2);
+    assert_eq!(kinds(Kind::Stock), 3);
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn search_kind_and_category_filters_work() {
             ..CatalogQuery::default()
         },
     );
-    assert_eq!(ids(&stock), [PINE_1X4, PLY_3_4]);
+    assert_eq!(ids(&stock), [PINE_1X4, PLY_3_4, BASEBOARD]);
     let none = all(
         &client,
         CatalogQuery {
@@ -386,6 +386,31 @@ fn stock_has_a_board_and_a_sheet() {
     );
     assert!(!sheet.attributes.contains_key("lengths_m"));
     assert!(!sheet.attributes.contains_key("width_m"));
+}
+
+#[test]
+fn stock_has_trim_with_a_shaped_profile() {
+    let server = server::TestServer::start(0).unwrap();
+    let client = client(&server);
+    let trim = client.item(&id(BASEBOARD)).unwrap().version;
+    assert_eq!(trim.kind, Kind::Stock);
+    assert!(trim.attributes["nominal"].as_str().is_some());
+    assert!(!trim.attributes["lengths_m"].as_array().unwrap().is_empty());
+    let width = trim.attributes["width_m"].as_f64().unwrap();
+    let thickness = trim.attributes["thickness_m"].as_f64().unwrap();
+    let points: Vec<glam::DVec2> = trim.attributes["profile"]
+        .as_array()
+        .expect("a profile")
+        .iter()
+        .map(|point| {
+            let xy = numbers(point, 2);
+            glam::DVec2::new(xy[0], xy[1])
+        })
+        .collect();
+    assert!(points.len() > 4, "a moulded outline, not a rectangle");
+    assert!(drydock_kernel::stock_items::profile_is_good(
+        &points, width, thickness
+    ));
 }
 
 #[test]
