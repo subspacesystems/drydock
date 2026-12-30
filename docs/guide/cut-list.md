@@ -16,10 +16,18 @@ Tick Selection only to count just what is selected. The box needs something sele
 
 The materials list says what to buy. Its table has six columns: Material, Stock, Thickness, Sheet size, Amount and Unit.
 
-Parts made from a sheet stock item are counted in sheets of that item, one row per sheet item, whatever the parts are painted: the row shows the item's material, its name, its thickness and its sheet size. The count is the parts' total area divided by the sheet's area, rounded up. That count is a minimum, not a layout; it does not pack the parts onto sheets.
+Parts made from a sheet stock item are counted in sheets of that item, one row per sheet item, whatever the parts are painted: the row shows the item's material, its name, its thickness and its sheet size. The count is the parts' total area divided by the sheet's area, rounded up. That count is only an area minimum; Cut layout is where the parts are packed onto boards and sheets.
 
 Every other part, made from a board stock item or from no stock item at all, is counted in board feet of its modeled size, one row per material, so no allowance is made for waste. Parts with no material are counted under No material.
 
 If a part is larger than its sheet in both orientations, it is left out of the count and a warning row names it.
 
 A material is only a look: it has no Board or Sheet setting, so one material can be used for boards and sheets alike. Whether a part is counted in sheets comes from the stock item it is made from; see [stock](stock.md). Files saved by earlier versions, where a material could be set to Sheet, open as before, but that setting is ignored: make the parts from a sheet stock item to count them in sheets.
+
+## Cut layout
+
+Press Cut layout... in the Cut List window to open the Cut layout window. It shows the cut list as a diagram of every board and sheet, with the parts drawn to scale on each one, what to buy for every stock item, how much of the stock is waste (`Waste: N%`), and the parts that have no place under `Not placed`. A board item sold in lengths says how many boards to buy and at what length; a board item with no lengths says the total length to buy; a sheet item lists each sheet size and how many to buy.
+
+Boards are only crosscut: parts sit along the board's length, one after another. Sheets use edge-to-edge cuts: parts are packed into rectangles on the sheet and follow its grain; a panel's longer side counts as its grain direction. Parts that cannot be placed are listed with a reason: no stock item, thicker than its stock, only fits across the grain, no room after the edge trim, or bigger than its stock.
+
+The Saw kerf and Edge trim boxes at the top of the window set the saw cut width and the amount trimmed from the edges before cutting. They are kept by the app, not in the model file, so they do not change the model's format. Enter a length and press Enter or click away to apply it.

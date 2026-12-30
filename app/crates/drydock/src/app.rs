@@ -16,6 +16,7 @@ use drydock::clearance_offset::selected_instances;
 use drydock::components_panel::ComponentsPanel;
 use drydock::cursor_set;
 use drydock::cutlist_ui::CutListDialog;
+use drydock::cutplan_ui::{self, CutLayoutDialog};
 use drydock::dock::{self, DockLayout, PanelId, StackRow};
 use drydock::document::{Document, resolve_texture_path};
 use drydock::editor::{Editor, Viewport as EditorViewport};
@@ -86,6 +87,8 @@ pub struct App {
     model_info_open: bool,
     /// The Tools > Cut List window.
     cut_list: CutListDialog,
+    /// The Cut layout window.
+    cut_layout: CutLayoutDialog,
     stock: StockDialog,
     /// The Tools > Library window.
     library: LibraryPanel,
@@ -261,6 +264,9 @@ impl App {
             about_open,
             model_info_open: false,
             cut_list: CutListDialog::default(),
+            cut_layout: CutLayoutDialog::new(cutplan_ui::settings_file(|name| {
+                std::env::var_os(name)
+            })),
             stock: StockDialog::default(),
             library: LibraryPanel::new(None),
             library_hint,

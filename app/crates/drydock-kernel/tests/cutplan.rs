@@ -131,6 +131,14 @@ fn boards_are_filled_better_than_first_fit() {
 }
 
 #[test]
+fn equal_totals_take_the_fewest_boards() {
+    // Three 8 ft boards or two of 12 ft: 24 ft either way.
+    let rows = [stick(48.0, 6)];
+    let plan = plan_one(&rows, LUMBER, &lumber(&[96.0, 144.0]), allow(0.0, 0.0));
+    assert_eq!(boards(&plan), [144, 144]);
+}
+
+#[test]
 fn an_item_with_no_lengths_gives_one_board_of_the_length_needed() {
     let rows = [stick(200.0, 2), stick(30.0, 1)];
     let plan = plan_one(&rows, LUMBER, &lumber(&[]), allow(0.125, 0.5));
@@ -248,6 +256,23 @@ fn mixed_panels_share_one_full_sheet() {
         panel(23.875, 17.875, 4),
     ];
     let plan = plan_one(&rows, PLY, &plywood(Grain::Length), allow(0.125, 0.0));
+    assert_eq!(sheets(&plan), 1);
+}
+
+#[test]
+fn parts_that_fill_a_sheet_exactly_take_one() {
+    // No kerf and no waste: the areas add up to the sheet's, give or take rounding.
+    let sizes = [
+        (18.0, 12.0),
+        (41.0, 31.0),
+        (55.0, 30.0),
+        (17.0, 11.0),
+        (30.0, 17.0),
+        (27.0, 18.0),
+        (18.0, 16.0),
+    ];
+    let rows = sizes.map(|(length, width)| panel(length, width, 1));
+    let plan = plan_one(&rows, PLY, &plywood(Grain::None), allow(0.0, 0.0));
     assert_eq!(sheets(&plan), 1);
 }
 

@@ -69,9 +69,26 @@ impl App {
             .and_then(|document| document.kernel.as_ref());
         let event =
             tool_windows::cut_list_window(ctx, &mut self.cut_list, self.editor.as_ref(), model);
-        if event == CutListEvent::SaveCsv {
-            self.open_csv_save_dialog();
+        match event {
+            CutListEvent::None => {}
+            CutListEvent::SaveCsv => self.open_csv_save_dialog(),
+            CutListEvent::CutLayout => self.cut_layout.open = model.is_some(),
         }
+    }
+
+    fn cut_layout_window(&mut self, ctx: &egui::Context) {
+        let model = self
+            .model
+            .as_ref()
+            .and_then(|document| document.kernel.as_ref());
+        let selection_only = self.cut_list.selection_only;
+        tool_windows::cut_layout_window(
+            ctx,
+            &mut self.cut_layout,
+            selection_only,
+            self.editor.as_ref(),
+            model,
+        );
     }
 
     /// The Stock window; the table is made again every frame it shows, so it follows edits.
@@ -589,6 +606,7 @@ impl App {
     ) {
         self.print_setup_window(ctx, frame);
         self.cut_list_window(ctx);
+        self.cut_layout_window(ctx);
         self.stock_window(ctx, frame);
         self.library_window(ctx, frame);
         self.board_options_window(ctx);
