@@ -182,6 +182,8 @@ mod t_stock_cutlist;
 mod t_stock_items;
 #[path = "stock_items_format.rs"]
 mod t_stock_items_format;
+#[path = "stock_profile.rs"]
+mod t_stock_profile;
 #[path = "sun.rs"]
 mod t_sun;
 #[path = "sun_calendar.rs"]

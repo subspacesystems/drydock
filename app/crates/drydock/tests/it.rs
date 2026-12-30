@@ -470,6 +470,8 @@ mod t_status;
 mod t_status_hint;
 #[path = "stock_field_ui.rs"]
 mod t_stock_field_ui;
+#[path = "stock_profile_ui.rs"]
+mod t_stock_profile_ui;
 #[path = "stock_ui.rs"]
 mod t_stock_ui;
 #[path = "sun_windows.rs"]

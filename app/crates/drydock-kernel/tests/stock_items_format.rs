@@ -412,6 +412,7 @@ fn item() -> impl Strategy<Value = StockItem> {
                 grain,
                 material: painted.then_some(MaterialId(0)),
                 source: source.map(|s| Source::new("official", &s, "1")),
+                profile: None,
             },
         )
 }

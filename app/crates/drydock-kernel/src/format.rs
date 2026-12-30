@@ -32,7 +32,7 @@ use crate::topology::{
 use crate::units::{LengthFormat, Unit};
 
 /// The version this code writes, and the newest it reads.
-pub const FORMAT_VERSION: u32 = 11;
+pub const FORMAT_VERSION: u32 = 12;
 
 /// Why a model can't be written. Nothing was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -333,13 +333,16 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
     let has_background = model.background() != Background::default();
     let has_meta = !model.meta().is_empty();
     let has_stock = model.stock_items().next().is_some();
+    let has_profile = model.stock_items().any(|(_, item)| item.profile.is_some());
     let has_library_texture = model.materials().any(|(_, material)| {
         material
             .texture
             .as_ref()
             .is_some_and(|texture| texture.blob.is_some())
     });
-    let version = if has_library_texture {
+    let version = if has_profile {
+        12
+    } else if has_library_texture {
         11
     } else if has_meta || has_stock {
         10
@@ -513,6 +516,18 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
         if let Some(source) = &item.source {
             out.push_str(&format!("source stock {} ", id.0));
             write_source(&mut out, source);
+        }
+        if let Some(profile) = &item.profile {
+            out.push_str(&format!("stockprofile {} ", id.0));
+            for (index, point) in profile.iter().enumerate() {
+                check_finite(point.x)?;
+                check_finite(point.y)?;
+                if index > 0 {
+                    out.push(' ');
+                }
+                out.push_str(&format!("{} {}", point.x, point.y));
+            }
+            out.push('\n');
         }
     }
 
@@ -1043,6 +1058,7 @@ impl Reader {
                     grain,
                     material,
                     source: None,
+                    profile: None,
                 }
             }
             "sheet" => {
@@ -1062,12 +1078,42 @@ impl Reader {
                     grain,
                     material,
                     source: None,
+                    profile: None,
                 }
             }
             _ => return Err(ReadErrorKind::BadField),
         };
         self.model
             .apply(&ModelRecord::Stock(StockRecord::AddStock(id, item)))
+            .map_err(rejected)?;
+        Ok(false)
+    }
+
+    fn read_stockprofile(&mut self, tokens: &[Token]) -> Result<bool, ReadErrorKind> {
+        self.check_version(12)?;
+        if tokens.len() < 8 {
+            return Err(ReadErrorKind::BadField);
+        }
+        let id = StockId(parse_u64(&tokens[1])?);
+        let coords = &tokens[2..];
+        if !coords.len().is_multiple_of(2) {
+            return Err(ReadErrorKind::BadField);
+        }
+        let mut points = Vec::with_capacity(coords.len() / 2);
+        for pair in coords.as_chunks::<2>().0 {
+            points.push(DVec2::new(parse_f64(&pair[0])?, parse_f64(&pair[1])?));
+        }
+        let Some(item) = self.model.stock_item(id) else {
+            return Err(rejected(ModelError::MissingStock(id)));
+        };
+        if item.profile.is_some() {
+            return Err(ReadErrorKind::BadField);
+        }
+        let from = item.clone();
+        let mut to = from.clone();
+        to.profile = Some(points);
+        self.model
+            .apply(&ModelRecord::Stock(StockRecord::SetStock { id, from, to }))
             .map_err(rejected)?;
         Ok(false)
     }
@@ -1611,6 +1657,7 @@ fn apply_line(state: &mut Reader, tokens: &[Token]) -> Result<bool, ReadErrorKin
         "source" => state.read_source(tokens),
         "attr" => state.read_attr(tokens),
         "stockitem" => state.read_stockitem(tokens),
+        "stockprofile" => state.read_stockprofile(tokens),
         "madefrom" => state.read_madefrom(tokens),
         "board" | "panel" => state.read_board(tokens),
         "definition" => state.read_definition(tokens),

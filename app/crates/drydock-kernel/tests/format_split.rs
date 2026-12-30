@@ -13,13 +13,14 @@ use drydock_kernel::topology::*;
 
 const SOURCE: &str = include_str!("../src/format.rs");
 
-const READERS: [&str; 24] = [
+const READERS: [&str; 25] = [
     "read_end",
     "read_material",
     "read_stock",
     "read_source",
     "read_attr",
     "read_stockitem",
+    "read_stockprofile",
     "read_madefrom",
     "read_board",
     "read_definition",

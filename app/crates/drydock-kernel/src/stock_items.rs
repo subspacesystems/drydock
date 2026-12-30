@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 
 use crate::board::{
     EndCut, PartParams, board_corners, board_size_for_item, params_match, restock_params,
@@ -27,6 +27,12 @@ pub struct StockId(pub u64);
 
 /// Most standard lengths a board item may list.
 pub const MAX_STOCK_LENGTHS: usize = 64;
+/// Fewest points a profile may have.
+pub const MIN_PROFILE_POINTS: usize = 3;
+/// Most points a profile may have.
+pub const MAX_PROFILE_POINTS: usize = 128;
+/// The distance in meters within which profile points and edges count as touching.
+pub const PROFILE_TOLERANCE: f64 = 1e-6;
 
 /// Which way the grain runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +80,10 @@ pub struct StockItem {
     pub material: Option<MaterialId>,
     /// The library item it was added from.
     pub source: Option<Source>,
+    /// A board item's cross-section, `None` for a plain rectangle: `[x, y]` points in meters,
+    /// `x` across the width, `y` through the thickness with `y = 0` the back face,
+    /// counter-clockwise and implicitly closed (`profile_is_good`).
+    pub profile: Option<Vec<DVec2>>,
 }
 
 impl StockItem {
@@ -91,6 +101,7 @@ impl StockItem {
             grain: Grain::Length,
             material: None,
             source: None,
+            profile: None,
         }
     }
 
@@ -105,6 +116,7 @@ impl StockItem {
             grain: Grain::Length,
             material: None,
             source: None,
+            profile: None,
         }
     }
 }
@@ -129,10 +141,110 @@ pub fn unique_stock_name(model: &Model, base: &str) -> String {
     }
 }
 
+fn point_segment_dist_sq(p: DVec2, a: DVec2, b: DVec2) -> f64 {
+    let ab = b - a;
+    let len_sq = ab.length_squared();
+    if len_sq == 0.0 {
+        return (p - a).length_squared();
+    }
+    let t = ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0);
+    (p - (a + ab * t)).length_squared()
+}
+
+fn orientation(a: DVec2, b: DVec2, c: DVec2) -> f64 {
+    let ab = b - a;
+    let ac = c - a;
+    ab.x * ac.y - ab.y * ac.x
+}
+
+fn segments_cross(a: DVec2, b: DVec2, c: DVec2, d: DVec2) -> bool {
+    let ab_c = orientation(a, b, c);
+    let ab_d = orientation(a, b, d);
+    let cd_a = orientation(c, d, a);
+    let cd_b = orientation(c, d, b);
+    ((ab_c > 0.0 && ab_d < 0.0) || (ab_c < 0.0 && ab_d > 0.0))
+        && ((cd_a > 0.0 && cd_b < 0.0) || (cd_a < 0.0 && cd_b > 0.0))
+}
+
+fn segments_touch_or_cross(a: DVec2, b: DVec2, c: DVec2, d: DVec2, tol_sq: f64) -> bool {
+    if segments_cross(a, b, c, d) {
+        return true;
+    }
+    point_segment_dist_sq(a, c, d) <= tol_sq
+        || point_segment_dist_sq(b, c, d) <= tol_sq
+        || point_segment_dist_sq(c, a, b) <= tol_sq
+        || point_segment_dist_sq(d, a, b) <= tol_sq
+}
+
+/// Whether `points` is a good cross-section for a board of `width` x `thickness` meters
+/// (`docs/specs/m19-profile-stock.md`).
+pub fn profile_is_good(points: &[DVec2], width: f64, thickness: f64) -> bool {
+    let tol = PROFILE_TOLERANCE;
+    let tol_sq = tol * tol;
+    let n = points.len();
+    if !(MIN_PROFILE_POINTS..=MAX_PROFILE_POINTS).contains(&n) {
+        return false;
+    }
+    if !points.iter().all(|p| p.x.is_finite() && p.y.is_finite()) {
+        return false;
+    }
+    if points
+        .iter()
+        .any(|p| p.x < -tol || p.x > width + tol || p.y < -tol || p.y > thickness + tol)
+    {
+        return false;
+    }
+    let min_x = points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+    let max_x = points.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+    let min_y = points.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+    let max_y = points.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+    if min_x > tol || max_x < width - tol || min_y > tol || max_y < thickness - tol {
+        return false;
+    }
+    for i in 0..n {
+        let a = points[i];
+        let b = points[(i + 1) % n];
+        if (b - a).length_squared() <= tol_sq {
+            return false;
+        }
+    }
+    for i in 0..n {
+        let a = points[i];
+        let b = points[(i + 1) % n];
+        let c = points[(i + 2) % n];
+        if point_segment_dist_sq(a, b, c) <= tol_sq || point_segment_dist_sq(c, a, b) <= tol_sq {
+            return false;
+        }
+    }
+    for i in 0..n {
+        let a = points[i];
+        let b = points[(i + 1) % n];
+        for j in (i + 1)..n {
+            let c = points[j];
+            let d = points[(j + 1) % n];
+            if i == j || i == (j + 1) % n || (i + 1) % n == j || (i + 1) % n == (j + 1) % n {
+                continue;
+            }
+            if segments_touch_or_cross(a, b, c, d, tol_sq) {
+                return false;
+            }
+        }
+    }
+    let mut area2 = 0.0;
+    for i in 0..n {
+        let a = points[i];
+        let b = points[(i + 1) % n];
+        area2 += a.x * b.y - b.x * a.y;
+    }
+    area2 > 0.0
+}
+
 /// Whether the item's name and sizes are good: the name is not empty and not only
 /// whitespace (`char::is_whitespace`); the thickness, a board's width and each of its lengths,
 /// and a sheet's length and width are finite and > 0; a board lists at most
-/// `MAX_STOCK_LENGTHS` lengths. The nominal, grain, material and source are not looked at.
+/// `MAX_STOCK_LENGTHS` lengths; a profile, if any, is only on a board and
+/// `profile_is_good` for its width and thickness. The nominal, grain, material and source are
+/// not looked at.
 pub fn stock_item_is_good(item: &StockItem) -> bool {
     if item.name.is_empty() || item.name.chars().all(char::is_whitespace) {
         return false;
@@ -146,8 +258,14 @@ pub fn stock_item_is_good(item: &StockItem) -> bool {
             positive(*width)
                 && lengths.len() <= MAX_STOCK_LENGTHS
                 && lengths.iter().all(|length| positive(*length))
+                && item
+                    .profile
+                    .as_deref()
+                    .is_none_or(|points| profile_is_good(points, *width, item.thickness))
         }
-        StockKind::Sheet { length, width } => positive(*length) && positive(*width),
+        StockKind::Sheet { length, width } => {
+            positive(*length) && positive(*width) && item.profile.is_none()
+        }
     }
 }
 
@@ -171,6 +289,8 @@ fn item_checks(model: &Model, item: &StockItem) -> Result<(), ModelError> {
 
 /// One primitive change to the stock items. `Remove*` and `Set*` records carry the old data.
 #[derive(Clone, Debug, PartialEq)]
+// One record per user edit: the size of `SetStock` (two whole items) doesn't matter.
+#[allow(clippy::large_enum_variant)]
 pub enum StockRecord {
     AddStock(StockId, StockItem),
     RemoveStock(StockId, StockItem),

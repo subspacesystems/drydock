@@ -9,10 +9,11 @@
 use drydock_kernel::meta::Source;
 use drydock_kernel::model::{MaterialId, Model};
 use drydock_kernel::stock_items::{
-    Grain, MAX_STOCK_LENGTHS, StockId, StockItem, StockKind, stock_item_is_good,
+    Grain, MAX_STOCK_LENGTHS, StockId, StockItem, StockKind, profile_is_good, stock_item_is_good,
 };
 use drydock_kernel::units::{Unit, meters_per};
 use eframe::egui;
+use glam::DVec2;
 
 use crate::cutlist_ui::{header_suffix, size_cell};
 use crate::dialog::{self, DialogButton, DialogWindow, button_row, field_label};
@@ -50,6 +51,9 @@ pub struct StockForm {
     pub material: Option<MaterialId>,
     /// Kept from the item being edited, so an edit doesn't drop where it came from.
     pub source: Option<Source>,
+    /// The edited item's cross-section, kept as it is (the form has no profile editor). While
+    /// there is one, the thickness and width are read-only.
+    pub profile: Option<Vec<DVec2>>,
 }
 
 /// The default board size of a metric model: 19 x 89 mm.
@@ -80,6 +84,7 @@ impl StockForm {
             grain: Grain::Length,
             material: None,
             source: None,
+            profile: None,
         }
     }
 
@@ -118,6 +123,7 @@ impl StockForm {
         form.grain = item.grain;
         form.material = item.material;
         form.source = item.source.clone();
+        form.profile = item.profile.clone();
         form
     }
 
@@ -149,6 +155,12 @@ impl StockForm {
                 return Some("A board can list at most 64 lengths.");
             }
         }
+        if !self.sheet
+            && let Some(profile) = &self.profile
+            && !profile_is_good(profile, self.width, self.thickness)
+        {
+            return Some("The profile doesn't fit the width and thickness.");
+        }
         None
     }
 
@@ -178,6 +190,11 @@ impl StockForm {
             grain: self.grain,
             material: self.material,
             source: self.source.clone(),
+            profile: if self.sheet {
+                None
+            } else {
+                self.profile.clone()
+            },
         };
         stock_item_is_good(&item).then_some(item)
     }
@@ -382,9 +399,12 @@ pub fn stock_ui(ui: &mut egui::Ui, dialog: &mut StockDialog, model: &Model) -> S
         });
 
         let mut remove_length = None;
-        let length_row = |ui: &mut egui::Ui, text: String, value: &mut f64| {
+        let sizes_enabled = form.profile.is_none();
+        let length_row = |ui: &mut egui::Ui, text: String, value: &mut f64, enabled: bool| {
             let label = ui.label(&text);
-            let response = ui.add(length_drag(value, unit)).labelled_by(label.id);
+            let response = ui
+                .add_enabled(enabled, length_drag(value, unit))
+                .labelled_by(label.id);
             let shown = *value / meters_per(unit);
             ui.ctx().accesskit_node_builder(response.id, |builder| {
                 builder.set_label(format!("{text} {shown}"));
@@ -395,6 +415,7 @@ pub fn stock_ui(ui: &mut egui::Ui, dialog: &mut StockDialog, model: &Model) -> S
                 ui,
                 field_label(&format!("Thickness ({unit_name})")),
                 &mut form.thickness,
+                sizes_enabled,
             );
         });
         ui.horizontal(|ui| {
@@ -402,21 +423,26 @@ pub fn stock_ui(ui: &mut egui::Ui, dialog: &mut StockDialog, model: &Model) -> S
                 ui,
                 field_label(&format!("Width ({unit_name})")),
                 &mut form.width,
+                sizes_enabled,
             );
         });
+        if form.profile.is_some() {
+            ui.label("The profile sets the thickness and width.");
+        }
         if form.sheet {
             ui.horizontal(|ui| {
                 length_row(
                     ui,
                     field_label(&format!("Length ({unit_name})")),
                     &mut form.length,
+                    true,
                 );
             });
         } else {
             for (index, length) in form.lengths.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
                     let text = field_label(&format!("Length {} ({unit_name})", index + 1));
-                    length_row(ui, text, length);
+                    length_row(ui, text, length, true);
                     if ui.button("Remove length").clicked() {
                         remove_length = Some(index);
                     }

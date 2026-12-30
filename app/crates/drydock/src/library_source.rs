@@ -591,6 +591,7 @@ impl LibrarySource {
             grain,
             material: None,
             source: Some(entry.source(&self.library)),
+            profile: None,
         };
         if !stock_item_is_good(&item) {
             return Err(format!("{}: the stock item is not good", entry.title));
