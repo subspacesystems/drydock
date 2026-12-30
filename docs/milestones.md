@@ -23,6 +23,7 @@ In build order. Each milestone ends when every listed task is merged and Tyrel's
 | M16 | Linux packages (deb and rpm) | `.deb` and `.rpm` packages built in CI, installed menu entry and icons, guide under `/usr/share/doc` | M15 |
 | M17 | Tech debt | dead code gone, large files split, duplicates merged, better test coverage, faster large models | M16 |
 | M18 | Mac release: packaging, signing and updates | universal `Drydock.app` in a `.dmg`, signed and notarized, with in-app updates and `.drydock` files opening from Finder | M15 |
+| M19 | Mac menu bar and trim profiles | native macOS menu bar; library stock with an optional `profile` cross-section, drawn by the Board tool | M14, M18 |
 
 MVP = M0 to M5 (all High features).
 
