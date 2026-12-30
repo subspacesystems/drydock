@@ -314,6 +314,7 @@ fn popup_window_window(
     let mut rect: Option<Rect> = None;
     let mut content = Some(content);
     ctx.show_viewport_immediate(viewport_id, builder, |ui, _class| {
+        crate::native_menu::viewport_pass(ui.ctx());
         if ctx.embed_viewports() {
             let first_frame_id = viewport_id.0.with("popup-first-frame");
             if !ctx.data(|data| data.get_temp::<bool>(first_frame_id).unwrap_or(false)) {

@@ -4,7 +4,7 @@ When Drydock opens, you see the main drawing area with menus across the top, too
 
 ## Menus
 
-The menus along the top hold the commands that are not tied to a single click in the drawing area.
+The menus hold the commands that are not tied to a single click in the drawing area. On a Mac they are in the menu bar at the top of the screen, not in the window, and Exit and About are in the Drydock menu.
 
 - **File** starts and finishes your work. Choose New (`Ctrl+N`) for a blank design, Open (`Ctrl+O`) to load one you saved, or Import to bring in another file. Export writes your model out for other uses, Save (`Ctrl+S`) stores it, Save As (`Ctrl+Shift+S`) stores it under a new name, and Exit closes the program.
 - **Edit** handles changes: undo and redo, cut, copy and paste, erase, make group or component, and explode. Undo is the one you will use most while learning.

@@ -53,6 +53,7 @@ pub mod menubar;
 pub mod mesh_export;
 pub mod mesh_import;
 pub mod model_source;
+pub mod native_menu;
 pub mod open_buttons;
 pub mod open_files;
 pub mod overlay;
