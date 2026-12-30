@@ -280,6 +280,8 @@ mod t_library_panel;
 mod t_library_panel_buttons;
 #[path = "library_panel_component_textures.rs"]
 mod t_library_panel_component_textures;
+#[path = "library_profile.rs"]
+mod t_library_profile;
 #[path = "library_repaint.rs"]
 mod t_library_repaint;
 #[path = "library_source.rs"]

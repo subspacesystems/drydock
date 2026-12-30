@@ -29,6 +29,10 @@ With On edge, the width takes the place the thickness has in Flat and the thickn
 
 Boards with the same stock, length and cross-section share one definition, so they are copies of one component and show as one row, with a quantity, in the Cut List. Changing one of a set of boards later makes it a board of its own without touching the others.
 
+## Trim profiles
+
+A stock item from the library can carry a profile, its cross-section. Trim boards of it are that outline drawn along the line, miter and bevel cuts included. Rip width and Planed thickness are off for trim, and the Stock form's Thickness and Width are fixed. There is no profile editor, and the Board tool's preview is the bounding box.
+
 ## The Panel tool
 
 The Panel tool turns a rectangle into a panel of a sheet stock item. Pick it with Tools > Panel, the Panel button in the Drawing toolbar, or `Shift+W`. A small Panel window opens with a Sheet dropdown that lists the sheet items in the model; the one you used last stays picked. If the model has no sheet stock, the window says so and points you to Tools > Stock.

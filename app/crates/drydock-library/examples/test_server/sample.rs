@@ -32,11 +32,13 @@ pub const BLUE_PAINT: &str = "material/paint/blue";
 pub const BRASS: &str = "material/metal/brass";
 pub const PINE_1X4: &str = "stock/us/lumber/1x4-pine";
 pub const PLY_3_4: &str = "stock/us/sheet/ply-3-4";
+/// Trim with a `profile`.
+pub const BASEBOARD: &str = "stock/us/trim/1x4-pine-baseboard";
 
-/// All ten ids, in id order.
-pub const ALL_IDS: [&str; 10] = [
+/// All eleven ids, in id order.
+pub const ALL_IDS: [&str; 11] = [
     ROUND_LEG, SQUARE_LEG, BUTT_HINGE, BRASS, BLUE_PAINT, BIRCH_PLY, PINE, WALNUT, PINE_1X4,
-    PLY_3_4,
+    PLY_3_4, BASEBOARD,
 ];
 
 /// The side of the square wood textures, in pixels.
@@ -982,6 +984,55 @@ pub fn build(root: &str) -> FakeServer {
         Some("us"),
         sheet_files,
         sheet,
+    );
+
+    let baseboard_files = add_files(
+        &server,
+        [(
+            "thumb.png".to_owned(),
+            stock_thumb(
+                [0.4, 3.5 * INCH, 0.5625 * INCH],
+                wood_average(pine_pixel, &PINE_AVG),
+            ),
+        )],
+    );
+    let baseboard_width = 3.5 * INCH;
+    let baseboard_thickness = 0.5625 * INCH;
+    let mut baseboard = Map::new();
+    baseboard.insert("nominal".to_owned(), json!("1x4"));
+    baseboard.insert("thickness_m".to_owned(), json!(baseboard_thickness));
+    baseboard.insert("width_m".to_owned(), json!(baseboard_width));
+    baseboard.insert(
+        "lengths_m".to_owned(),
+        json!([6.0 * 12.0 * INCH, 8.0 * 12.0 * INCH, 10.0 * 12.0 * INCH]),
+    );
+    baseboard.insert("grain".to_owned(), json!("length"));
+    baseboard.insert("default_material".to_owned(), json!(PINE));
+    baseboard.insert(
+        "profile".to_owned(),
+        json!([
+            [0.0, 0.0],
+            [baseboard_width, 0.0],
+            [baseboard_width, 0.30 * baseboard_thickness],
+            [baseboard_width - 0.006, baseboard_thickness],
+            [0.72 * baseboard_width, baseboard_thickness],
+            [0.72 * baseboard_width, 0.92 * baseboard_thickness],
+            [0.62 * baseboard_width, 0.92 * baseboard_thickness],
+            [0.56 * baseboard_width, 0.78 * baseboard_thickness],
+            [0.0, 0.78 * baseboard_thickness],
+        ]),
+    );
+    add_item(
+        &server,
+        BASEBOARD,
+        Kind::Stock,
+        "1x4 pine baseboard",
+        "A nominal 1x4 pine baseboard with a moulded face, in 6, 8 and 10 foot lengths.",
+        &["lumber", "pine", "trim", "baseboard"],
+        "Trim",
+        Some("us"),
+        baseboard_files,
+        baseboard,
     );
 
     server

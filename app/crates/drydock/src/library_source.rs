@@ -312,6 +312,24 @@ fn number_list(value: &Value, title: &str) -> Result<Vec<f64>, String> {
         .collect()
 }
 
+fn profile_list(value: &Value, title: &str) -> Result<Vec<DVec2>, String> {
+    let error = || format!("{title}: the profile is not a list of [x, y] points");
+    value
+        .as_array()
+        .ok_or_else(error)?
+        .iter()
+        .map(|point| {
+            let pair = point
+                .as_array()
+                .filter(|pair| pair.len() == 2)
+                .ok_or_else(error)?;
+            let x = pair[0].as_f64().ok_or_else(error)?;
+            let y = pair[1].as_f64().ok_or_else(error)?;
+            Ok(DVec2::new(x, y))
+        })
+        .collect()
+}
+
 impl LibrarySource {
     /// `client` is the cached client for the library with id `library` (the id that goes into
     /// `source` records); `app_version` is the running Drydock's, for items whose versions need
@@ -583,6 +601,10 @@ impl LibrarySource {
             }
         };
 
+        let profile = match present(attributes, "profile") {
+            Some(value) => Some(profile_list(value, &entry.title)?),
+            None => None,
+        };
         let item = StockItem {
             name: entry.title.clone(),
             nominal,
@@ -591,7 +613,7 @@ impl LibrarySource {
             grain,
             material: None,
             source: Some(entry.source(&self.library)),
-            profile: None,
+            profile,
         };
         if !stock_item_is_good(&item) {
             return Err(format!("{}: the stock item is not good", entry.title));

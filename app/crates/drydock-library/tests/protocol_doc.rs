@@ -39,6 +39,20 @@ fn stock_attributes_rules() {
 }
 
 #[test]
+fn stock_profile_rules() {
+    must_contain(&[
+        "`profile` is optional and for lumber only",
+        "3 to 128 `[x, y]` points in meters",
+        "`y = 0` is the back face",
+        "counter-clockwise",
+        "the first point is not repeated at the end",
+        "reaches all four sides",
+        "more than 1e-5 m apart",
+        "`stock/us/trim/1x4-pine-baseboard`",
+    ]);
+}
+
+#[test]
 fn blob_status_codes() {
     must_contain(&[
         "`307`",
