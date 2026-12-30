@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::menu_model::MenuModel;
 use crate::native_menu::{
-    self, Change, Chord, NativeContext, NativeEntry, NativeMenu, NativeMenuBar,
+    self, Change, Chord, NativeContext, NativeEntry, NativeMenu, NativeMenuBar, escape_ampersands,
 };
 use eframe::egui;
 use muda::accelerator::{Accelerator, Code, Modifiers};
@@ -93,7 +93,7 @@ fn accelerator(chord: &Chord) -> Option<Accelerator> {
 }
 
 fn build_submenu(spec: &NativeMenu, items: &mut HashMap<String, ItemHandle>) -> Option<Submenu> {
-    let submenu = Submenu::with_id(spec.id.clone(), spec.title.clone(), true);
+    let submenu = Submenu::with_id(spec.id.clone(), escape_ampersands(&spec.title), true);
     for entry in &spec.entries {
         match entry {
             NativeEntry::Separator => {
@@ -101,7 +101,7 @@ fn build_submenu(spec: &NativeMenu, items: &mut HashMap<String, ItemHandle>) -> 
                 submenu.append(&separator).ok()?;
             }
             NativeEntry::Hide(label) => {
-                let hide = PredefinedMenuItem::hide(Some(label.as_str()));
+                let hide = PredefinedMenuItem::hide(Some(escape_ampersands(label).as_str()));
                 submenu.append(&hide).ok()?;
             }
             NativeEntry::Submenu(child) => {
@@ -111,6 +111,8 @@ fn build_submenu(spec: &NativeMenu, items: &mut HashMap<String, ItemHandle>) -> 
             NativeEntry::Item(item) => {
                 let accel = item.accelerator.as_ref().and_then(accelerator);
                 if let Some(checked) = item.checked {
+                    // The label stays unescaped: `muda` shows a new `CheckMenuItem`'s text as
+                    // given, so doubling `&` here would make it show `&&`.
                     let check = CheckMenuItem::with_id(
                         item.id.clone(),
                         &item.label,
@@ -121,8 +123,12 @@ fn build_submenu(spec: &NativeMenu, items: &mut HashMap<String, ItemHandle>) -> 
                     submenu.append(&check).ok()?;
                     items.insert(item.id.clone(), ItemHandle::Check(check));
                 } else {
-                    let normal =
-                        MenuItem::with_id(item.id.clone(), &item.label, item.enabled, accel);
+                    let normal = MenuItem::with_id(
+                        item.id.clone(),
+                        escape_ampersands(&item.label),
+                        item.enabled,
+                        accel,
+                    );
                     submenu.append(&normal).ok()?;
                     items.insert(item.id.clone(), ItemHandle::Normal(normal));
                 }
@@ -217,11 +223,11 @@ impl NativeAppMenu {
         for change in changes {
             match self.items.get(&change.id) {
                 Some(ItemHandle::Normal(item)) => {
-                    item.set_text(&change.label);
+                    item.set_text(escape_ampersands(&change.label));
                     item.set_enabled(change.enabled);
                 }
                 Some(ItemHandle::Check(item)) => {
-                    item.set_text(&change.label);
+                    item.set_text(escape_ampersands(&change.label));
                     item.set_enabled(change.enabled);
                     if let Some(checked) = change.checked {
                         item.set_checked(checked);
