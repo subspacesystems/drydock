@@ -164,6 +164,83 @@ fn the_page_is_self_contained_html_for_landscape_printing() {
     }
 }
 
+/// The `[top, right, bottom, left]` margins the page's printed style gives `selector`, starting
+/// from the browser's `default`. Rules for the screen only are left out.
+fn printed_margins(html: &str, selector: &str, default: [&str; 4]) -> [String; 4] {
+    let mut css = blocks(html, "<style>", "</style>").concat();
+    while let Some(start) = css.find("@media screen") {
+        let mut depth = 0;
+        let end = css[start..].char_indices().find_map(|(at, c)| {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(start + at + 1);
+                    }
+                }
+                _ => {}
+            }
+            None
+        });
+        css.replace_range(start..end.expect("a closed @media block"), "");
+    }
+    let mut margins = default.map(str::to_owned);
+    for rule in css.split('}') {
+        let Some((selectors, declarations)) = rule.split_once('{') else {
+            continue;
+        };
+        if !selectors.split(',').any(|s| s.trim() == selector) {
+            continue;
+        }
+        for declaration in declarations.split(';') {
+            let Some((property, value)) = declaration.split_once(':') else {
+                continue;
+            };
+            let values: Vec<&str> = value.split_whitespace().collect();
+            let side = match property.trim() {
+                "margin" => {
+                    let order: [usize; 4] = match values.len() {
+                        1 => [0, 0, 0, 0],
+                        2 => [0, 1, 0, 1],
+                        3 => [0, 1, 2, 1],
+                        _ => [0, 1, 2, 3],
+                    };
+                    margins = order.map(|i| values[i].to_owned());
+                    continue;
+                }
+                "margin-top" => 0,
+                "margin-right" => 1,
+                "margin-bottom" => 2,
+                "margin-left" => 3,
+                _ => continue,
+            };
+            margins[side] = values[0].to_owned();
+        }
+    }
+    margins
+}
+
+#[test]
+fn a_full_width_diagram_fits_a_letter_page() {
+    // US Letter landscape less the page's 10 mm margins.
+    const PRINTABLE_MM: f64 = 279.4 - 2.0 * 10.0;
+    const { assert!(PAGE_WIDTH_MM <= PRINTABLE_MM) };
+    let html = page(&view());
+    assert!(html.contains("margin: 10mm"), "{html}");
+    let zero = |length: &str| {
+        length
+            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+            .parse::<f64>()
+            == Ok(0.0)
+    };
+    let body = printed_margins(&html, "body", ["8px"; 4]);
+    assert!(zero(&body[1]) && zero(&body[3]), "body: {body:?}");
+    let figure = printed_margins(&html, "figure", ["1em", "40px", "1em", "40px"]);
+    assert!(zero(&figure[1]) && zero(&figure[3]), "figure: {figure:?}");
+    assert!(!zero(&figure[0]) && !zero(&figure[2]), "figure: {figure:?}");
+}
+
 #[test]
 fn the_allowances_are_written_as_the_window_shows_them() {
     let html = page(&view());
