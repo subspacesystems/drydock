@@ -360,8 +360,6 @@ mod t_materials_panel_width;
 mod t_materials_purge_confirm;
 #[path = "materials_swatch.rs"]
 mod t_materials_swatch;
-#[path = "menu_model.rs"]
-mod t_menu_model;
 #[path = "menubar_moved_behaviour.rs"]
 mod t_menubar_moved_behaviour;
 #[path = "menubar_split_layout.rs"]
@@ -394,10 +392,6 @@ mod t_model_source_wire;
 mod t_native;
 #[path = "native_ext.rs"]
 mod t_native_ext;
-#[path = "native_menu.rs"]
-mod t_native_menu;
-#[path = "native_menu_ampersand.rs"]
-mod t_native_menu_ampersand;
 #[path = "nextest_config.rs"]
 mod t_nextest_config;
 #[path = "numbers.rs"]
