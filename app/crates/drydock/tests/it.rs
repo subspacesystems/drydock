@@ -358,8 +358,6 @@ mod t_materials_panel_width;
 mod t_materials_purge_confirm;
 #[path = "materials_swatch.rs"]
 mod t_materials_swatch;
-#[path = "menu_model.rs"]
-mod t_menu_model;
 #[path = "menubar_moved_behaviour.rs"]
 mod t_menubar_moved_behaviour;
 #[path = "menubar_split_layout.rs"]
