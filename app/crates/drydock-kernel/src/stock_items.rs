@@ -362,7 +362,9 @@ impl Model {
     /// Replace the item; nothing when it is unchanged. Board and panel definitions made from
     /// it follow a new size in the same edit (`docs/specs/m14-board-restock.md`): values that
     /// no longer fit are cut down (`board::restock_params`), definitions whose values come to
-    /// match are merged into the lowest id, and each box is regenerated in place. Errors
+    /// match are merged into the lowest id, and each shape is regenerated in place: corners
+    /// move when the shape keeps its kind (a box, or a profile with as many points), else the
+    /// definition's geometry is replaced (`docs/specs/m19-profile-board.md`). Errors
     /// (nothing changes): `MissingStock`, `BadStockItem`, `BadSource`, `MissingMaterial`;
     /// then `StockInUse` when the kind changes while a board or panel is made from it;
     /// `BadBoard` when some board's values would not fit (end cuts that meet).

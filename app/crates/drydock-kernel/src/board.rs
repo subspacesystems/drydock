@@ -22,10 +22,15 @@
 //! face then leans, but the board still spans x = 0 to x = length (the long-point length),
 //! keeps its 8 corners, 12 edges and 6 faces in the same order, and stays a closed solid
 //! with planar faces.
+//!
+//! A board cut from stock with a profile (`StockItem::profile`, `docs/specs/m19-profile-board.md`)
+//! is that outline extruded along +x instead of a box: profile x is y, profile y is z. With `n`
+//! points it has 2n corners (`profile_corners`), 3n edges and n + 2 faces. It is always the
+//! stock's full width and thickness (no rip width or planed thickness).
 
 use std::collections::BTreeMap;
 
-use glam::{DMat4, DVec3};
+use glam::{DMat4, DVec2, DVec3};
 
 use crate::component::unique_definition_name;
 use crate::geom::LINEAR_TOL;
@@ -49,7 +54,8 @@ pub const END_ANGLE_TOL: f64 = 1e-6;
 /// The end face is the plane through the end's long point that leans by `miter` about the
 /// thickness axis (z) and by `bevel` about the width axis (y). Measured inward from the end's
 /// long point along x, the cut takes away `inset(y, z) = tan(miter)·y + tan(bevel)·z` less
-/// its smallest value over the four corners of the cross-section (so the least inset is 0):
+/// its smallest value over the corners of the cross-section (so the least inset is 0; the
+/// four corners of a box, the points of a profile):
 /// a positive miter makes the end shorter along the back face (y = width), a
 /// negative one along the front face (y = 0); a positive bevel makes it shorter along the
 /// top face (z = thickness), a negative one along the bottom (z = 0). The same rule holds at
@@ -248,6 +254,17 @@ pub fn board_corners(size: DVec3, ends: &[EndCut; 2]) -> [DVec3; 8] {
     corners
 }
 
+/// The corners of a board of `length` with cross-section `profile` (`StockItem::profile`) and
+/// these end cuts: each profile point at end 0, in the profile's order, then each at end 1.
+/// Point (x, y) is at y = x, z = y; its x is the end's inset there, measured from the long
+/// point (see `EndCut`), so the corners span exactly x = 0 to `length`. Doesn't check the
+/// values.
+pub fn profile_corners(length: f64, profile: &[DVec2], ends: &[EndCut; 2]) -> Vec<DVec3> {
+    // Skeleton (m19-profile-board).
+    let _ = (length, profile, ends);
+    Vec::new()
+}
+
 /// Whether two sets of values describe the same board or panel: the same variant and stock
 /// item, every length within `geom::LINEAR_TOL`, an optional value set on both or on
 /// neither, and a board's end cuts matching (`ends_match`).
@@ -271,7 +288,8 @@ pub fn params_match(a: &PartParams, b: &PartParams) -> bool {
 /// a board's `rip` or `planed` value more than `geom::LINEAR_TOL` bigger than the item's
 /// width or thickness becomes `None` (the full width or thickness); a panel's `length` or
 /// `width` more than `LINEAR_TOL` bigger than the sheet's becomes exactly the sheet's (never
-/// swapped). Everything else, the stock id and end cuts included, stays as given; values of
+/// swapped). When `item` has a profile, a board's `rip` and `planed` values both become
+/// `None`. Everything else, the stock id and end cuts included, stays as given; values of
 /// the wrong kind for `item` come back unchanged. A UI can compare the result with `params`
 /// to tell the user which parts a stock change cuts down.
 pub fn restock_params(params: &PartParams, item: &StockItem) -> PartParams {
@@ -455,7 +473,8 @@ impl Model {
     /// The box the values make: (length, width, thickness) in meters, along x, y and z. A
     /// board's width and thickness are its rip and planed values, or the stock's width and
     /// thickness when unset; a panel's thickness is the sheet's. End cuts don't change it
-    /// (the length is the long-point length). Errors: `MissingStock`; then `BadBoard` when the
+    /// (the length is the long-point length), and nor does a profile. Errors: `MissingStock`;
+    /// then `BadBoard` when a board of profiled stock has a rip or planed value, when the
     /// stock item is the wrong kind or a value breaks its rule (end cuts too: an angle past
     /// `MAX_END_ANGLE`, or cuts that meet).
     pub fn board_size(&self, params: &PartParams) -> Result<DVec3, ModelError> {

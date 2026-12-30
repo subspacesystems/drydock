@@ -444,6 +444,8 @@ mod t_primary_buttons;
 mod t_print_setup;
 #[path = "print_setup_ui.rs"]
 mod t_print_setup_ui;
+#[path = "profile_board_ui.rs"]
+mod t_profile_board_ui;
 #[path = "publish_script.rs"]
 mod t_publish_script;
 #[path = "recent.rs"]

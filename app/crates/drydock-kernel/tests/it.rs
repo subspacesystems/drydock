@@ -138,6 +138,8 @@ mod t_offset_props;
 mod t_paint;
 #[path = "part_stock_material.rs"]
 mod t_part_stock_material;
+#[path = "profile_board.rs"]
+mod t_profile_board;
 #[path = "pushpull.rs"]
 mod t_pushpull;
 #[path = "pushpull_merge.rs"]
