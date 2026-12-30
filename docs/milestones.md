@@ -685,15 +685,18 @@ Done when: every row has merged; in the real window a model with boards and plyw
 
 ## M21: Resize stock with the Scale tool
 
-On a board the Scale tool offers only its length, on a panel its length and width. Dragging sets the stored size (so Entity Info and the cut list agree), snaps to model geometry, and a typed value adds to or takes from the size in the direction of the drag (1.5 with a longer drag adds 1.5" in inches).
+On a board the Scale tool offers only its length, on a panel its length and width. Dragging sets the stored size (so Entity Info and the cut list agree), snaps to model geometry, and a typed value adds to or takes from the size in the direction of the drag (1.5 with a longer drag adds 1.5" in inches). Several boards or panels whose ends line up are resized together from those ends, each by the same distance. In any other selection Scale stretches the box as before, and the stored lengths of the boards in it follow.
 
 | Task | What | After |
 |---|---|---|
 | `m21-stock-resize-kernel` | Kernel: resize a board's length or a panel's length or width from either end, the other end staying put, end cuts kept, stored size updated; property tests | |
+| `m21-stock-ends-kernel` | Kernel: which ends of several boards and panels line up (parallel, in one plane across the length, long points for cut ends), and moving those ends together by one distance in one undo step; property tests | `m21-stock-resize-kernel` |
 | `m21-stock-scale-tool` | Scale tool on one stock part: length (and width) grips only, snapping, typed amounts; guide and README | `m21-stock-resize-kernel` |
-| `m21-stock-scale-stale` | Parts already scaled by hand show their real size in Entity Info, and editing it gives that size; scaling inside a board and Flip inside it ask before making it freeform | `m21-stock-resize-kernel` |
+| `m21-stock-scale-many` | Scale tool on several stock parts: a grip on each side where all their ends line up, snapping and typed amounts as for one part; guide | `m21-stock-ends-kernel`, `m21-stock-scale-tool` |
+| `m21-stock-scale-box` | Box scaling (ends that don't line up, or other things selected too) puts the change along a board's length, or a panel's length and width, into the stored size; property tests | `m21-stock-resize-kernel` |
+| `m21-stock-scale-stale` | Parts already scaled by hand show their real size in Entity Info, and editing it gives that size; scaling inside a board and Flip inside it ask before making it freeform | `m21-stock-scale-box`, `m21-stock-scale-many` |
 
-**Done when:** all rows are merged, and in the real window a board and a panel are resized by dragging to a line and by typing, with Entity Info and the cut list showing the new size.
+**Done when:** all rows are merged, and in the real window a board, a panel and several boards with aligned ends are resized by dragging to a line and by typing, and boards with unaligned ends are box-scaled, with Entity Info and the cut list showing the new sizes each time.
 
 ## M22: Snapping
 
