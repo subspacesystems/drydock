@@ -311,6 +311,54 @@ pub fn centered_position(root_outer: egui::Rect, size: Vec2) -> egui::Pos2 {
     )
 }
 
+/// How far, in points, a dialog window may be from where it was last placed and still count
+/// as not moved by the user (window decorations shift it a little).
+pub const MOVE_SLACK: f32 = 48.0;
+
+/// The height one pass of a real-window dialog asks for. `content_height` is what the pass
+/// measured (panel margins included), `None` when the pass did not draw the content; such a
+/// pass asks for nothing. A dialog that is already `scrolling` gets the full allowed height,
+/// `monitor_height - SCREEN_MARGIN`, whatever it measured.
+/// `docs/specs/m20-dialog-fit-tall.md`.
+pub fn pass_fit(
+    content_height: Option<f32>,
+    scrolling: bool,
+    monitor_height: Option<f32>,
+) -> Option<DialogFit> {
+    let content_height = content_height?;
+    if scrolling {
+        return Some(match monitor_height {
+            Some(monitor_height) if monitor_height > SCREEN_MARGIN => DialogFit {
+                height: monitor_height - SCREEN_MARGIN,
+                scroll: true,
+            },
+            _ => DialogFit {
+                height: content_height.max(0.0),
+                scroll: true,
+            },
+        });
+    }
+    Some(fit_height(content_height, monitor_height))
+}
+
+/// Where a dialog last placed at `placed` and now reported at `at` goes when it takes `size`:
+/// centred over `root_outer` again, or `None` to leave it where it is (the user moved it, or
+/// `root_outer` is unknown). `docs/specs/m20-dialog-fit-tall.md`.
+pub fn refit_position(
+    root_outer: Option<egui::Rect>,
+    placed: egui::Pos2,
+    at: Option<egui::Pos2>,
+    size: Vec2,
+) -> Option<egui::Pos2> {
+    let root_outer = root_outer?;
+    if let Some(at) = at
+        && (at - placed).length() > MOVE_SLACK
+    {
+        return None;
+    }
+    Some(centered_position(root_outer, size))
+}
+
 /// Where the dialog window `viewport_id` of `size` was first placed: the stored position if
 /// there is one; else, when `root_outer` (the main window's outer rectangle) is known, its
 /// [`centered_position`], which is stored in `ctx` temp data under `viewport_id` and returned;
@@ -427,8 +475,10 @@ fn dialog_window_impl(
     content: impl FnOnce(&mut egui::Ui),
 ) {
     let viewport_id = dialog_viewport_id(window.title);
+    let scroll_id = viewport_id.0.with("dialog-fit-scroll");
     if !*open {
         forget_opening_position(ctx, viewport_id);
+        ctx.data_mut(|data| data.remove_temp::<bool>(scroll_id));
         return;
     }
     let mut content = Some(content);
@@ -493,6 +543,18 @@ fn dialog_window_impl(
             });
         }
 
+        // A new opening starts fresh: the dialog closed in between, however it closed, even
+        // when the caller stopped calling it while it was closed. A call that does not follow
+        // the last one (or the same frame) is a new opening.
+        let last_frame_id = viewport_id.0.with("dialog-last-frame");
+        let frame_nr = ctx.cumulative_frame_nr();
+        let last_frame = ctx.data_mut(|data| *data.get_temp_mut_or(last_frame_id, 0u64));
+        if last_frame != frame_nr && last_frame + 1 != frame_nr {
+            ctx.data_mut(|data| data.remove_temp::<bool>(scroll_id));
+            forget_opening_position(ctx, viewport_id);
+        }
+        ctx.data_mut(|data| data.insert_temp(last_frame_id, frame_nr));
+
         let root_outer = ctx.input(|i| i.viewport().outer_rect);
         let mut builder = crate::window_icon::with_app_identity(
             egui::ViewportBuilder::default()
@@ -505,8 +567,8 @@ fn dialog_window_impl(
         if let Some(position) = opening_position(ctx, viewport_id, root_outer, window.size) {
             builder = builder.with_position(position);
         }
-        let scroll_id = viewport_id.0.with("dialog-fit-scroll");
         let mut scroll = ctx.data_mut(|data| *data.get_temp_mut_or(scroll_id, false));
+        let mut drew_content = false;
         ctx.show_viewport_immediate(viewport_id, builder, |ui, _class| {
             crate::native_menu::viewport_pass(ui.ctx());
             let monitor = ui.input(|input| input.viewport().monitor_size);
@@ -523,6 +585,7 @@ fn dialog_window_impl(
                         .show(ui, |ui| {
                             if let Some(content) = content.take() {
                                 content(ui);
+                                drew_content = true;
                             }
                         })
                         .content_size
@@ -539,6 +602,7 @@ fn dialog_window_impl(
                     ui.scope_builder(egui::UiBuilder::new().max_rect(max_rect), |ui| {
                         if let Some(content) = content.take() {
                             content(ui);
+                            drew_content = true;
                         }
                     })
                     .response
@@ -546,26 +610,57 @@ fn dialog_window_impl(
                     .size()
                 }
             });
-            let content_height = panel.inner.y + margin_height;
-            let fit = fit_height(content_height, monitor_height);
-            if fit.scroll && !scroll {
-                scroll = true;
-                ctx.data_mut(|data| data.insert_temp(scroll_id, true));
-                ctx.request_repaint();
-            }
-            let target_width = if width_fit {
-                fit_width(panel.inner.x + margin_width, window.size.x, monitor_width)
+            // egui can run a second pass in the same frame, which draws nothing; such a
+            // pass sends no resize and asks for a repaint, so the content is drawn next.
+            let fit = pass_fit(
+                drew_content.then_some(panel.inner.y + margin_height),
+                scroll,
+                monitor_height,
+            );
+            if let Some(fit) = fit {
+                if fit.scroll && !scroll {
+                    scroll = true;
+                    ctx.data_mut(|data| data.insert_temp(scroll_id, true));
+                    ctx.request_repaint();
+                }
+                let target_width = if width_fit {
+                    fit_width(panel.inner.x + margin_width, window.size.x, monitor_width)
+                } else {
+                    window.size.x
+                };
+                let current = ui
+                    .input(|input| input.viewport().inner_rect)
+                    .map_or(window.size, |rect| rect.size());
+                if needs_resize(current.y, fit.height) || needs_resize(current.x, target_width) {
+                    let new_size = egui::vec2(target_width, fit.height);
+                    // A dialog that grows taller than the height it first centred for is
+                    // centred again over the main window for the new size, unless the user
+                    // moved it; the viewport builder carries it from the next frame.
+                    if fit.height > window.size.y {
+                        let at = ui
+                            .input(|input| input.viewport().outer_rect)
+                            .map(|rect| rect.min);
+                        let opening_id = viewport_id.0.with("dialog-opening-position");
+                        let placed = ctx
+                            .data(|data| data.get_temp::<egui::Pos2>(opening_id))
+                            .or(at)
+                            .unwrap_or(egui::Pos2::NAN);
+                        if let Some(position) = refit_position(
+                            ctx.input(|i| i.viewport().outer_rect),
+                            placed,
+                            at,
+                            new_size,
+                        ) {
+                            ctx.data_mut(|data| data.insert_temp(opening_id, position));
+                        }
+                    }
+                    ctx.send_viewport_cmd_to(
+                        viewport_id,
+                        egui::ViewportCommand::InnerSize(new_size),
+                    );
+                    ctx.request_repaint();
+                }
             } else {
-                window.size.x
-            };
-            let current = ui
-                .input(|input| input.viewport().inner_rect)
-                .map_or(window.size, |rect| rect.size());
-            if needs_resize(current.y, fit.height) || needs_resize(current.x, target_width) {
-                ctx.send_viewport_cmd_to(
-                    viewport_id,
-                    egui::ViewportCommand::InnerSize(egui::vec2(target_width, fit.height)),
-                );
                 ctx.request_repaint();
             }
             if ui.input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape)) {
@@ -580,6 +675,7 @@ fn dialog_window_impl(
 
     if close {
         forget_opening_position(ctx, viewport_id);
+        ctx.data_mut(|data| data.remove_temp::<bool>(scroll_id));
         *open = false;
     }
 }
