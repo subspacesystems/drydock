@@ -90,6 +90,8 @@ mod t_dialog_fit_width;
 mod t_dialog_keep_position;
 #[path = "dialog_print_toolbars.rs"]
 mod t_dialog_print_toolbars;
+#[path = "dialog_refit.rs"]
+mod t_dialog_refit;
 #[path = "dialogs.rs"]
 mod t_dialogs;
 #[path = "dialogs_enter.rs"]

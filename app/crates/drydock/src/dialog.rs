@@ -311,6 +311,37 @@ pub fn centered_position(root_outer: egui::Rect, size: Vec2) -> egui::Pos2 {
     )
 }
 
+/// How far, in points, a dialog window may be from where it was last placed and still count
+/// as not moved by the user (window decorations shift it a little).
+pub const MOVE_SLACK: f32 = 48.0;
+
+/// The height one pass of a real-window dialog asks for. `content_height` is what the pass
+/// measured (panel margins included), `None` when the pass did not draw the content; such a
+/// pass asks for nothing. A dialog that is already `scrolling` gets the full allowed height,
+/// `monitor_height - SCREEN_MARGIN`, whatever it measured.
+/// `docs/specs/m20-dialog-fit-tall.md`.
+pub fn pass_fit(
+    content_height: Option<f32>,
+    scrolling: bool,
+    monitor_height: Option<f32>,
+) -> Option<DialogFit> {
+    let _ = (content_height, scrolling, monitor_height);
+    unimplemented!("m20-dialog-fit-tall")
+}
+
+/// Where a dialog last placed at `placed` and now reported at `at` goes when it takes `size`:
+/// centred over `root_outer` again, or `None` to leave it where it is (the user moved it, or
+/// `root_outer` is unknown). `docs/specs/m20-dialog-fit-tall.md`.
+pub fn refit_position(
+    root_outer: Option<egui::Rect>,
+    placed: egui::Pos2,
+    at: Option<egui::Pos2>,
+    size: Vec2,
+) -> Option<egui::Pos2> {
+    let _ = (root_outer, placed, at, size);
+    unimplemented!("m20-dialog-fit-tall")
+}
+
 /// Where the dialog window `viewport_id` of `size` was first placed: the stored position if
 /// there is one; else, when `root_outer` (the main window's outer rectangle) is known, its
 /// [`centered_position`], which is stored in `ctx` temp data under `viewport_id` and returned;
