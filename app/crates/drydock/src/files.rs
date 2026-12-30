@@ -146,8 +146,12 @@ pub fn csv_request(path: &Path) -> PickRequest {
 
 /// The request naming the cut layout page of the document at `path`.
 pub fn cut_layout_request(path: &Path) -> PickRequest {
-    // Skeleton: docs/specs/m20-cutplan-export.md.
-    csv_request(path)
+    let dir = start_folder(Some(path));
+    let stem = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "model".to_owned());
+    PickRequest::save(SaveMode::CutLayout, dir, format!("{stem}-cut-layout.html"))
 }
 
 /// What Save did.

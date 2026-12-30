@@ -91,6 +91,8 @@ impl PickRequest {
     /// - `Export(options)`: title `"Export {format label}"`, kind `SaveFile`, one filter
     ///   labeled with the format label (`"STL"`, `"3MF"`) with its extension.
     /// - `Csv`: title "Save cut list", kind `SaveFile`, one filter labeled "CSV" with `["csv"]`.
+    /// - `CutLayout`: title "Save cut layout", kind `SaveFile`, one filter labeled "HTML" with
+    ///   `["html"]`.
     /// - `ExportFolder(options)`: title `"Export {format label} to folder"`, kind `Folder`, no
     ///   filters, empty name (a folder picker has no name box).
     pub fn save(mode: SaveMode, dir: PathBuf, name: String) -> PickRequest {
@@ -128,6 +130,17 @@ impl PickRequest {
                 dir,
                 name,
             },
+            SaveMode::CutLayout => PickRequest {
+                purpose: PickPurpose::Save(mode),
+                kind: PickKind::SaveFile,
+                title: "Save cut layout".to_owned(),
+                filters: vec![PickFilter {
+                    label: "HTML".to_owned(),
+                    extensions: vec!["html".to_owned()],
+                }],
+                dir,
+                name,
+            },
             SaveMode::ExportFolder(options) => PickRequest {
                 purpose: PickPurpose::Save(mode),
                 kind: PickKind::Folder,
@@ -145,6 +158,7 @@ impl PickRequest {
 /// - `Save(Model)`: `document::native_path` (adds `.drydock` unless it already has a native
 ///   extension).
 /// - `Save(Csv)`: `file_dialogs::csv_path` (adds `.csv` when there is no extension).
+/// - `Save(CutLayout)`: `file_dialogs::html_path` (adds `.html` when there is no extension).
 /// - `Save(Export(options))`: unchanged when it has an extension, else the format's extension
 ///   added.
 pub fn finish_path(purpose: PickPurpose, path: PathBuf) -> PathBuf {
@@ -152,6 +166,7 @@ pub fn finish_path(purpose: PickPurpose, path: PathBuf) -> PathBuf {
         PickPurpose::Open(_) | PickPurpose::Save(SaveMode::ExportFolder(_)) => path,
         PickPurpose::Save(SaveMode::Model) => native_path(&path),
         PickPurpose::Save(SaveMode::Csv) => crate::file_dialogs::csv_path(&path),
+        PickPurpose::Save(SaveMode::CutLayout) => crate::file_dialogs::html_path(&path),
         PickPurpose::Save(SaveMode::Export(options)) => {
             if path.extension().is_some() {
                 path

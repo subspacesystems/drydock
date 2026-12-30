@@ -164,6 +164,46 @@ impl App {
         self.picker.queue(request);
     }
 
+    /// Ask for a file name for the cut layout's HTML, in the model's folder.
+    fn open_cut_layout_save_dialog(&mut self) {
+        let Some(document) = &self.model else {
+            return;
+        };
+        let request = files::cut_layout_request(&document.path);
+        self.picker.queue(request);
+    }
+
+    /// Write the cut layout as the window shows it (the same scope) to `path`.
+    pub(super) fn write_cut_layout_html(&mut self, path: &Path) {
+        let Some(document) = &self.model else {
+            return;
+        };
+        let Some(model) = document.kernel.as_ref() else {
+            return;
+        };
+        let name = document
+            .path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "model".to_owned());
+        let (scope, _) =
+            tool_windows::cut_list_scope(self.editor.as_ref(), self.cut_list.selection_only);
+        let format = model.length_format();
+        let settings = self.cut_layout.settings;
+        let view = drydock::cutplan_ui::layout_view(model, &scope, format, settings);
+        let html = drydock::cutplan_html::cut_layout_html(&view, &name, settings, format);
+        match files::write_csv(path, &html) {
+            Ok(note) => {
+                self.error = None;
+                self.export_note = Some(note);
+            }
+            Err(message) => {
+                self.export_note = None;
+                self.error = Some(message);
+            }
+        }
+    }
+
     /// Write the cut list as the window shows it (the same scope) to `path`.
     pub(super) fn write_cut_list_csv(&mut self, path: &Path) {
         let Some(model) = self
@@ -607,6 +647,9 @@ impl App {
         self.print_setup_window(ctx, frame);
         self.cut_list_window(ctx);
         self.cut_layout_window(ctx);
+        if std::mem::take(&mut self.cut_layout.save_clicked) {
+            self.open_cut_layout_save_dialog();
+        }
         self.stock_window(ctx, frame);
         self.library_window(ctx, frame);
         self.board_options_window(ctx);
