@@ -25,6 +25,7 @@ In build order. Each milestone ends when every listed task is merged and Tyrel's
 | M18 | Mac release: packaging, signing and updates | universal `Drydock.app` in a `.dmg`, signed and notarized, with in-app updates and `.drydock` files opening from Finder | M15 |
 | M19 | Mac menu bar and trim profiles | native macOS menu bar; library stock with an optional `profile` cross-section, drawn by the Board tool | M14, M18 |
 | M20 | Cut-list optimizer | lay the cut list parts out on lumber lengths and sheets, with kerf, edge trim and grain; diagrams and a printable file | M14, M19 |
+| M21 | Resize stock with the Scale tool | drag a board's end, or a panel's length or width, to set its size; the stored length and width follow | M14 |
 
 MVP = M0 to M5 (all High features).
 
@@ -680,6 +681,18 @@ Lay the Cut List's parts out on the lumber lengths and sheets of their stock ite
 | `m20-cutplan-print-fit` | The saved cut layout's diagrams fit the printable width of a US Letter page | `m20-cutplan-export` |
 
 Done when: every row has merged; in the real window a model with boards and plywood panels gives a layout whose parts all appear once, respect kerf and grain and need no more stock than a hand layout of the same example, and the saved file prints the same diagrams.
+
+## M21: Resize stock with the Scale tool
+
+On a board the Scale tool offers only its length, on a panel its length and width. Dragging sets the stored size (so Entity Info and the cut list agree), snaps to model geometry, and a typed value adds to or takes from the size in the direction of the drag (1.5 with a longer drag adds 1.5" in inches).
+
+| Task | What | After |
+|---|---|---|
+| `m21-stock-resize-kernel` | Kernel: resize a board's length or a panel's length or width from either end, the other end staying put, end cuts kept, stored size updated; property tests | |
+| `m21-stock-scale-tool` | Scale tool on one stock part: length (and width) grips only, snapping, typed amounts; guide and README | `m21-stock-resize-kernel` |
+| `m21-stock-scale-stale` | Parts already scaled by hand show their real size in Entity Info, and editing it gives that size; scaling inside a board and Flip inside it ask before making it freeform | `m21-stock-resize-kernel` |
+
+**Done when:** all rows are merged, and in the real window a board and a panel are resized by dragging to a line and by typing, with Entity Info and the cut list showing the new size.
 
 ## Future (unscheduled)
 
