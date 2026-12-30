@@ -800,6 +800,7 @@ impl App {
                 self.export_to(&path, options);
             }
             SaveMode::Csv => self.write_cut_list_csv(&path),
+            SaveMode::CutLayout => self.write_cut_layout_html(&path),
         }
     }
 

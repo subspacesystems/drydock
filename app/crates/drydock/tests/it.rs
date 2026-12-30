@@ -72,6 +72,8 @@ mod t_cutlist_cache;
 mod t_cutlist_table;
 #[path = "cutlist_ui.rs"]
 mod t_cutlist_ui;
+#[path = "cutplan_html.rs"]
+mod t_cutplan_html;
 #[path = "cutplan_ui.rs"]
 mod t_cutplan_ui;
 #[path = "dead_code.rs"]

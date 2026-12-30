@@ -31,3 +31,5 @@ Press Cut layout... in the Cut List window to open the Cut layout window. It sho
 Boards are only crosscut: parts sit along the board's length, one after another. Sheets use edge-to-edge cuts: parts are packed into rectangles on the sheet and follow its grain; a panel's longer side counts as its grain direction. Parts that cannot be placed are listed with a reason: no stock item, thicker than its stock, only fits across the grain, no room after the edge trim, or bigger than its stock.
 
 The Saw kerf and Edge trim boxes at the top of the window set the saw cut width and the amount trimmed from the edges before cutting. They are kept by the app, not in the model file, so they do not change the model's format. Enter a length and press Enter or click away to apply it.
+
+Press Save as HTML... at the top of the Cut layout window to save the layout as one self-contained HTML file. Open the file in a browser to make a paper copy, choosing landscape orientation. The page lists the same boards, sheets, parts, what to buy, waste, and parts not placed as the window, with each board and sheet drawn as a diagram, and it shows the saw kerf and edge trim used.

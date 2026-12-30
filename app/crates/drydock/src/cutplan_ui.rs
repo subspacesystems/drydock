@@ -297,6 +297,8 @@ impl CutLayoutCache {
 /// What the Cut layout window keeps between frames.
 #[derive(Debug, Default)]
 pub struct CutLayoutDialog {
+    /// "Save as HTML..." was clicked; the app takes it and asks for the file.
+    pub save_clicked: bool,
     /// The window is showing.
     pub open: bool,
     /// The allowances in use.
@@ -472,6 +474,7 @@ pub fn cut_layout_window(
     view: &LayoutView,
 ) {
     let CutLayoutDialog {
+        save_clicked,
         open,
         settings,
         file,
@@ -510,6 +513,13 @@ pub fn cut_layout_window(
                     &mut settings.trim,
                     format,
                 );
+                let has_parts = !view.groups.is_empty() || !view.unplaced.is_empty();
+                if ui
+                    .add_enabled(has_parts, egui::Button::new("Save as HTML..."))
+                    .clicked()
+                {
+                    *save_clicked = true;
+                }
             });
             if changed && let Some(file) = file.as_deref() {
                 let _ = save_settings(file, *settings);
