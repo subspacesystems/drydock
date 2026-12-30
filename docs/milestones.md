@@ -644,6 +644,20 @@ Phase 3 of #55, resumed 2026-12-27: the Apple enrollment and the six `release` e
 
 Done when: the release workflow publishes a signed, notarized, stapled, universal `.dmg`; on a Mac it opens without a Gatekeeper warning, the program starts from Applications with its icon, double-clicking a `.drydock` file opens it (with Drydock closed or already running), ⌘ shortcuts, the app menu and Help > User Guide work, settings are under `~/Library`, and an installed version updates to the next; the macOS job and screenshots are green on main; docs describe install, updates and releasing. On a tagged draft made without the `.dmg` (cancel `mac` by hand if it gets a runner), "Re-run failed jobs" adds it.
 
+## M19: Mac menu bar and trim profiles
+
+A small milestone. On macOS the menus move to the menu bar at the top of the screen; Linux and Windows stay as they are. Library stock may carry an optional `profile` cross-section (trim mouldings), which the Board tool extrudes in place of a box.
+
+| Task | What | Needs |
+| --- | --- | --- |
+| `m19-menu-model` | The menus described as data (items, shortcuts, enabled and checked state) that the in-window menu bar is drawn from; nothing changes for the user; tests | |
+| `m19-mac-menu-bar` | On macOS all the menus are native, built from that data, and the in-window menu bar is hidden; guide and README | `m19-menu-model` |
+| `m19-profile-stock` | Stock items keep an optional profile: checks, native file, form editing; `docs/format.md` | |
+| `m19-profile-board` | Boards of profiled stock extrude the outline, including end cuts | `m19-profile-stock` |
+| `m19-profile-library` | The library client reads `profile`; protocol doc, guide and README | `m19-profile-board` |
+
+Done when: every row has merged; on a Mac every menu and submenu is in the screen's menu bar, works, and shows its shortcuts and ticks, with none left in the window; Linux and Windows menus are unchanged; a profiled trim item from a library draws boards with that cross-section, mitred ends included, which survive save and reopen.
+
 ## Future (unscheduled)
 
 Ideas parked (woodworking, drawings, CNC export, plugin API, design library and more). Nothing there is planned until Tyrel opens its own issue or asks for it to be scheduled.
