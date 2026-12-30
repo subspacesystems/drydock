@@ -26,6 +26,7 @@ In build order. Each milestone ends when every listed task is merged and Tyrel's
 | M19 | Mac menu bar and trim profiles | native macOS menu bar; library stock with an optional `profile` cross-section, drawn by the Board tool | M14, M18 |
 | M20 | Cut-list optimizer | lay the cut list parts out on lumber lengths and sheets, with kerf, edge trim and grain; diagrams and a printable file | M14, M19 |
 | M21 | Resize stock with the Scale tool | drag a board's end, or a panel's length or width, to set its size; the stored length and width follow | M14 |
+| M22 | Snapping | wider axis-meets-edge snap, intersections, parallel and perpendicular, from a hovered point, Shift lock that combines with a second snap | M2 |
 
 MVP = M0 to M5 (all High features).
 
@@ -693,6 +694,21 @@ On a board the Scale tool offers only its length, on a panel its length and widt
 | `m21-stock-scale-stale` | Parts already scaled by hand show their real size in Entity Info, and editing it gives that size; scaling inside a board and Flip inside it ask before making it freeform | `m21-stock-resize-kernel` |
 
 **Done when:** all rows are merged, and in the real window a board and a panel are resized by dragging to a line and by typing, with Entity Info and the cut list showing the new size.
+
+## M22: Snapping
+
+Inference while drawing and moving. An axis or locked direction meets edges and faces within the normal snap radius; crossing edges snap, also into components; hovering an edge offers parallel and perpendicular to it; hovering a point offers the axes from it; Shift holds the current direction while a second snap sets the length.
+
+| Task | What | After |
+|---|---|---|
+| `m22-snap-axis-edge` | Kernel: where an inference axis from the anchor crosses an edge (loose or in a component) is a snap with the normal radius, ahead of plain on-edge; property tests | |
+| `m22-snap-intersection` | Kernel: intersection snap where two edges cross, including a loose edge and one inside a component; label; property tests | |
+| `m22-snap-lock-meets` | A locked direction meets edges and faces as well as points; Shift locks in Move as it does in Line | `m22-snap-axis-edge` |
+| `m22-snap-parallel-kernel` | Kernel: parallel and perpendicular to a given reference edge, lockable and combined with other snaps; property tests | `m22-snap-lock-meets` |
+| `m22-snap-from-point-kernel` | Kernel: the axes through a given reference point, lockable and combined with other snaps; property tests | `m22-snap-lock-meets` |
+| `m22-snap-hover-tools` | Line and Move: hovering an edge or point makes it the reference, hints and guide lines, Shift lock on these; guide and README | `m22-snap-parallel-kernel`, `m22-snap-from-point-kernel` |
+
+**Done when:** all rows are merged, and in the real window each of the five behaviours is used to place a line or move an object, including a line parallel to another that ends on a third.
 
 ## Future (unscheduled)
 
