@@ -124,14 +124,22 @@ answers with a `307` redirect to the file host without looking the blob up; a ma
   sRGB, straight alpha); `texture` (a path inside the version, a texture within the size limit)
   with `texture_size_m` (`[width, height]` in meters one tile covers, both positive; each needs
   the other); optional strings `wood.species`, `wood.cut` and `finish`.
-- **stock:** no model file; the app builds the box. Attributes: `nominal` (required, a name such
-  as `"2x4"`); `thickness_m` (required, the actual thickness in meters, positive); **exactly one**
-  of `lengths_m` (a non-empty list of standard lengths in meters, for boards) and `sheet_size_m`
-  (`[length, width]` in meters, for sheet goods). `width_m` is for lumber only: the actual width
-  in meters, required for a stock item with `lengths_m`; a sheet's width is `sheet_size_m[1]`,
-  and a server rejects a sheet that has `width_m`. `grain` is required and has no default
-  (`length`, `width` or `none`); optional `default_material` (an item id). A `region` attribute
-  is an error; the region is the item's `region` field.
+- **stock:** no model file; the app builds the item's shape from the attributes. Attributes:
+  `nominal` (required, a name such as `"2x4"`); `thickness_m` (required, the actual thickness in
+  meters, positive); **exactly one** of `lengths_m` (a non-empty list of standard lengths in
+  meters, for boards) and `sheet_size_m` (`[length, width]` in meters, for sheet goods).
+  `width_m` is for lumber only: the actual width in meters, required for a stock item with
+  `lengths_m`; a sheet's width is `sheet_size_m[1]`, and a server rejects a sheet that has
+  `width_m`. `grain` is required and has no default (`length`, `width` or `none`); optional
+  `default_material` (an item id). `profile` is optional and for lumber only: the cross-section
+  of a trim board, as a list of 3 to 128 `[x, y]` points in meters, where `x` runs from 0 to
+  `width_m`, `y` runs from 0 to `thickness_m`, and `y = 0` is the back face. The points are in
+  counter-clockwise order, implicitly closed (`the first point is not repeated at the end`), form
+  a simple outline (no crossing or touching edges) that `reaches all four sides` of the width by
+  thickness rectangle, and neighbouring points, as well as edges that don't share a point, are
+  `more than 1e-5 m apart`. A client refuses an item whose profile breaks these rules or sits on
+  sheet goods; a client older than this key ignores it and draws the box. A `region` attribute is
+  an error; the region is the item's `region` field.
 
 ## Server behavior (informative)
 
@@ -202,6 +210,7 @@ The example is test data for developers, not a published library. It holds these
 | `material/wood/walnut` | material | `Wood` |
 | `stock/us/lumber/1x4-pine` | stock | `Lumber` |
 | `stock/us/sheet/ply-3-4` | stock | `Sheet goods` |
+| `stock/us/trim/1x4-pine-baseboard` | stock | `Trim` |
 
 The stock items name a default material with `default_material`, and the legs and the hinge carry
 a material in their model file. Every item's `thumb.png` is a 128 px picture of the item.
