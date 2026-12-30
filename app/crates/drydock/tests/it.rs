@@ -394,6 +394,8 @@ mod t_native;
 mod t_native_ext;
 #[path = "native_menu.rs"]
 mod t_native_menu;
+#[path = "native_menu_ampersand.rs"]
+mod t_native_menu_ampersand;
 #[path = "nextest_config.rs"]
 mod t_nextest_config;
 #[path = "numbers.rs"]
