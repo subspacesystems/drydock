@@ -120,7 +120,13 @@ private key ends automatic updates for every copy that has it.
    and names the first in a notice. If a release fails, re-run the first run, not the skipped one;
    a fix to the workflow or its scripts needs a new version, because a run uses the tag's files.
 4. Check the draft: write the release notes, and try the installer if the release warrants it.
-5. Where the private key is, sign and publish:
+5. Sign and publish. Subspace does this with the **Sign and publish release** button on its Slipway
+   dashboard. The button does not run the script below: it runs its own copy of the same steps
+   (`actions/sign-release.sh` in the private repository), so that the update key never reaches
+   code from this one. **A change to what the script does needs the same change there.** The
+   button has no `--without-mac`: use the script for that.
+
+   By hand, where the private key is:
 
    ```sh
    DRYDOCK_UPDATE_SIGNING_KEY=$(cat ~/drydock-update-key) app/packaging/sign-github-release.sh 0.13.0
