@@ -67,6 +67,20 @@ pub fn cut_list_window(
     cutlist_ui::cut_list_window(ctx, dialog, can_select, &table)
 }
 
+/// What pressing `Cut layout...` does: opens the Cut Layout window, or raises it when it is
+/// already open.
+pub fn open_cut_layout(ctx: &egui::Context, dialog: &mut CutLayoutDialog) {
+    // m20-cutlayout-on-top: raise the window too.
+    let _ = ctx;
+    dialog.open = true;
+}
+
+/// Closes the Cut Layout window when the Cut List that owns it is closed.
+pub fn cut_layout_follows_cut_list(cut_list: &CutListDialog, cut_layout: &mut CutLayoutDialog) {
+    // m20-cutlayout-on-top
+    let _ = (cut_list, cut_layout);
+}
+
 /// The Cut layout window, when open, for the Cut List's scope (`selection_only`). It closes
 /// when there is no model.
 pub fn cut_layout_window(

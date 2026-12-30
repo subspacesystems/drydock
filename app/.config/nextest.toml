@@ -17,6 +17,7 @@ window = { max-threads = 1 }
 
 [[profile.default.overrides]]
 filter = """
+binary_id(drydock::cutlayout_on_top_x11) |
 binary_id(drydock::dialog_app_id_x11) |
 binary_id(drydock::dialog_fit) |
 binary_id(drydock::dialog_fit_scroll_x11) |
