@@ -9,6 +9,8 @@ Windows, macOS and Linux and is written in Rust.
 
 The model in the screenshots is [docs/examples/house.drydock](docs/examples/house.drydock); open it with File > Open.
 
+On a Mac, the menus are in the menu bar at the top of the screen, not in the window, and Exit and About are in the Drydock menu.
+
 ## What it does
 
 - **Drawing:** lines, rectangles, circles and arcs (center and three-point), snapping, typed

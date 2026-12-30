@@ -653,6 +653,7 @@ A small milestone. On macOS the menus move to the menu bar at the top of the scr
 | --- | --- | --- |
 | `m19-menu-model` | The menus described as data (items, shortcuts, enabled and checked state) that the in-window menu bar is drawn from; nothing changes for the user; tests | |
 | `m19-mac-menu-bar` | On macOS all the menus are native, built from that data, and the in-window menu bar is hidden; guide and README | `m19-menu-model` |
+| `m19-mac-menu-ampersand` | `&` in recent file names and other menu text shows in the Mac menu bar | `m19-mac-menu-bar` |
 | `m19-profile-stock` | Stock items keep an optional profile: checks, native file, form editing; `docs/format.md` | |
 | `m19-profile-board` | Boards of profiled stock extrude the outline, including end cuts | `m19-profile-stock` |
 | `m19-profile-library` | The library client reads `profile`; protocol doc, guide and README | `m19-profile-board` |

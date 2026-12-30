@@ -390,6 +390,8 @@ mod t_model_source_wire;
 mod t_native;
 #[path = "native_ext.rs"]
 mod t_native_ext;
+#[path = "native_menu.rs"]
+mod t_native_menu;
 #[path = "nextest_config.rs"]
 mod t_nextest_config;
 #[path = "numbers.rs"]
