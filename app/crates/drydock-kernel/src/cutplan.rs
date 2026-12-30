@@ -548,7 +548,9 @@ fn plan_boards(id: StockId, item: &StockItem, group: &[RowData], s: Settings) ->
             let finished = finish_boards(c, &parts, &listed, s.kerf, s.trim);
             let total: f64 = finished.iter().map(|b| b.len).sum();
             let key = (total, finished.len());
-            let better = key.0 < best_key.0 || (key.0 == best_key.0 && key.1 < best_key.1);
+            // Equal totals differ by rounding: the lengths were added in another order.
+            let better = key.0 < best_key.0 - LINEAR_TOL
+                || (key.0 < best_key.0 + LINEAR_TOL && key.1 < best_key.1);
             if better {
                 best_key = key;
                 best = Some(finished);
@@ -947,12 +949,12 @@ fn plan_sheets(id: StockId, item: &StockItem, group: &[RowData], s: Settings) ->
     let parts_area: f64 = parts.iter().map(|p| p.along * p.across).sum();
     let usable_area = usable.x * usable.y;
     let lower = if usable_area > 0.0 {
-        ((parts_area / usable_area).ceil() as usize).max(1)
+        // Less a hair, or rounding asks for one sheet more than parts that fill theirs exactly.
+        ((parts_area / usable_area - 1e-6).ceil() as usize).max(1)
     } else {
         usize::MAX
     };
     let mut checks = 0usize;
-    let mut budget_gone = false;
     if best_count > lower {
         let orders = [
             PartOrder::Area,
@@ -995,16 +997,13 @@ fn plan_sheets(id: StockId, item: &StockItem, group: &[RowData], s: Settings) ->
                                     best = layout;
                                 }
                             }
-                            None => {
-                                budget_gone = true;
-                                break 'outer;
-                            }
+                            // Out of steps: the best layout so far is the answer.
+                            None => break 'outer,
                         }
                     }
                 }
             }
         }
-        let _ = budget_gone;
     }
     let mut bought = 0.0;
     let mut used = 0.0;
