@@ -889,6 +889,7 @@ fn item() -> impl Strategy<Value = StockItem> {
                 // Materials 0 and 1 exist in the test model.
                 material: material.map(|k| MaterialId(k as u64)),
                 source: source.map(|n| Source::new("official", &format!("stock-{n}"), "1")),
+                profile: None,
             },
         )
 }

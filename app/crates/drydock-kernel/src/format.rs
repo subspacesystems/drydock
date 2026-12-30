@@ -1043,6 +1043,7 @@ impl Reader {
                     grain,
                     material,
                     source: None,
+                    profile: None,
                 }
             }
             "sheet" => {
@@ -1062,6 +1063,7 @@ impl Reader {
                     grain,
                     material,
                     source: None,
+                    profile: None,
                 }
             }
             _ => return Err(ReadErrorKind::BadField),

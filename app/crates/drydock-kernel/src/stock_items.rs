@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 
 use crate::board::{
     EndCut, PartParams, board_corners, board_size_for_item, params_match, restock_params,
@@ -27,6 +27,12 @@ pub struct StockId(pub u64);
 
 /// Most standard lengths a board item may list.
 pub const MAX_STOCK_LENGTHS: usize = 64;
+/// Fewest points a profile may have.
+pub const MIN_PROFILE_POINTS: usize = 3;
+/// Most points a profile may have.
+pub const MAX_PROFILE_POINTS: usize = 128;
+/// The distance in meters within which profile points and edges count as touching.
+pub const PROFILE_TOLERANCE: f64 = 1e-6;
 
 /// Which way the grain runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +80,10 @@ pub struct StockItem {
     pub material: Option<MaterialId>,
     /// The library item it was added from.
     pub source: Option<Source>,
+    /// A board item's cross-section, `None` for a plain rectangle: `[x, y]` points in meters,
+    /// `x` across the width, `y` through the thickness with `y = 0` the back face,
+    /// counter-clockwise and implicitly closed (`profile_is_good`).
+    pub profile: Option<Vec<DVec2>>,
 }
 
 impl StockItem {
@@ -91,6 +101,7 @@ impl StockItem {
             grain: Grain::Length,
             material: None,
             source: None,
+            profile: None,
         }
     }
 
@@ -105,6 +116,7 @@ impl StockItem {
             grain: Grain::Length,
             material: None,
             source: None,
+            profile: None,
         }
     }
 }
@@ -127,6 +139,14 @@ pub fn unique_stock_name(model: &Model, base: &str) -> String {
         }
         n += 1;
     }
+}
+
+/// Whether `points` is a good cross-section for a board of `width` x `thickness` meters
+/// (`docs/specs/m19-profile-stock.md`).
+pub fn profile_is_good(points: &[DVec2], width: f64, thickness: f64) -> bool {
+    // Skeleton (m19-profile-stock).
+    let _ = (points, width, thickness);
+    false
 }
 
 /// Whether the item's name and sizes are good: the name is not empty and not only
@@ -171,6 +191,8 @@ fn item_checks(model: &Model, item: &StockItem) -> Result<(), ModelError> {
 
 /// One primitive change to the stock items. `Remove*` and `Set*` records carry the old data.
 #[derive(Clone, Debug, PartialEq)]
+// One record per user edit: the size of `SetStock` (two whole items) doesn't matter.
+#[allow(clippy::large_enum_variant)]
 pub enum StockRecord {
     AddStock(StockId, StockItem),
     RemoveStock(StockId, StockItem),

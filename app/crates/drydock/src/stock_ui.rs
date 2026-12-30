@@ -13,6 +13,7 @@ use drydock_kernel::stock_items::{
 };
 use drydock_kernel::units::{Unit, meters_per};
 use eframe::egui;
+use glam::DVec2;
 
 use crate::cutlist_ui::{header_suffix, size_cell};
 use crate::dialog::{self, DialogButton, DialogWindow, button_row, field_label};
@@ -50,6 +51,9 @@ pub struct StockForm {
     pub material: Option<MaterialId>,
     /// Kept from the item being edited, so an edit doesn't drop where it came from.
     pub source: Option<Source>,
+    /// The edited item's cross-section, kept as it is (the form has no profile editor). While
+    /// there is one, the thickness and width are read-only.
+    pub profile: Option<Vec<DVec2>>,
 }
 
 /// The default board size of a metric model: 19 x 89 mm.
@@ -80,6 +84,7 @@ impl StockForm {
             grain: Grain::Length,
             material: None,
             source: None,
+            profile: None,
         }
     }
 
@@ -178,6 +183,7 @@ impl StockForm {
             grain: self.grain,
             material: self.material,
             source: self.source.clone(),
+            profile: None,
         };
         stock_item_is_good(&item).then_some(item)
     }
