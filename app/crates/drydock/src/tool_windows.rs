@@ -76,8 +76,17 @@ pub fn cut_layout_window(
     editor: Option<&Editor>,
     model: Option<&Model>,
 ) {
-    // Skeleton: docs/specs/m20-cutplan-ui.md.
-    let _ = (ctx, dialog, selection_only, editor, model);
+    if !dialog.open {
+        return;
+    }
+    let Some(model) = model else {
+        dialog.open = false;
+        return;
+    };
+    let (scope, _) = cut_list_scope(editor, selection_only);
+    let format = model.length_format();
+    let view = dialog.cache.get(model, &scope, format, dialog.settings);
+    crate::cutplan_ui::cut_layout_window(ctx, dialog, format, &view);
 }
 
 /// The Stock window, when open, with its event applied through the editor. It closes when
