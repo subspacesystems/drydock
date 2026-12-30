@@ -88,6 +88,8 @@ pub enum CutListEvent {
     None,
     /// "Save as CSV..." was pressed.
     SaveCsv,
+    /// "Cut layout..." was pressed.
+    CutLayout,
 }
 
 /// Strip the unit suffix from a decimal length, leaving the number through its last digit.
