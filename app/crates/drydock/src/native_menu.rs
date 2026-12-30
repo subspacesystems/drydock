@@ -251,6 +251,18 @@ fn native_menu(menu: &Menu, context: NativeContext, claimed: &mut HashSet<Chord>
     }
 }
 
+/// `text` with every `&` doubled, so `muda` on macOS shows it instead of reading a mnemonic.
+pub fn escape_ampersands(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch == '&' {
+            escaped.push('&');
+        }
+        escaped.push(ch);
+    }
+    escaped
+}
+
 /// The system menu bar: the application menu, then the model's menus.
 pub fn native_menus(
     model: &MenuModel,
