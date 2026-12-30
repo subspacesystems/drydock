@@ -70,15 +70,6 @@ name = "it"
 path = "tests/it.rs"
 
 [[test]]
-name = "menu_model"
-
-[[test]]
-name = "native_menu"
-
-[[test]]
-name = "native_menu_ampersand"
-
-[[test]]
 name = "dialog_app_id_x11"
 
 [[test]]

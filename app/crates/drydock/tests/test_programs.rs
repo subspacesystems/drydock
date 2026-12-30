@@ -10,7 +10,7 @@ use std::fs;
 use std::path::Path;
 
 /// Files that are programs of their own although they open no window.
-const OWN_PROGRAM: [&str; 11] = [
+const OWN_PROGRAM: [&str; 8] = [
     // Includes `examples/speed/cases.rs`, which needs `crate::models`.
     "face_speed_bench",
     // Listed in `packaging/macos/gpu-tests.txt`, so a runner without a GPU can leave it out.
@@ -26,11 +26,6 @@ const OWN_PROGRAM: [&str; 11] = [
     "mac_notarize",
     "mac_script_open",
     "mac_sign",
-    // These three below came in with merges after this task's spec commit froze `tests/it.rs`, so
-    // they cannot be modules of it; each runs as a program of its own.
-    "menu_model",
-    "native_menu",
-    "native_menu_ampersand",
 ];
 
 fn read(path: &str) -> String {
