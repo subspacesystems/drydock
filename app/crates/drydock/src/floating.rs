@@ -110,6 +110,7 @@ pub fn floating_panel_window(
 
     let mut inner_rect = None;
     ctx.show_viewport_immediate(viewport_id, builder, |ui, _class| {
+        crate::native_menu::viewport_pass(ui.ctx());
         egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
                 if ui.button("Dock panel").clicked() {

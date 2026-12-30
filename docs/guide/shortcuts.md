@@ -83,6 +83,6 @@ Hold these keys while you use a tool; follow the link for the full story.
 
 On a Mac, `Ctrl` in this guide means ⌘ (Command). `Alt` in selection and Paint means ⌥ (Option).
 Move's copy toggle, Scale's about-center and Tape Measure's point guide use ⌥ instead of `Ctrl`.
-Menus show shortcuts with ⌘, ⇧ and ⌥.
+Menus show shortcuts with ⌘, ⇧ and ⌥. Tool keys are written after the tool's name in the menus.
 
 About, Hide and Quit (⌘Q) are in the Drydock menu in the menu bar, and Quit still asks about unsaved changes.
