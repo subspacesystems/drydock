@@ -14,8 +14,9 @@ use std::collections::BTreeMap;
 use glam::{DVec2, DVec3};
 
 use crate::board::{
-    EndCut, PartParams, board_corners, board_size_for_item, params_match, restock_params,
+    PartParams, board_shape, board_size_for_item, insert_box, params_match, restock_params,
 };
+use crate::geom::{LINEAR_TOL, polygon_is_simple_2d};
 use crate::meta::{Source, source_is_good};
 use crate::model::{
     BodyId, DefinitionId, Instance, MaterialId, Model, ModelEdit, ModelError, ModelRecord,
@@ -141,46 +142,12 @@ pub fn unique_stock_name(model: &Model, base: &str) -> String {
     }
 }
 
-fn point_segment_dist_sq(p: DVec2, a: DVec2, b: DVec2) -> f64 {
-    let ab = b - a;
-    let len_sq = ab.length_squared();
-    if len_sq == 0.0 {
-        return (p - a).length_squared();
-    }
-    let t = ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0);
-    (p - (a + ab * t)).length_squared()
-}
-
-fn orientation(a: DVec2, b: DVec2, c: DVec2) -> f64 {
-    let ab = b - a;
-    let ac = c - a;
-    ab.x * ac.y - ab.y * ac.x
-}
-
-fn segments_cross(a: DVec2, b: DVec2, c: DVec2, d: DVec2) -> bool {
-    let ab_c = orientation(a, b, c);
-    let ab_d = orientation(a, b, d);
-    let cd_a = orientation(c, d, a);
-    let cd_b = orientation(c, d, b);
-    ((ab_c > 0.0 && ab_d < 0.0) || (ab_c < 0.0 && ab_d > 0.0))
-        && ((cd_a > 0.0 && cd_b < 0.0) || (cd_a < 0.0 && cd_b > 0.0))
-}
-
-fn segments_touch_or_cross(a: DVec2, b: DVec2, c: DVec2, d: DVec2, tol_sq: f64) -> bool {
-    if segments_cross(a, b, c, d) {
-        return true;
-    }
-    point_segment_dist_sq(a, c, d) <= tol_sq
-        || point_segment_dist_sq(b, c, d) <= tol_sq
-        || point_segment_dist_sq(c, a, b) <= tol_sq
-        || point_segment_dist_sq(d, a, b) <= tol_sq
-}
-
 /// Whether `points` is a good cross-section for a board of `width` x `thickness` meters
-/// (`docs/specs/m19-profile-stock.md`).
+/// (`docs/specs/m19-profile-stock.md`): 3 to 128 finite points within and reaching all four
+/// sides (`PROFILE_TOLERANCE`), a simple counter-clockwise outline with no point or edge within
+/// the model's `LINEAR_TOL` (`geom::polygon_is_simple_2d`), and positive signed area.
 pub fn profile_is_good(points: &[DVec2], width: f64, thickness: f64) -> bool {
     let tol = PROFILE_TOLERANCE;
-    let tol_sq = tol * tol;
     let n = points.len();
     if !(MIN_PROFILE_POINTS..=MAX_PROFILE_POINTS).contains(&n) {
         return false;
@@ -201,34 +168,8 @@ pub fn profile_is_good(points: &[DVec2], width: f64, thickness: f64) -> bool {
     if min_x > tol || max_x < width - tol || min_y > tol || max_y < thickness - tol {
         return false;
     }
-    for i in 0..n {
-        let a = points[i];
-        let b = points[(i + 1) % n];
-        if (b - a).length_squared() <= tol_sq {
-            return false;
-        }
-    }
-    for i in 0..n {
-        let a = points[i];
-        let b = points[(i + 1) % n];
-        let c = points[(i + 2) % n];
-        if point_segment_dist_sq(a, b, c) <= tol_sq || point_segment_dist_sq(c, a, b) <= tol_sq {
-            return false;
-        }
-    }
-    for i in 0..n {
-        let a = points[i];
-        let b = points[(i + 1) % n];
-        for j in (i + 1)..n {
-            let c = points[j];
-            let d = points[(j + 1) % n];
-            if i == j || i == (j + 1) % n || (i + 1) % n == j || (i + 1) % n == (j + 1) % n {
-                continue;
-            }
-            if segments_touch_or_cross(a, b, c, d, tol_sq) {
-                return false;
-            }
-        }
+    if !polygon_is_simple_2d(points, LINEAR_TOL) {
+        return false;
     }
     let mut area2 = 0.0;
     for i in 0..n {
@@ -460,7 +401,9 @@ impl Model {
     /// Replace the item; nothing when it is unchanged. Board and panel definitions made from
     /// it follow a new size in the same edit (`docs/specs/m14-board-restock.md`): values that
     /// no longer fit are cut down (`board::restock_params`), definitions whose values come to
-    /// match are merged into the lowest id, and each box is regenerated in place. Errors
+    /// match are merged into the lowest id, and each shape is regenerated in place: corners
+    /// move when the shape keeps its kind (a box, or a profile with as many points), else the
+    /// definition's geometry is replaced (`docs/specs/m19-profile-board.md`). Errors
     /// (nothing changes): `MissingStock`, `BadStockItem`, `BadSource`, `MissingMaterial`;
     /// then `StockInUse` when the kind changes while a board or panel is made from it;
     /// `BadBoard` when some board's values would not fit (end cuts that meet).
@@ -500,15 +443,24 @@ impl Model {
                     .board_params(*definition)
                     .expect("definition has values")
                     .clone();
-                let is_box = self
+                let expected = match &from.profile {
+                    Some(profile) => {
+                        let n = profile.len();
+                        (2 * n, 3 * n, n + 2)
+                    }
+                    None => (8, 12, 6),
+                };
+                let is_untouched = self
                     .body(BodyId::Definition(*definition))
                     .is_some_and(|body| {
                         let geometry = body.geometry();
-                        geometry.vertex_count() == 8
-                            && geometry.edge_count() == 12
-                            && geometry.face_count() == 6
+                        (
+                            geometry.vertex_count(),
+                            geometry.edge_count(),
+                            geometry.face_count(),
+                        ) == expected
                     });
-                if !is_box {
+                if !is_untouched {
                     self.turn_freeform(*definition, &mut local)?;
                 } else if restock_params(&values, &item) != values {
                     let record = ModelRecord::Stock(StockRecord::SetBoard {
@@ -576,12 +528,18 @@ impl Model {
                     .expect("definition has values")
                     .clone();
                 let size = self.board_size(&values)?;
-                let ends = match &values {
-                    PartParams::Board(board) => board.ends,
-                    PartParams::Panel(_) => [EndCut::SQUARE; 2],
+                let (corners, faces) = board_shape(size, &values, &item);
+                let same_kind = match (&from.profile, &item.profile) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => a.len() == b.len(),
+                    _ => false,
                 };
-                let corners = board_corners(size, &ends);
                 let body = BodyId::Definition(*definition);
+                if !same_kind {
+                    self.delete_board_geometry(*definition, &mut local)?;
+                    insert_box(self, *definition, &corners, &faces, &mut local)?;
+                    continue;
+                }
                 let current: Vec<(VertexId, DVec3)> = self
                     .body(body)
                     .expect("definition body")

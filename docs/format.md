@@ -122,10 +122,12 @@ A definition that doesn't exist yet is rejected (`MissingDefinition`), so is a s
 that doesn't exist (`MissingStock`), and values that don't fit (`BadBoard`): a definition
 not made from that stock item, the wrong kind of item (a `board` needs a board item, a
 `panel` a sheet item), a length or width that isn't `> 0`, a rip wider or a planed value
-thicker than the item, a panel longer or wider than the sheet (by more than the model's
-tolerance, 1e-5 m; the sheet's length and width are not swapped), an end angle past 80° either
-way, or end cuts that leave no more than that tolerance along one of the board's long edges. The geometry of the
-definition's body isn't compared with the values.
+thicker than the item (and for a board of a stock item with a profile, either rip or planed
+set at all, even to the stock's own size), a panel longer or wider than the sheet (by more
+than the model's tolerance, 1e-5 m; the sheet's length and width are not swapped), an end
+angle past 80° either way, or end cuts that leave no more than that tolerance along one of the
+board's long edges (for a board of a stock item with a profile, along each of the profile's
+points). The geometry of the definition's body isn't compared with the values.
 An `attr` record has exactly 5 tokens: a `u64` id, the key as a quoted string, the bare type
 word and a value of that type (a quoted string for `text`, a finite real for `number` and
 `length`, the bare word `on` or `off` for `bool`), else it is a bad field; a second `attr`
