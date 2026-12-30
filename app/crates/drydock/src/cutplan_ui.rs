@@ -23,6 +23,8 @@ use crate::dialog::{self, DialogWindow};
 pub const DIAGRAM_WIDTH: f32 = 560.0;
 /// The tallest a diagram is drawn, in points.
 pub const DIAGRAM_HEIGHT: f32 = 400.0;
+/// The least height, in points, a board's diagram is drawn: room for one line of a part's name.
+pub const MIN_BOARD_HEIGHT: f32 = 20.0;
 
 /// The allowances before the user sets any: a 1/8 in kerf, no trim.
 pub fn default_settings() -> Settings {
@@ -114,6 +116,8 @@ pub struct LayoutView {
 /// One stock item's part of the layout.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroupView {
+    /// Whether the stock item is a board; its diagrams are at least [`MIN_BOARD_HEIGHT`] tall.
+    pub board: bool,
     /// The stock item's name.
     pub name: String,
     /// The lines of what to buy.
@@ -229,6 +233,7 @@ pub fn layout_view(
             })
             .collect();
         groups.push(GroupView {
+            board: matches!(item.kind, StockKind::Board { .. }),
             name: item.name.clone(),
             buy,
             waste,

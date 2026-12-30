@@ -18,6 +18,8 @@ pub const PAGE_WIDTH_MM: f64 = 250.0;
 pub const PAGE_HEIGHT_MM: f64 = 150.0;
 /// The height of the text in a diagram, in millimetres.
 pub const FONT_MM: f64 = 3.0;
+/// The least height a board's diagram is drawn: room for one line of a part's name.
+pub const MIN_BOARD_HEIGHT_MM: f64 = 5.0;
 
 /// The page for `view`, titled after the model `name`, with the allowances it was laid out with.
 pub fn cut_layout_html(
