@@ -167,6 +167,9 @@ pub struct BatchReport {
     pub added: usize,
     pub skipped: usize,
     pub failed: Vec<(String, String)>,
+    /// Stock that is in the model without the default material its library item names:
+    /// (name, one-line reason).
+    pub without_material: Vec<(String, String)>,
     pub cancelled: bool,
 }
 
@@ -183,6 +186,18 @@ pub fn batch_summary(report: &BatchReport) -> String {
     });
     if report.skipped > 0 {
         parts.push(format!("{} already in the model", report.skipped));
+    }
+    if !report.without_material.is_empty() {
+        let items = report
+            .without_material
+            .iter()
+            .map(|(name, reason)| format!("{name}: {reason}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        parts.push(format!(
+            "{} without a material ({items})",
+            report.without_material.len()
+        ));
     }
     if !report.failed.is_empty() {
         let titles = report
@@ -211,6 +226,7 @@ pub fn apply_batch(editor: &mut Editor, model: &mut Model, result: BatchResult) 
     let mut added = 0;
     let mut skipped = 0;
     let mut failed = result.failed;
+    let mut without_material = Vec::new();
     for item in result.items {
         match item {
             Fetched::Component {
@@ -243,20 +259,76 @@ pub fn apply_batch(editor: &mut Editor, model: &mut Model, result: BatchResult) 
                     Err(message) => failed.push((name, message)),
                 }
             }
-            Fetched::Stock { item, .. } => {
+            Fetched::Stock { item, material } => {
                 let name = item.name.clone();
-                let exists = item.source.as_ref().is_some_and(|from| {
+                let existing = item.source.as_ref().and_then(|from| {
                     model
                         .stock_items()
-                        .any(|(_, other)| other.source.as_ref() == Some(from))
+                        .find(|(_, other)| other.source.as_ref() == Some(from))
+                        .map(|(id, other)| (id, other.material.is_some()))
                 });
-                if exists {
+                if let Some((id, has_material)) = existing {
                     skipped += 1;
+                    match material {
+                        DefaultMaterial::Ready(material) => {
+                            if !has_material {
+                                let pair = (material.material, material.source);
+                                match editor.add_library_stock_with_material(
+                                    model,
+                                    item,
+                                    Some(pair),
+                                ) {
+                                    Ok(_) => {}
+                                    Err(message) => {
+                                        let still_none = model
+                                            .stock_item(id)
+                                            .is_some_and(|stock| stock.material.is_none());
+                                        if still_none {
+                                            without_material.push((name, message));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        DefaultMaterial::Skipped(reason) => {
+                            if !has_material {
+                                without_material.push((name, reason));
+                            }
+                        }
+                        DefaultMaterial::None => {}
+                    }
                     continue;
                 }
-                match editor.add_library_stock(model, item) {
-                    Ok(_) => added += 1,
-                    Err(message) => failed.push((name, message)),
+                match material {
+                    DefaultMaterial::None => match editor.add_library_stock(model, item) {
+                        Ok(_) => added += 1,
+                        Err(message) => failed.push((name, message)),
+                    },
+                    DefaultMaterial::Skipped(reason) => match editor.add_library_stock(model, item)
+                    {
+                        Ok(_) => {
+                            added += 1;
+                            without_material.push((name, reason));
+                        }
+                        Err(message) => failed.push((name, message)),
+                    },
+                    DefaultMaterial::Ready(material) => {
+                        let pair = (material.material, material.source);
+                        match editor.add_library_stock_with_material(
+                            model,
+                            item.clone(),
+                            Some(pair),
+                        ) {
+                            Ok(_) => added += 1,
+                            Err(message) => match editor.add_library_stock(model, item) {
+                                Ok(_) => {
+                                    added += 1;
+                                    without_material.push((name, message));
+                                }
+                                Err(item_message) => failed.push((name, item_message)),
+                            },
+                        }
+                    }
                 }
             }
         }
@@ -267,6 +339,7 @@ pub fn apply_batch(editor: &mut Editor, model: &mut Model, result: BatchResult) 
         added,
         skipped,
         failed,
+        without_material,
         cancelled: result.cancelled,
     }
 }
@@ -954,32 +1027,32 @@ pub fn apply_fetched(
         }
         Fetched::Stock { item, material } => {
             let name = item.name.clone();
-            match material {
-                DefaultMaterial::None => {
-                    editor.add_library_stock(model, item)?;
-                    Ok(format!("Added {name} to the model's stock"))
-                }
+            let (id, wanted_reason) = match material {
+                DefaultMaterial::None => (editor.add_library_stock(model, item)?, None),
                 DefaultMaterial::Skipped(reason) => {
-                    editor.add_library_stock(model, item)?;
-                    Ok(format!(
-                        "Added {name} to the model's stock without a material: {reason}"
-                    ))
+                    (editor.add_library_stock(model, item)?, Some(reason))
                 }
                 DefaultMaterial::Ready(material) => {
-                    let material_name = material.material.name.clone();
                     let pair = (material.material, material.source);
                     match editor.add_library_stock_with_material(model, item.clone(), Some(pair)) {
-                        Ok(_) => Ok(format!(
-                            "Added {name} to the model's stock, made of {material_name}"
-                        )),
-                        Err(error) => {
-                            editor.add_library_stock(model, item)?;
-                            Ok(format!(
-                                "Added {name} to the model's stock without a material: {error}"
-                            ))
-                        }
+                        Ok(id) => (id, None),
+                        Err(error) => (editor.add_library_stock(model, item)?, Some(error)),
                     }
                 }
+            };
+            if let Some(material_id) = model.stock_item(id).and_then(|stock| stock.material)
+                && let Some(material) = model.material(material_id)
+            {
+                Ok(format!(
+                    "Added {name} to the model's stock, made of {}",
+                    material.name
+                ))
+            } else if let Some(reason) = wanted_reason {
+                Ok(format!(
+                    "Added {name} to the model's stock without a material: {reason}"
+                ))
+            } else {
+                Ok(format!("Added {name} to the model's stock"))
             }
         }
     }

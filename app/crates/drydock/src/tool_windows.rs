@@ -242,6 +242,7 @@ pub fn apply_library_replies(
         }
     }
     if let Some(result) = batch {
+        let before = editor.undo_stack().undo_count();
         let report = apply_batch(editor, model, result);
         library.status = Some(batch_summary(&report));
         if !report.failed.is_empty() {
@@ -253,7 +254,7 @@ pub fn apply_library_replies(
                 .join("\n");
             library.set_error(&message);
         }
-        if report.added > 0 {
+        if report.added > 0 || editor.undo_stack().undo_count() > before {
             changed = true;
         }
     }
