@@ -66,7 +66,7 @@ fn with_axis_length(params: &PartParams, axis: PartAxis, length: f64) -> PartPar
     params
 }
 
-fn resized_transform(
+pub(crate) fn resized_transform(
     transform: DMat4,
     old_size: DVec3,
     new_size: DVec3,
