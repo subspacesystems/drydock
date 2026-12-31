@@ -6,6 +6,7 @@
 //!
 //! Behaviour: `docs/specs/m3-ui-overlay.md`.
 
+use drydock_kernel::board_ends::AlignedEnds;
 use drydock_kernel::geom;
 use drydock_kernel::model::{BodyId, Model};
 use drydock_kernel::select::{Entity, instance_segments};
@@ -266,6 +267,17 @@ pub fn scale_handles(
         });
     }
     out
+}
+
+/// The Scale tool's handles on a board or panel: one at each grip's centre, and no box. While
+/// one is dragged only that one shows, at `grabbed`.
+pub fn resize_grips(
+    grips: &[AlignedEnds],
+    hover: Option<usize>,
+    grabbed: Option<DVec3>,
+) -> Vec<Primitive> {
+    let _ = (grips, hover, grabbed);
+    unimplemented!("m21-stock-scale-tool")
 }
 
 fn ring_point(center: DVec3, plane: DrawPlane, radius: f64, degrees: f64) -> DVec3 {

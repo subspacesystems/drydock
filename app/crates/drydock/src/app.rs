@@ -1669,7 +1669,9 @@ impl App {
                     self.editor_box_select(&view, start, end, mods);
                 }
             } else if left_tool == Some(Tool::Scale) {
-                if let Some(end) = cursor
+                // A typed amount may have finished the drag while the button was still down.
+                if self.editor.as_ref().is_some_and(Editor::scale_dragging)
+                    && let Some(end) = cursor
                     && self.editor_click(&view, local(end), mods, 1)
                 {
                     self.refresh_document(ctx, frame);

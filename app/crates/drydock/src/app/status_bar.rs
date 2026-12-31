@@ -202,6 +202,20 @@ impl App {
                     ui.separator();
                     chrome::status_hint(ui, hint);
                 }
+                if self.view.tool == Tool::Scale
+                    && let Some(hint) = self
+                        .editor
+                        .as_ref()
+                        .zip(
+                            self.model
+                                .as_ref()
+                                .and_then(|document| document.kernel.as_ref()),
+                        )
+                        .and_then(|(editor, model)| editor.resize_hint(model))
+                {
+                    ui.separator();
+                    chrome::status_hint(ui, hint);
+                }
                 if self.view.tool == Tool::Panel
                     && let Some(hint) = self
                         .editor
