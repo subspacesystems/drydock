@@ -19,9 +19,10 @@ use drydock_kernel::model::{
     DefinitionId, Material, MaterialId, Model, ModelEdit, Texture, TextureBlob,
 };
 use drydock_kernel::stock_items::{Grain, StockItem, StockKind, stock_item_is_good};
-use drydock_library::cache::CachedClient;
+use drydock_library::cache::{Cache, CachedClient};
 use drydock_library::{
-    BlobHash, CategoryTree, Id, Kind, Version, check_texture_size, version_at_least,
+    BlobHash, CategoryTree, Id, Kind, LibraryError, PublicKey, Version, check_texture_size,
+    version_at_least,
 };
 use glam::DVec2;
 use serde_json::Value;
@@ -35,6 +36,13 @@ pub const OFFICIAL_LIBRARY_ID: &str = "official";
 /// The official library's address (the root the handshake `GET {root}/v1` goes to). The one
 /// place this URL is written; tests use the fake server and never this value.
 pub const OFFICIAL_LIBRARY_URL: &str = "https://drydock-library.subspacesystems.com";
+
+/// The public keys the official library signs version manifests with, found by key id. A new key
+/// is added here, and released, before the library switches to it.
+pub const OFFICIAL_LIBRARY_KEYS: &[PublicKey] = &[PublicKey::new([
+    0x0a, 0xdc, 0x6b, 0x58, 0xb9, 0x75, 0xfc, 0x1e, 0x9b, 0xdd, 0xf8, 0x12, 0x2e, 0xc9, 0x4c, 0xe6,
+    0x37, 0x38, 0x65, 0xd3, 0xed, 0x4c, 0x97, 0x9d, 0xb9, 0x2c, 0x61, 0x5c, 0xf0, 0xdb, 0xef, 0x4f,
+])];
 
 /// Most catalog pages [`LibrarySource::entries`] reads for one search; more results are cut off.
 pub const MAX_LIST_PAGES: usize = 20;
@@ -96,6 +104,29 @@ pub fn choose_library(env_url: Option<&str>) -> LibraryChoice {
             allow_http: true,
         }
     }
+}
+
+impl LibraryChoice {
+    /// The keys this library's versions must be signed with: [`OFFICIAL_LIBRARY_KEYS`] for the
+    /// official library, none (signatures not required) for any other.
+    pub fn trusted_keys(&self) -> &'static [PublicKey] {
+        if self.id == OFFICIAL_LIBRARY_ID {
+            OFFICIAL_LIBRARY_KEYS
+        } else {
+            &[]
+        }
+    }
+}
+
+/// The cached client for `choice`, requiring its [`LibraryChoice::trusted_keys`].
+pub fn library_client(
+    choice: &LibraryChoice,
+    transport: Arc<dyn drydock_net::Transport>,
+    app_version: &str,
+    cache: Cache,
+) -> CachedClient {
+    CachedClient::new(transport, &choice.url, app_version, cache)
+        .with_trusted_keys(choice.trusted_keys().to_vec())
 }
 
 /// One item a search found: what to show, and which version a later fetch gets.
@@ -328,6 +359,29 @@ fn profile_list(value: &Value, title: &str) -> Result<Vec<DVec2>, String> {
             Ok(DVec2::new(x, y))
         })
         .collect()
+}
+
+/// The message for a version the library's signature check refused, or `None` for other errors.
+fn refusal_message(title: &str, error: &LibraryError) -> Option<String> {
+    match error {
+        LibraryError::NotSigned => Some(format!(
+            "{title}: refused because the library has not signed it"
+        )),
+        LibraryError::UnknownKey(id) => Some(format!(
+            "{title}: refused because it is signed with a key this Drydock does not know ({id}); \
+             update Drydock and try again"
+        )),
+        LibraryError::BadSignature => Some(format!(
+            "{title}: refused because its signature does not match; it may have been changed"
+        )),
+        _ => None,
+    }
+}
+
+/// A failure reading a version: either its signature refusal message or any other error.
+enum VersionProblem {
+    Refused(String),
+    Other(String),
 }
 
 impl LibrarySource {
@@ -667,23 +721,47 @@ impl LibrarySource {
         title: &str,
         expected: Kind,
     ) -> Result<Version, String> {
-        let id = Id::new(item).map_err(|error| format!("{title}: {error}"))?;
+        self.read_version_problem(item, number, title, expected)
+            .map_err(|problem| match problem {
+                VersionProblem::Refused(message) | VersionProblem::Other(message) => message,
+            })
+    }
+
+    fn read_version_problem(
+        &self,
+        item: &str,
+        number: u32,
+        title: &str,
+        expected: Kind,
+    ) -> Result<Version, VersionProblem> {
+        let id =
+            Id::new(item).map_err(|error| VersionProblem::Other(format!("{title}: {error}")))?;
         let version = self
             .client
             .version(&id, number)
-            .map_err(|error| format!("{title}: {error}"))?
+            .map_err(|error| match refusal_message(title, &error) {
+                Some(message) => VersionProblem::Refused(message),
+                None => VersionProblem::Other(format!("{title}: {error}")),
+            })?
             .value;
         if version.kind != expected {
-            return Err(format!("{title}: not a {} item", expected.as_str()));
+            return Err(VersionProblem::Other(format!(
+                "{title}: not a {} item",
+                expected.as_str()
+            )));
         }
         if let Some(min_client) = &version.min_client {
             match version_at_least(&self.app_version, min_client) {
                 Some(true) => {}
                 Some(false) => {
-                    return Err(format!("{title}: needs Drydock {min_client} or newer"));
+                    return Err(VersionProblem::Other(format!(
+                        "{title}: needs Drydock {min_client} or newer"
+                    )));
                 }
                 None => {
-                    return Err(format!("{title}: the item's min_client is not a version"));
+                    return Err(VersionProblem::Other(format!(
+                        "{title}: the item's min_client is not a version"
+                    )));
                 }
             }
         }
@@ -872,6 +950,9 @@ pub struct ItemDetails {
     pub description: String,
     /// Label and value, in display order; see [`item_rows`].
     pub rows: Vec<(String, String)>,
+    /// Why the selected version is refused (its signature), in the words the window shows;
+    /// `rows` is then empty. `None` when the version may be installed.
+    pub refused: Option<String>,
 }
 
 /// A length in meters as text: 1 m or more as meters with at most 2 decimals (`2.44 m`, `3 m`),
@@ -1010,11 +1091,23 @@ impl LibrarySource {
             .map_err(|error| format!("{}: {error}", entry.title))?
             .value
             .item;
-        let version =
-            self.read_version(&entry.item, entry.version, &entry.title, entry.kind.clone())?;
-        Ok(ItemDetails {
-            description: item.description,
-            rows: item_rows(&entry.kind, &version.attributes),
-        })
+        match self.read_version_problem(
+            &entry.item,
+            entry.version,
+            &entry.title,
+            entry.kind.clone(),
+        ) {
+            Ok(version) => Ok(ItemDetails {
+                description: item.description,
+                rows: item_rows(&entry.kind, &version.attributes),
+                refused: None,
+            }),
+            Err(VersionProblem::Refused(refused)) => Ok(ItemDetails {
+                description: item.description,
+                rows: Vec::new(),
+                refused: Some(refused),
+            }),
+            Err(VersionProblem::Other(error)) => Err(error),
+        }
     }
 }

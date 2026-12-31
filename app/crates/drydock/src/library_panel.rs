@@ -1399,6 +1399,10 @@ fn details_pane(
         ui.label(egui::RichText::new(entry.tags.join(", ")).weak());
     }
     if let Some(details) = details {
+        if let Some(refused) = &details.refused {
+            let warning = ui.visuals().warn_fg_color;
+            ui.add(egui::Label::new(egui::RichText::new(refused.as_str()).color(warning)).wrap());
+        }
         if !details.description.is_empty() {
             ui.add(egui::Label::new(details.description.as_str()).wrap());
         }

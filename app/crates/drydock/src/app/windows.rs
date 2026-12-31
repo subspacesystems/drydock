@@ -16,7 +16,7 @@ use drydock::file_dialogs::{DialogOutcome, SaveOutcome};
 use drydock::files::{self, UnitsPurpose, file_name};
 use drydock::freeform;
 use drydock::library_panel::{self, LIBRARY_TITLE, LibraryPanel, LibraryTab};
-use drydock::library_source::{LibrarySource, choose_library};
+use drydock::library_source::{LibrarySource, choose_library, library_client};
 use drydock::look;
 use drydock::mesh_export::ExportOutcome;
 use drydock::mesh_import::UnitsOutcome;
@@ -31,7 +31,7 @@ use drydock::update_ui::{
     self, Parts, ProcessLauncher, Step, UpdateEvent, UpdateSetting, UpdateUi,
 };
 use drydock_kernel::model::Model;
-use drydock_library::cache::{Cache, CacheConfig, CachedClient, SystemClock};
+use drydock_library::cache::{Cache, CacheConfig, SystemClock};
 use drydock_update::Version;
 use eframe::egui;
 use wgpu::{Backend, DeviceType};
@@ -779,9 +779,9 @@ fn make_library_source() -> Option<LibrarySource> {
         Arc::new(SystemClock),
     )
     .ok()?;
-    let client = CachedClient::new(
+    let client = library_client(
+        &choice,
         library_transport(choice.allow_http),
-        &choice.url,
         chrome::VERSION,
         cache,
     );

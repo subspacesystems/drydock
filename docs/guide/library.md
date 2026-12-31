@@ -57,10 +57,21 @@ step, so a single Undo takes it all back out again. An item already in your mode
 library is skipped, not added a second time, and one that can't be fetched is named in the
 message under the results while the others still go in.
 
+## Signed items
+
+The official library signs every version of every item it publishes. Drydock checks that
+signature before it adds anything to your model, and again whenever it reads an item from its
+cache. If an item has no signature, is signed with a key this version of Drydock does not know,
+or its signature does not match, the item is refused and the window says why. Searching,
+thumbnails and descriptions work regardless.
+
+Items stored by an earlier version of Drydock have to be fetched once while online before they
+work offline again.
+
 ## Offline
 
 The Library keeps what it has seen in a local cache on this computer. When there is no network,
 the window shows the stored results in the results pane and says that it is offline, so you can
 still find and insert items you used before. If nothing for the search is stored yet, it tells
-you that too. The buttons keep working for anything cached, so you are never stuck when the
-connection drops.
+you that too. The buttons keep working for items that are stored and pass the signature check,
+so you are never stuck when the connection drops.

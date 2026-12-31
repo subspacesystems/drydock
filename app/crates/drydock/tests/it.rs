@@ -280,6 +280,8 @@ mod t_library_menu;
 mod t_library_multi_add;
 #[path = "library_multi_add_material.rs"]
 mod t_library_multi_add_material;
+#[path = "library_official_key.rs"]
+mod t_library_official_key;
 #[path = "library_open.rs"]
 mod t_library_open;
 #[path = "library_panel.rs"]
