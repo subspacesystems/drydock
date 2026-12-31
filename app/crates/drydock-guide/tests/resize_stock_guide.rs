@@ -3,7 +3,7 @@
 
 //! The guide and README say how the Scale tool resizes a board or panel
 //! (`docs/specs/m21-stock-scale-tool.md`,
-//! `docs/specs/m21-stock-scale-many.md`).
+//! `docs/specs/m21-stock-scale-many.md`, `docs/specs/m21-stock-scale-box.md`).
 
 use std::path::PathBuf;
 
@@ -106,4 +106,20 @@ fn the_readme_mentions_several_parts() {
         .join(" ")
         .to_lowercase();
     must_say("README.md", &readme, &["ends that line up"]);
+}
+
+#[test]
+fn the_stock_page_explains_the_box() {
+    must_say(
+        "stock.md, Resizing with the Scale tool",
+        &section("docs/guide/stock.md", "## Resizing with the Scale tool"),
+        &[
+            "box",
+            "angle",
+            "thickness",
+            "stretch",
+            "group",
+            "lines you drew",
+        ],
+    );
 }

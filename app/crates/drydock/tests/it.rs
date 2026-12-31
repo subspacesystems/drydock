@@ -174,6 +174,8 @@ mod t_editor_resize_many;
 mod t_editor_rotate;
 #[path = "editor_scale.rs"]
 mod t_editor_scale;
+#[path = "editor_scale_stock.rs"]
+mod t_editor_scale_stock;
 #[path = "editor_shapes.rs"]
 mod t_editor_shapes;
 #[path = "editor_shapes_props.rs"]

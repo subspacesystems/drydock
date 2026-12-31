@@ -2,7 +2,14 @@
 // Copyright (C) 2026 Subspace Systems
 
 use super::*;
+use drydock_kernel::board_scale::{is_part, part_lines};
+use drydock_kernel::model::ModelError;
 use drydock_kernel::tools::scale::{ScaleError, bounds, handles};
+use drydock_kernel::transform::TransformError;
+
+/// Scale, when a selected board or panel can't have the size the box gives it.
+const PART_REFUSED_TEXT: &str =
+    "A panel would outgrow its sheet, or a board be too short for its cuts";
 
 fn scale_error_message(error: &ScaleError) -> &'static str {
     match error {
@@ -12,6 +19,7 @@ fn scale_error_message(error: &ScaleError) -> &'static str {
         ScaleError::NotStarted => "Click a handle first",
         ScaleError::Empty => "Select something to scale",
         ScaleError::NoHandle => "Click a handle to scale",
+        ScaleError::Transform(TransformError::Model(ModelError::BadBoard)) => PART_REFUSED_TEXT,
         ScaleError::NotFinite | ScaleError::Transform(_) => "Can't scale that",
     }
 }
@@ -119,6 +127,7 @@ impl Editor {
         let _ = self
             .scale
             .handle(Input::Move(inf.point), &self.selection, &mut target);
+        self.preview_scaled_parts(model);
     }
 
     pub(super) fn click_scale(
@@ -148,7 +157,14 @@ impl Editor {
             {
                 Ok(()) => {
                     self.message = None;
-                    self.scale_segments = self.collect_rotate_segments(model);
+                    let rest: Vec<Entity> = self
+                        .selection
+                        .iter()
+                        .copied()
+                        .filter(|&entity| !is_part(model, entity))
+                        .collect();
+                    self.scale_segments = self.collect_segments(model, &rest);
+                    self.preview_scaled_parts(model);
                     self.scale_hover = None;
                 }
                 Err(error) => self.message = Some(scale_error_message(&error).to_string()),
@@ -235,6 +251,16 @@ impl Editor {
         };
         let _ = self.scale.handle(Input::Cancel, &[], &mut target);
         self.scale_segments.clear();
+        self.scale_part_lines.clear();
+    }
+
+    /// The box's preview for the boards and panels in the selection: their real shape, since
+    /// their end cuts don't stretch with the box.
+    fn preview_scaled_parts(&mut self, model: &Model) {
+        self.scale_part_lines = match self.scale.matrix() {
+            Some(matrix) => part_lines(model, self.body(model), &self.selection, matrix),
+            None => Vec::new(),
+        };
     }
 
     fn hovered_handle(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Handle> {

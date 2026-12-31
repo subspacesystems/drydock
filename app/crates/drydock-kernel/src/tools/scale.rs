@@ -8,6 +8,7 @@
 
 use glam::{DMat4, DVec3};
 
+use crate::board_scale;
 use crate::geom::LINEAR_TOL;
 use crate::model::{BodyId, Model, UndoStack};
 use crate::select::{self, Entity};
@@ -363,7 +364,7 @@ impl ScaleTool {
         })
     }
 
-    /// Scales go through `transform::transform` on `selection`, one undo step each.
+    /// Scales go through `board_scale::scale_selection` on `selection`, one undo step each.
     pub fn handle(
         &mut self,
         input: Input,
@@ -534,7 +535,7 @@ impl ScaleTool {
             .undo(target.model)
             .map_err(|e| ScaleError::Transform(TransformError::Model(e)))?;
         let matrix = matrix(factors, last.fixed);
-        if let Err(error) = transform::transform(
+        if let Err(error) = board_scale::scale_selection(
             target.model,
             target.body,
             selection,
@@ -570,7 +571,7 @@ impl ScaleTool {
         let uniform = self.is_uniform(drag);
         let factors = drag.factors;
         let matrix = matrix(factors, fixed);
-        transform::transform(
+        board_scale::scale_selection(
             target.model,
             target.body,
             selection,
