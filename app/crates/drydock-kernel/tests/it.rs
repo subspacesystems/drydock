@@ -248,6 +248,8 @@ mod t_texture_format;
 mod t_tool_move;
 #[path = "tool_resize.rs"]
 mod t_tool_resize;
+#[path = "tool_resize_many.rs"]
+mod t_tool_resize_many;
 #[path = "tool_rotate.rs"]
 mod t_tool_rotate;
 #[path = "tool_scale.rs"]

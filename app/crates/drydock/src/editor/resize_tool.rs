@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Subspace Systems
 
-//! The Scale tool while the selection is one board or panel: handles at its ends that change
-//! its stored length or width (`docs/specs/m21-stock-scale-tool.md`). The box is
+//! The Scale tool while the selection is boards and panels: handles at their lined-up ends that
+//! change their stored lengths or widths (`docs/specs/m21-stock-scale-tool.md`). The box is
 //! `scale_tool`'s.
 
 use super::pushpull_tool::closest_on_line;
@@ -27,7 +27,7 @@ impl Editor {
         drydock_kernel::tools::resize::grips(model, &self.selection)
     }
 
-    /// Whether the Scale tool works on ends of a stock part rather than on the box: there are
+    /// Whether the Scale tool works on ends of stock parts rather than on the box: there are
     /// `resize_grips`, or one of them is being dragged. Never during a drag of the box.
     pub fn resizes(&self, model: &Model) -> bool {
         if self.tool != Tool::Scale || self.scale.stage() == ScaleStage::Drag {
@@ -42,24 +42,26 @@ impl Editor {
         self.resize_hover.filter(|_| self.tool == Tool::Scale)
     }
 
-    /// Scale: the resize the drag of a stock part's end shows.
+    /// Scale: the resize the drag of stock parts' ends shows.
     pub fn resize_drag(&self) -> Option<&Resize> {
         self.resize.drag()
     }
 
-    /// Scale: the status-bar hint for a stock part, `HINT_START` or `HINT_DRAG`; `None` when
+    /// Scale: the status-bar hint for stock parts, `HINT_START` or `HINT_DRAG`; `None` when
     /// the box is offered, and for other tools.
     pub fn resize_hint(&self, model: &Model) -> Option<&'static str> {
         self.resizes(model).then(|| {
             if self.resize.drag().is_some() {
                 HINT_DRAG
+            } else if self.selection().len() > 1 {
+                "Drag a handle to resize the parts."
             } else {
                 HINT_START
             }
         })
     }
 
-    /// The measurement box's label and value for a stock part.
+    /// The measurement box's label and value for stock parts.
     pub(super) fn resize_measurement(&self, model: &Model) -> (&'static str, String) {
         let dragged = self.resize.drag().is_some();
         let resize = self.resize.drag().or_else(|| self.resize.last(&self.undo));
@@ -70,11 +72,16 @@ impl Editor {
             return ("Resize", String::new());
         };
         let shorter = resize.change < 0.0;
-        let label = match (end.axis, shorter) {
-            (PartAxis::Length, false) => "Longer by",
-            (PartAxis::Length, true) => "Shorter by",
-            (PartAxis::Width, false) => "Wider by",
-            (PartAxis::Width, true) => "Narrower by",
+        let width_only = resize
+            .grip
+            .ends
+            .iter()
+            .all(|end| end.axis == PartAxis::Width);
+        let label = match (width_only, shorter) {
+            (false, false) => "Longer by",
+            (false, true) => "Shorter by",
+            (true, false) => "Wider by",
+            (true, true) => "Narrower by",
         };
         let format = model.length_format();
         let change = units::format_with(resize.change.abs(), format);
@@ -258,8 +265,14 @@ impl Editor {
                     .resize
                     .drag()
                     .or_else(|| self.resize.last(&self.undo))
-                    .and_then(|resize| resize.grip.ends.first())
-                    .is_some_and(|end| end.axis == PartAxis::Width);
+                    .is_some_and(|resize| {
+                        !resize.grip.ends.is_empty()
+                            && resize
+                                .grip
+                                .ends
+                                .iter()
+                                .all(|end| end.axis == PartAxis::Width)
+                    });
                 if width {
                     "Can't make it that narrow".to_string()
                 } else {

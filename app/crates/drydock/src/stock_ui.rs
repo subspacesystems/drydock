@@ -228,6 +228,8 @@ pub enum StockEvent {
     Set(StockId, StockItem),
     /// Remove on the selected item.
     Remove(StockId),
+    /// The "Browse the Library..." button.
+    BrowseLibrary,
 }
 
 /// The table for the model's stock items, ascending id, lengths in the model's length format
@@ -305,7 +307,7 @@ pub fn source_line(item: &StockItem) -> Option<String> {
 }
 
 /// Draw the window's content into `ui`. See the spec for the layout. `Some` event on the
-/// frame the user presses OK in the form or Remove.
+/// frame the user presses OK in the form, Remove, or the "Browse the Library..." button.
 pub fn stock_ui(ui: &mut egui::Ui, dialog: &mut StockDialog, model: &Model) -> StockEvent {
     let mut event = StockEvent::None;
 
@@ -313,6 +315,18 @@ pub fn stock_ui(ui: &mut egui::Ui, dialog: &mut StockDialog, model: &Model) -> S
         && model.stock_item(id).is_none()
     {
         dialog.selected = None;
+    }
+
+    let mut browse_library = false;
+    if crate::look::primary_button_sized(
+        ui,
+        "Browse the Library...",
+        egui::vec2(ui.available_width(), crate::icons::BUTTON_SIZE),
+    )
+    .on_hover_text("Open the Library to find ready-made stock")
+    .clicked()
+    {
+        browse_library = true;
     }
 
     ui.horizontal(|ui| {
@@ -533,7 +547,12 @@ pub fn stock_ui(ui: &mut egui::Ui, dialog: &mut StockDialog, model: &Model) -> S
         dialog.form = None;
     }
 
-    event
+    // The Library event wins if another control also fired in the same frame.
+    if browse_library {
+        StockEvent::BrowseLibrary
+    } else {
+        event
+    }
 }
 
 /// The window around `stock_ui`: `dialog::dialog_window`, title `Stock`, about 640 x 480,

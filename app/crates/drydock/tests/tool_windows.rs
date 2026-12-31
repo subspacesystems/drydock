@@ -132,6 +132,7 @@ struct StockState {
     editor: Editor,
     model: Option<Model>,
     changes: u32,
+    browses: u32,
 }
 
 fn stock_harness(model: Option<Model>) -> Harness<'static, StockState> {
@@ -143,11 +144,12 @@ fn stock_harness(model: Option<Model>) -> Harness<'static, StockState> {
         editor: Editor::new(),
         model,
         changes: 0,
+        browses: 0,
     };
     harness(state, |ctx, s| {
-        if stock_window(ctx, &mut s.dialog, Some(&mut s.editor), s.model.as_mut()) {
-            s.changes += 1;
-        }
+        let result = stock_window(ctx, &mut s.dialog, Some(&mut s.editor), s.model.as_mut());
+        s.changes += u32::from(result.changed);
+        s.browses += u32::from(result.browse_library);
     })
 }
 
@@ -190,6 +192,19 @@ fn the_stock_window_closes_without_a_model() {
     let h = stock_harness(None);
     assert!(!h.state().dialog.open);
     assert_eq!(h.state().changes, 0);
+}
+
+#[test]
+fn browsing_the_library_from_the_stock_window_changes_nothing() {
+    let mut h = stock_harness(Some(Model::new()));
+    h.run();
+    assert_eq!(h.state().browses, 0);
+    h.get_by_label("Browse the Library...").click();
+    h.run();
+    assert_eq!(h.state().browses, 1);
+    assert_eq!(h.state().changes, 0);
+    assert!(h.state().editor.undo_stack().undo_label().is_none());
+    assert!(h.state().dialog.open, "the Stock window stays open");
 }
 
 // -- board and panel options ----------------------------------------------------------------
