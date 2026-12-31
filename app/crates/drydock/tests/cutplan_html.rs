@@ -63,6 +63,7 @@ fn view() -> LayoutView {
     LayoutView {
         groups: vec![
             GroupView {
+                board: false,
                 name: "Birch ply".to_owned(),
                 buy: vec!["Buy 2 of 2.4 x 1.2".to_owned()],
                 waste: "Waste: 41%".to_owned(),
@@ -83,6 +84,7 @@ fn view() -> LayoutView {
                 ],
             },
             GroupView {
+                board: true,
                 name: "Oak 1x4".to_owned(),
                 buy: vec!["Buy 1 of 2.4".to_owned(), "Buy 1 of 1.2".to_owned()],
                 waste: "Waste: 7%".to_owned(),
@@ -148,8 +150,8 @@ fn the_page_is_self_contained_html_for_landscape_printing() {
     assert!(html.trim_end().ends_with("</html>"));
     for text in [
         "<meta charset=\"utf-8\">",
-        "<title>Cut layout: shed</title>",
-        "<h1>Cut layout: shed</h1>",
+        "<title>Cut Layout: shed</title>",
+        "<h1>Cut Layout: shed</h1>",
         "@page",
         "landscape",
         "break-before: page",
@@ -333,6 +335,65 @@ fn diagrams_are_drawn_to_one_scale_per_group() {
 }
 
 #[test]
+fn a_narrow_board_is_drawn_tall_enough_for_its_names() {
+    // 16 ft of 1.5 in wide board is 1.95 mm high at one scale.
+    let (length, width) = (4.8768, 0.0381);
+    let mut view = view();
+    view.groups[1].pieces = vec![PieceView {
+        title: "Board 1: 4.9".to_owned(),
+        size: DVec2::new(length, width),
+        parts: vec![
+            part("Stud: 2.4 x 0.038", [0.0, 0.0], [2.4, width]),
+            part("Strip: 1 x 0.019", [2.41, 0.0], [1.0, width / 2.0]),
+        ],
+    }];
+    // A sheet that would be as low stays to scale.
+    view.groups[0].pieces = vec![PieceView {
+        title: "Sheet 1: 2.4 x 0.03".to_owned(),
+        size: DVec2::new(2.4, 0.03),
+        parts: vec![],
+    }];
+    let html = page(&view);
+    let svgs = blocks(&html, "<svg", "</svg>");
+    let sheet = svgs[0].split('>').next().unwrap();
+    assert!(near(number(sheet, "height"), 0.03 * PAGE_WIDTH_MM / 2.4));
+
+    let tag = svgs[1].split('>').next().unwrap();
+    let along = PAGE_WIDTH_MM / length;
+    let across = MIN_BOARD_HEIGHT_MM / width;
+    assert!(near(number(tag, "width"), PAGE_WIDTH_MM), "{tag}");
+    assert!(near(number(tag, "height"), MIN_BOARD_HEIGHT_MM), "{tag}");
+    let view_box: Vec<f64> = attribute(tag, "viewBox")
+        .split_whitespace()
+        .map(|n| n.parse().unwrap())
+        .collect();
+    assert!(near(view_box[3], MIN_BOARD_HEIGHT_MM), "{tag}");
+    let stock = blocks(svgs[1], "<rect class=\"stock\"", ">");
+    assert!(near(number(stock[0], "height"), MIN_BOARD_HEIGHT_MM));
+
+    let parts = blocks(svgs[1], "<g class=\"part\">", "</g>");
+    for (drawn, part) in parts.iter().zip(&view.groups[1].pieces[0].parts) {
+        let got = rect(blocks(drawn, "<rect", ">")[0]);
+        let want = [
+            part.at.x * along,
+            part.at.y * across,
+            part.size.x * along,
+            part.size.y * across,
+        ];
+        assert!(
+            got.iter().zip(want).all(|(a, b)| near(*a, b)),
+            "{got:?} {want:?}"
+        );
+    }
+    assert!(
+        parts[0].contains(">1: Stud: 2.4 x 0.038</text>"),
+        "{}",
+        parts[0]
+    );
+    assert!(!parts[1].contains("<text"), "{}", parts[1]);
+}
+
+#[test]
 fn a_part_shows_what_fits_and_the_list_under_the_diagram_names_every_part() {
     let html = page(&view());
     let first = blocks(&html, "<figure>", "</figure>")[0];
@@ -417,8 +478,8 @@ fn every_text_from_the_model_is_escaped() {
     let html = cut_layout_html(&view, bad, allowances(), inches());
     assert!(!html.contains("<b>"), "{html}");
     for text in [
-        format!("<title>Cut layout: {safe}</title>"),
-        format!("<h1>Cut layout: {safe}</h1>"),
+        format!("<title>Cut Layout: {safe}</title>"),
+        format!("<h1>Cut Layout: {safe}</h1>"),
         format!("<h2>{safe}</h2>"),
         format!("<p>{safe}</p>"),
         format!("<figcaption>{safe}</figcaption>"),
@@ -440,7 +501,7 @@ fn the_page_is_named_after_the_document() {
     assert_eq!(request.name, "shed-cut-layout.html");
     assert_eq!(request.dir, dir);
     assert_eq!(request.kind, PickKind::SaveFile);
-    assert_eq!(request.title, "Save cut layout");
+    assert_eq!(request.title, "Save Cut Layout");
     assert_eq!(request.filters.len(), 1);
     assert_eq!(request.filters[0].label, "HTML");
     assert_eq!(request.filters[0].extensions, ["html"]);
@@ -479,7 +540,7 @@ fn our_own_save_dialog_adds_the_extension() {
             (dialog, None),
         );
     h.run();
-    h.get_by_label("Save cut layout");
+    h.get_by_label("Save Cut Layout");
     h.get_by_label("Save").click();
     h.run();
     assert_eq!(h.state().1, Some(dir.join("plan.html")));

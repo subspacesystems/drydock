@@ -87,7 +87,7 @@ pub struct App {
     model_info_open: bool,
     /// The Tools > Cut List window.
     cut_list: CutListDialog,
-    /// The Cut layout window.
+    /// The Cut Layout window.
     cut_layout: CutLayoutDialog,
     stock: StockDialog,
     /// The Tools > Library window.

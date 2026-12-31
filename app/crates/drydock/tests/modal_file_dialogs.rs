@@ -84,9 +84,9 @@ fn save(
 #[test]
 fn open_titles_are_the_window_title_per_mode() {
     for (mode, title) in [
-        (OpenMode::Open, "Open model"),
-        (OpenMode::Component, "Import component"),
-        (OpenMode::Models, "Import into model"),
+        (OpenMode::Open, "Open Model"),
+        (OpenMode::Component, "Import Component"),
+        (OpenMode::Models, "Import into Model"),
     ] {
         let h = open(folder("titles"), mode);
         h.get_by_label(title);
@@ -141,7 +141,7 @@ fn open_entering_a_folder_keeps_the_dialog_open() {
     h.get_by_label("sub/").click();
     h.run();
     assert!(h.state().outcome.is_none());
-    h.get_by_label("Open model");
+    h.get_by_label("Open Model");
 }
 
 // ---- Save ----
@@ -151,10 +151,10 @@ fn save_titles_are_the_window_title_per_mode() {
     let stl = ExportOptions::new(ExportFormat::Stl);
     let mf = ExportOptions::new(ExportFormat::ThreeMf);
     for (mode, title) in [
-        (SaveMode::Model, "Save model"),
+        (SaveMode::Model, "Save Model"),
         (SaveMode::Export(stl), "Export STL"),
         (SaveMode::Export(mf), "Export 3MF"),
-        (SaveMode::ExportFolder(stl), "Export STL to folder"),
+        (SaveMode::ExportFolder(stl), "Export STL to Folder"),
     ] {
         let h = save(folder("stitles"), "out", mode);
         h.get_by_label(title);
