@@ -19,9 +19,10 @@ On a Mac, the menus are in the menu bar at the top of the screen, not in the win
 - **Organizing:** groups, reusable components and tags.
 - **Measuring:** the Tape Measure tool with guides, and units and precision.
 - **Woodworking and building:** a stock list of boards and sheets, Board and Panel tools, trim
-  stock that draws with its cross-section, miter and bevel cuts, and a cut list of parts and
-  materials, counted in sheets and board feet, with CSV export and a cut layout window that
-  packs the parts onto boards and sheets, and makes the cut layout printable.
+  stock that draws with its cross-section, miter and bevel cuts, boards and panels resized by
+  dragging their ends with the Scale tool, and a cut list of parts and materials, counted in
+  sheets and board feet, with CSV export and a cut layout window that packs the parts onto
+  boards and sheets, and makes the cut layout printable.
 - **Library:** an online library of components, materials and stock, run by Subspace Systems,
   opened with File > Library or `Ctrl+Shift+L`. Drydock checks each item's signature before adding
   it. Items are copied into your model, and items you have seen before stay usable offline.
