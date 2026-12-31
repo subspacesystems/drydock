@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Subspace Systems
 
 //! The guide and README say how the Scale tool resizes a board or panel
-//! (`docs/specs/m21-stock-scale-tool.md`).
+//! (`docs/specs/m21-stock-scale-tool.md`,
+//! `docs/specs/m21-stock-scale-many.md`).
 
 use std::path::PathBuf;
 
@@ -81,4 +82,28 @@ fn the_readme_mentions_it() {
         &readme,
         &["resized by dragging their ends with the scale tool"],
     );
+}
+
+#[test]
+fn both_pages_explain_several_parts() {
+    must_say(
+        "modify.md, Scale",
+        &section("docs/guide/modify.md", "## Scale"),
+        &["several", "line up"],
+    );
+    must_say(
+        "stock.md, Resizing with the Scale tool",
+        &section("docs/guide/stock.md", "## Resizing with the Scale tool"),
+        &["several", "line up", "same amount", "box"],
+    );
+}
+
+#[test]
+fn the_readme_mentions_several_parts() {
+    let readme = text("README.md")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    must_say("README.md", &readme, &["ends that line up"]);
 }

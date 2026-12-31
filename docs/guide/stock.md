@@ -4,7 +4,8 @@ Stock is the lumber and sheet goods your parts are cut from. A model can hold a 
 
 ## The Stock window
 
-Open the window with Make > Stock. The table lists every item by name, with its type, sizes, grain, material and how many parts use it. Add Board... opens a form for a board item: give it a name, a nominal trade size, its thickness and width, and any standard lengths you can buy. A board with no lengths listed means any length. Add Sheet... opens a form for a sheet item: its thickness, sheet length and width. Both forms also set the grain direction and a default material, and every change you save is one undo step.
+Open the window with Make > Stock. Browse the Library... at the top opens the Library on its
+Stock section, where items can be added to the model. The table lists every item by name, with its type, sizes, grain, material and how many parts use it. Add Board... opens a form for a board item: give it a name, a nominal trade size, its thickness and width, and any standard lengths you can buy. A board with no lengths listed means any length. Add Sheet... opens a form for a sheet item: its thickness, sheet length and width. Both forms also set the grain direction and a default material, and every change you save is one undo step.
 
 Pick a row to select an item. Edit... changes the selected item and Remove deletes it. Removing an item also clears "made from" on the parts that used it, and one undo brings both the item and those links back.
 
@@ -60,5 +61,7 @@ The first time a geometry tool is used inside a board or panel, it asks "Make th
 Select one board or panel and choose the Scale tool. Instead of the box, a board shows a handle at each end of its length, and a panel also shows a handle at each end of its width. Drag a handle to change the stored length or width; the other end stays where it is. While you drag, the end snaps to corners, midpoints and edges, and the measurement box shows how much longer or shorter the part will be and its new size.
 
 Type a length and press `Enter` to add or take off that amount instead of using the pointer; for example type `1.5` to add an inch and a half, or a negative number to go the other way. With `Ctrl` the part resizes about its centre, so both ends move and the amount you type is the total change. A panel can't be longer or wider than its sheet.
+
+Select several boards or panels and the Scale tool shows a handle on each side where all their ends line up. Dragging a handle or typing an amount changes each part by the same amount, and the other ends stay where they are. If the ends don't line up, or something else is selected too, you get the usual box.
 
 Entity Info and the Cut List follow the stored resize, so the new size is the same everywhere.

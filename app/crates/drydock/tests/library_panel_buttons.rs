@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Subspace Systems
 
-//! m15-library-panel-buttons: the "Browse the Library..." button at the top of the Materials and
-//! Components windows. See docs/specs/m15-library-panel-buttons.md.
+//! m15-library-panel-buttons and m22-stock-library-button: the "Browse the Library..." button at
+//! the top of the Materials, Components and Stock windows. See docs/specs/.
 
 use drydock::components_panel::{ComponentAction, ComponentsPanel, components_panel};
 use drydock::materials_panel::{MaterialAction, MaterialsPanel, materials_panel};
+use drydock::stock_ui::{StockDialog, StockEvent, StockForm, stock_ui};
 use drydock_kernel::model::{DefinitionInfo, Material, Model, ModelEdit};
+use drydock_kernel::stock_items::{StockId, StockItem};
+use drydock_kernel::units::Unit;
 use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -170,4 +173,102 @@ fn the_existing_controls_still_work() {
     h.get_by_label("Purge Unused").click();
     h.run();
     assert!(h.state().actions.is_empty(), "it still asks first");
+}
+
+struct Stk {
+    dialog: StockDialog,
+    model: Model,
+    events: Vec<StockEvent>,
+}
+
+const STOCK_WIDTH: f32 = 560.0;
+
+fn stock(model: Model, dialog: StockDialog) -> Harness<'static, Stk> {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(700.0, 800.0))
+        .build_ui_state(
+            |ui, s: &mut Stk| {
+                ui.allocate_ui(egui::vec2(STOCK_WIDTH, 700.0), |ui| {
+                    ui.set_max_width(STOCK_WIDTH);
+                    let event = stock_ui(ui, &mut s.dialog, &s.model);
+                    if event != StockEvent::None {
+                        s.events.push(event);
+                    }
+                });
+            },
+            Stk {
+                dialog,
+                model,
+                events: Vec::new(),
+            },
+        );
+    h.run();
+    h
+}
+
+fn with_stock() -> (Model, StockId) {
+    let mut model = Model::new();
+    let id = model
+        .add_stock_item(StockItem::board("Oak", 0.019, 0.089), &mut ModelEdit::new())
+        .unwrap();
+    (model, id)
+}
+
+#[test]
+fn the_stock_button_sends_browse_library() {
+    for model in [Model::new(), with_stock().0] {
+        let mut h = stock(model, StockDialog::default());
+        assert!(h.state().events.is_empty());
+        h.get_by_label(LABEL).click();
+        h.run();
+        assert_eq!(h.state().events, vec![StockEvent::BrowseLibrary]);
+    }
+}
+
+#[test]
+fn the_stock_button_is_first_and_wide() {
+    let (model, _) = with_stock();
+    let h = stock(model, StockDialog::default());
+    let button = h.get_by_label(LABEL).rect();
+    assert!(button.width() >= STOCK_WIDTH * 0.85, "narrow: {button:?}");
+    for other in ["Add Board...", "Add Sheet...", "Edit...", "Remove", "Oak"] {
+        let r = h.get_by_label(other).rect();
+        assert!(
+            button.bottom() <= r.top() + 0.5,
+            "the button must sit above {other}: {button:?} vs {r:?}"
+        );
+    }
+}
+
+#[test]
+fn the_stock_button_keeps_the_selection_and_an_open_form() {
+    let (model, id) = with_stock();
+    let mut form = StockForm::new_board(Unit::Millimeter);
+    form.name = "Ash".to_owned();
+    let dialog = StockDialog {
+        open: true,
+        selected: Some(id),
+        form: Some(form),
+    };
+    let mut h = stock(model, dialog);
+    h.get_by_label(LABEL).click();
+    h.run();
+    assert_eq!(h.state().events, vec![StockEvent::BrowseLibrary]);
+    assert_eq!(h.state().dialog.selected, Some(id));
+    let form = h.state().dialog.form.as_ref().expect("the form stays open");
+    assert_eq!(form.name, "Ash");
+}
+
+#[test]
+fn the_guide_mentions_the_button() {
+    for (page, text) in [
+        ("stock.md", include_str!("../../../../docs/guide/stock.md")),
+        (
+            "library.md",
+            include_str!("../../../../docs/guide/library.md"),
+        ),
+    ] {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(text.contains("Browse the Library..."), "{page}");
+    }
 }
