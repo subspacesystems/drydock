@@ -267,5 +267,7 @@ pub fn icon_button(
         ui.painter().rect_filled(bar, 0.0, palette.product);
     }
 
-    response.on_hover_text(tooltip)
+    response
+        .on_hover_text(tooltip)
+        .on_disabled_hover_text(tooltip)
 }
