@@ -12,23 +12,36 @@ use eframe::egui::{Pos2, Rect, pos2, vec2};
 use proptest::prelude::*;
 use std::ffi::OsString;
 
-use PanelId::{Components, EntityInfo, Materials, Shadows};
+use PanelId::{Components, EntityInfo, Materials, Shadows, Tags};
 
 fn screen() -> Rect {
     Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0))
 }
 
+/// Entity Info and Materials open and expanded, the other panels closed: the layout most
+/// of these tests start from.
+fn two_open() -> DockLayout {
+    let mut layout = DockLayout::default();
+    layout.set_collapsed(EntityInfo, false);
+    layout.set_open(Components, false);
+    layout.set_open(Tags, false);
+    layout
+}
+
 #[test]
 fn default_layout() {
     let layout = DockLayout::default();
-    assert_eq!(layout.docked(Side::Right), vec![EntityInfo, Materials]);
+    assert_eq!(
+        layout.docked(Side::Right),
+        vec![EntityInfo, Materials, Components, Tags]
+    );
     assert!(layout.docked(Side::Left).is_empty());
     assert!(layout.floating().is_empty());
     for (slot, id) in PANELS.iter().enumerate() {
         let panel = layout.panel(*id);
         assert_eq!(panel.id, *id);
-        assert_eq!(panel.open, slot < 2, "{id:?}");
-        assert!(!panel.collapsed);
+        assert_eq!(panel.open, slot < 4, "{id:?}");
+        assert_eq!(panel.collapsed, *id == EntityInfo, "{id:?}");
         assert_eq!(
             panel.place,
             Place::Docked {
@@ -43,7 +56,7 @@ fn default_layout() {
 
 #[test]
 fn opening_and_closing_keep_the_place() {
-    let mut layout = DockLayout::default();
+    let mut layout = two_open();
     layout.set_open(Components, true);
     assert_eq!(
         layout.docked(Side::Right),
@@ -63,7 +76,7 @@ fn opening_and_closing_keep_the_place() {
 
 #[test]
 fn docking_moves_between_columns_and_reorders() {
-    let mut layout = DockLayout::default();
+    let mut layout = two_open();
     layout.dock(Materials, Side::Left, 0);
     assert_eq!(layout.docked(Side::Left), vec![Materials]);
     assert_eq!(layout.docked(Side::Right), vec![EntityInfo]);
@@ -85,7 +98,7 @@ fn docking_moves_between_columns_and_reorders() {
 
 #[test]
 fn a_closed_panel_keeps_its_place_among_the_others() {
-    let mut layout = DockLayout::default();
+    let mut layout = two_open();
     layout.set_open(Components, true);
     layout.set_open(Materials, false);
     layout.dock(Components, Side::Right, 0);
@@ -99,7 +112,7 @@ fn a_closed_panel_keeps_its_place_among_the_others() {
 
 #[test]
 fn floating_opens_a_window_of_at_least_the_minimum_size() {
-    let mut layout = DockLayout::default();
+    let mut layout = two_open();
     layout.float(
         Shadows,
         Rect::from_min_size(pos2(300.0, 200.0), vec2(250.0, 340.0)),
@@ -140,7 +153,7 @@ fn floating_opens_a_window_of_at_least_the_minimum_size() {
 
 #[test]
 fn collapsing_is_a_flag() {
-    let mut layout = DockLayout::default();
+    let mut layout = two_open();
     layout.set_collapsed(Materials, true);
     assert!(layout.panel(Materials).collapsed);
     assert_eq!(layout.docked(Side::Right), vec![EntityInfo, Materials]);
@@ -150,7 +163,7 @@ fn collapsing_is_a_flag() {
 
 #[test]
 fn column_widths_are_clamped() {
-    let mut layout = DockLayout::default();
+    let mut layout = two_open();
     layout.set_width(Side::Left, 320.0);
     assert_eq!(layout.width(Side::Left), 320.0);
     layout.set_width(Side::Left, 10.0);
@@ -165,7 +178,7 @@ fn column_widths_are_clamped() {
 
 #[test]
 fn drop_side_uses_the_edge_zones_and_open_columns() {
-    let mut layout = DockLayout::default();
+    let mut layout = two_open();
     let s = screen();
     let at = |x: f32| pos2(x, 300.0);
     assert_eq!(layout.drop_side(s, at(990.0)), Some(Side::Right));
@@ -333,7 +346,10 @@ other\r
             h: MIN_FLOAT_SIZE.1
         }
     );
-    assert_eq!(layout.docked(Side::Right), vec![EntityInfo, Materials]);
+    assert_eq!(
+        layout.docked(Side::Right),
+        vec![EntityInfo, Materials, Tags]
+    );
 }
 
 #[test]

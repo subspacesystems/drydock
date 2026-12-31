@@ -27,7 +27,7 @@ On a Mac, the menus are in the menu bar at the top of the screen, not in the win
   it. Items are copied into your model, and items you have seen before stay usable offline.
 - **Materials:** colors and textures painted onto faces, with texture positioning.
 - **Views:** standard views, perspective or parallel projection, and sun and shadows by place,
-  date and time.
+  date and time. New models start with shadows on.
 - **3D printing:** check and repair that a model is a printable solid, print setup, overhang
   display, fit check, grow or shrink by a clearance, raised or cut-in 3D text, and STL and 3MF
   export.

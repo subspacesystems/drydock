@@ -17,6 +17,16 @@ fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(w, h))
 }
 
+/// Entity Info and Materials open and expanded, the other panels closed: the layout most
+/// of these tests start from.
+fn two_open() -> DockLayout {
+    let mut layout = DockLayout::default();
+    layout.set_collapsed(PanelId::EntityInfo, false);
+    layout.set_open(PanelId::Components, false);
+    layout.set_open(PanelId::Tags, false);
+    layout
+}
+
 fn row(collapsed: bool, weight: f32) -> StackRow {
     StackRow { collapsed, weight }
 }
@@ -25,7 +35,7 @@ const IDS: [PanelId; 2] = [PanelId::EntityInfo, PanelId::Materials];
 
 #[test]
 fn a_column_with_another_panel_count_starts_its_rows_again() {
-    let mut layout = DockLayout::default();
+    let mut layout = two_open();
     layout.set_collapsed(PanelId::Materials, true);
     let mut rows = vec![row(true, 3.0)];
     sync_stack_rows(&mut rows, &layout, &IDS);
@@ -34,7 +44,7 @@ fn a_column_with_another_panel_count_starts_its_rows_again() {
 
 #[test]
 fn a_column_with_the_same_count_keeps_its_weights() {
-    let mut layout = DockLayout::default();
+    let mut layout = two_open();
     layout.set_collapsed(PanelId::EntityInfo, true);
     let mut rows = vec![row(false, 3.0), row(true, 0.5)];
     sync_stack_rows(&mut rows, &layout, &IDS);
@@ -78,7 +88,7 @@ fn the_tint_without_a_column_is_a_strip_on_that_side() {
 
 #[test]
 fn a_dropped_panel_is_placed_among_the_others_in_that_column() {
-    let mut layout = DockLayout::default();
+    let mut layout = two_open();
     layout.dock(PanelId::Tags, Side::Right, usize::MAX);
     let screen = rect(0.0, 0.0, 1000.0, 800.0);
     // Out of order, with a panel of no column; Materials has no rectangle.
