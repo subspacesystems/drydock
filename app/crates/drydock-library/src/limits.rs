@@ -7,6 +7,8 @@ use crate::LibraryError;
 pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 /// One blob, in bytes (32 MiB).
 pub const MAX_BLOB_BYTES: u64 = 32 * 1024 * 1024;
+/// The answer to `GET /v1/items/{id}/versions/{n}/signature`, in bytes (1 KiB).
+pub const MAX_SIGNATURE_BYTES: u64 = 1024;
 /// A texture's width and its height, in pixels.
 pub const MAX_TEXTURE_PX: u32 = 4096;
 /// A handshake, a catalog page or a category tree, in bytes (1 MiB).

@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 drydock-net = { path = "../drydock-net" }
+# ed25519-dalek: BSD-3-Clause. Checks version signatures; the fake server signs with it.
+ed25519-dalek = { workspace = true }
 # serde and serde_json: MIT OR Apache-2.0 (serde_json pulls itoa, ryu and memchr, all allowed).
 serde = { version = "1", default-features = false, features = ["std", "derive"] }
 serde_json = "1"

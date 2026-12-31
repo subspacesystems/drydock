@@ -10,14 +10,17 @@ mod client;
 mod error;
 pub mod fake;
 mod limits;
+mod signature;
 mod types;
 
 pub use client::{CatalogQuery, Client, percent_encode, version_at_least};
 pub use error::LibraryError;
 pub use limits::{
     MAX_BLOB_BYTES, MAX_CATALOG_LIMIT, MAX_ITEM_RESPONSE_BYTES, MAX_JSON_BYTES, MAX_MANIFEST_BYTES,
-    MAX_MOVES, MAX_TEXTURE_PX, check_blob_size, check_manifest_len, check_texture_size,
+    MAX_MOVES, MAX_SIGNATURE_BYTES, MAX_TEXTURE_PX, check_blob_size, check_manifest_len,
+    check_texture_size,
 };
+pub use signature::{PublicKey, SignedVersion, VersionSignature, check_signed_version};
 pub use types::{
     API_VERSION, BlobHash, CatalogPage, CategoryNode, CategoryTree, FileEntry, Handshake, Id, Item,
     ItemResponse, ItemSummary, Kind, Provenance, Version, VersionNumber, validate_path,

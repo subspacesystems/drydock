@@ -16,10 +16,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use drydock_net::{Transport, TransportError};
+use ed25519_dalek::{Signer, SigningKey};
 
 use crate::{
     BlobHash, CatalogPage, CategoryNode, CategoryTree, Handshake, Item, ItemResponse, ItemSummary,
-    Version,
+    PublicKey, Version,
 };
 
 /// One request the fake saw.
@@ -37,6 +38,7 @@ struct Inner {
     raw: HashMap<String, Vec<u8>>,
     status: HashMap<String, u16>,
     offline: bool,
+    signing_key: Option<SigningKey>,
     page_size: usize,
     log: Vec<Request>,
 }
@@ -104,6 +106,16 @@ impl FakeServer {
     /// Answer that path and query with HTTP status `code`.
     pub fn set_status(&self, path_and_query: &str, code: u16) {
         self.lock().status.insert(path_and_query.to_owned(), code);
+    }
+
+    /// From now on answer `.../versions/{n}/signature` for every version, signing the manifest
+    /// bytes this server generates for it with the Ed25519 key made from `seed`. Calling it
+    /// again changes the key. Returns the public key. Without it those requests are 404.
+    pub fn sign_with(&self, seed: [u8; 32]) -> PublicKey {
+        let key = SigningKey::from_bytes(&seed);
+        let public = PublicKey::new(key.verifying_key().to_bytes());
+        self.lock().signing_key = Some(key);
+        public
     }
 
     /// While true every request fails with `TransportError::Offline`.
@@ -182,6 +194,10 @@ impl FakeServer {
                 let rest = path
                     .strip_prefix("/v1/items/")
                     .ok_or(TransportError::Http(404))?;
+                let (rest, wants_signature) = match rest.strip_suffix("/signature") {
+                    Some(rest) => (rest, true),
+                    None => (rest, false),
+                };
                 let (id, number) = match rest.rsplit_once("/versions/") {
                     Some((id, n)) => (
                         id,
@@ -189,6 +205,9 @@ impl FakeServer {
                     ),
                     None => (rest, None),
                 };
+                if wants_signature && number.is_none() {
+                    return Err(TransportError::Http(404));
+                }
                 let (item, versions) = inner
                     .items
                     .iter()
@@ -199,7 +218,25 @@ impl FakeServer {
                     .iter()
                     .find(|v| v.version == wanted)
                     .ok_or(TransportError::Http(404))?;
-                if number.is_some() {
+                if wants_signature {
+                    let key = inner
+                        .signing_key
+                        .as_ref()
+                        .ok_or(TransportError::Http(404))?;
+                    let manifest = json(&|| serde_json::to_vec(version))?;
+                    let sig = key.sign(&manifest).to_bytes();
+                    let public = PublicKey::new(key.verifying_key().to_bytes());
+                    let mut sig_hex = String::with_capacity(128);
+                    for b in sig {
+                        use std::fmt::Write as _;
+                        write!(&mut sig_hex, "{b:02x}").expect("writing to a String cannot fail");
+                    }
+                    Ok(format!(
+                        r#"{{"key_id":"{}","signature":"{sig_hex}"}}"#,
+                        public.key_id()
+                    )
+                    .into_bytes())
+                } else if number.is_some() {
                     json(&|| serde_json::to_vec(version))
                 } else {
                     let answer = ItemResponse {

@@ -33,6 +33,12 @@ pub enum LibraryError {
     SizeMismatch { expected: u64, actual: u64 },
     /// `Client::file` asked for a path the version does not list.
     NoSuchFile(String),
+    /// The library has no signature for a version that must be signed.
+    NotSigned,
+    /// The signature names a key id that is not among the trusted keys.
+    UnknownKey(String),
+    /// The signature does not match the manifest bytes.
+    BadSignature,
     /// Any other transport failure (cancelled, file error, TLS, ...).
     Transport(String),
 }
@@ -77,6 +83,14 @@ impl fmt::Display for LibraryError {
                 )
             }
             LibraryError::NoSuchFile(path) => write!(f, "the version has no file {path}"),
+            LibraryError::NotSigned => f.write_str("the library did not sign this version"),
+            LibraryError::UnknownKey(id) => write!(
+                f,
+                "this version is signed with a key this Drydock does not know ({id}); a newer Drydock may"
+            ),
+            LibraryError::BadSignature => {
+                f.write_str("the signature of this version does not match it")
+            }
             LibraryError::Transport(why) => write!(f, "network error: {why}"),
         }
     }
