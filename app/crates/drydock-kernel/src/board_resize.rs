@@ -60,6 +60,22 @@ impl Model {
         unimplemented!("m21-stock-resize-kernel")
     }
 
+    /// `set_board_params` for values that are the part's real sizes on the axes marked in
+    /// `real` (x, y, z of the definition: a board's length, rip width and planed thickness, a
+    /// panel's length and width): those columns of the instance's transform become unit
+    /// length, so `part_size` on them is what `params` say. The other columns, and the
+    /// translation, stay. One edit; errors (nothing changes) as `set_board_params`.
+    pub fn set_real_board_params(
+        &mut self,
+        instance: InstanceId,
+        params: &PartParams,
+        real: [bool; 3],
+        log: &mut ModelEdit,
+    ) -> Result<(), ModelError> {
+        let _ = (instance, params, real, log);
+        unimplemented!("docs/specs/m21-stock-scale-stale.md")
+    }
+
     /// The values and the transform the part would have after `resize`, for a preview; the
     /// model isn't changed. Its present values and transform when the change is at most
     /// `geom::LINEAR_TOL` either way. Errors, in order: `UnknownInstance`; `NotBoard`;

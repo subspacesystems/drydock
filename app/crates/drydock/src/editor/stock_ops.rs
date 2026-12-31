@@ -137,4 +137,17 @@ impl Editor {
             }
         }
     }
+
+    /// `set_board_params` through `Model::set_real_board_params`: the same undo label,
+    /// messages and return value.
+    pub fn set_real_board_params(
+        &mut self,
+        model: &mut Model,
+        instance: InstanceId,
+        params: &drydock_kernel::board::PartParams,
+        real: [bool; 3],
+    ) -> bool {
+        let _ = (model, instance, params, real);
+        unimplemented!("docs/specs/m21-stock-scale-stale.md")
+    }
 }

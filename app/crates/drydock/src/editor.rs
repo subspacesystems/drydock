@@ -1959,6 +1959,7 @@ impl Editor {
                 count,
             } => self.click(model, &view, cursor, mods, count),
             crate::freeform::HeldAction::Erase => self.erase_selection(model),
+            crate::freeform::HeldAction::Flip(axis) => self.flip(axis, model),
         };
         model_changed || replayed
     }
