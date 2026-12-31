@@ -253,7 +253,7 @@ impl ResizeTool {
         target
             .undo
             .undo(target.model)
-            .map_err(|error| ResizeError::Model(error))?
+            .map_err(ResizeError::Model)?
             .ok_or(ResizeError::NotStarted)?;
         let resize = Resize {
             grip: last.grip.clone(),
