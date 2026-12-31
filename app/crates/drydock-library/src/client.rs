@@ -10,8 +10,8 @@ use drydock_net::Transport;
 use crate::{
     API_VERSION, BlobHash, CatalogPage, CategoryTree, Handshake, Id, ItemResponse, Kind,
     LibraryError, MAX_BLOB_BYTES, MAX_CATALOG_LIMIT, MAX_ITEM_RESPONSE_BYTES, MAX_JSON_BYTES,
-    MAX_MANIFEST_BYTES, MAX_MOVES, PublicKey, SignedVersion, Version, VersionNumber,
-    check_blob_size,
+    MAX_MANIFEST_BYTES, MAX_MOVES, MAX_SIGNATURE_BYTES, PublicKey, SignedVersion, Version,
+    VersionNumber, VersionSignature, check_blob_size, check_signed_version,
 };
 
 /// The filters of `GET /v1/catalog`. Empty strings and `None` are left out of the URL.
@@ -106,6 +106,22 @@ fn check_url(url: &str, https_only: bool) -> Result<(), LibraryError> {
     }
     if rest.split('/').next().unwrap_or("").is_empty() {
         return Err(LibraryError::BadUrl("has no host".into()));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_version_answer(
+    version: &Version,
+    id: &Id,
+    number: VersionNumber,
+) -> Result<(), LibraryError> {
+    if !version.kind.is_known() {
+        return Err(LibraryError::UnknownKind(version.kind.as_str().to_owned()));
+    }
+    if &version.id != id || version.version != number {
+        return Err(LibraryError::BadResponse(
+            "the version answer does not match the request".into(),
+        ));
     }
     Ok(())
 }
@@ -323,15 +339,7 @@ impl Client {
             .get(&url, &json_headers(), MAX_MANIFEST_BYTES as u64)
             .map_err(LibraryError::from)?;
         let version = Version::from_json(&body)?;
-
-        if !version.kind.is_known() {
-            return Err(LibraryError::UnknownKind(version.kind.as_str().to_owned()));
-        }
-        if &version.id != id || version.version != number {
-            return Err(LibraryError::BadResponse(
-                "the version answer does not match the request".into(),
-            ));
-        }
+        check_version_answer(&version, id, number)?;
         Ok(version)
     }
 
@@ -343,8 +351,26 @@ impl Client {
         number: VersionNumber,
         keys: &[PublicKey],
     ) -> Result<SignedVersion, LibraryError> {
-        let _ = (id, number, keys);
-        unimplemented!("m21-library-signature")
+        let manifest_url = format!("{}/v1/items/{}/versions/{number}", self.root, id.as_str());
+        let manifest = self
+            .transport
+            .get(&manifest_url, &json_headers(), MAX_MANIFEST_BYTES as u64)
+            .map_err(LibraryError::from)?;
+        let signature_url = format!("{manifest_url}/signature");
+        let signed = self
+            .transport
+            .get(&signature_url, &json_headers(), MAX_SIGNATURE_BYTES)
+            .map_err(|e| match LibraryError::from(e) {
+                LibraryError::NotFound => LibraryError::NotSigned,
+                other => other,
+            })?;
+        let signature = VersionSignature::from_json(&signed)?;
+        let version = check_signed_version(id, number, &manifest, &signature, keys)?;
+        Ok(SignedVersion {
+            version,
+            manifest,
+            signature,
+        })
     }
 
     /// `GET /v1/blobs/{hash}`: the bytes, checked against `hash` (`HashMismatch`) and, when

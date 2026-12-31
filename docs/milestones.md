@@ -702,6 +702,7 @@ The official library signs each version's manifest with Ed25519. Drydock checks 
 | `m21-library-signature` | Library crate: key ids, the signature answer and its check, a client call that returns only a verified version, a fake server that signs; `docs/library-protocol.md` | |
 | `m21-library-signed-cache` | The cached client takes a list of trusted keys; with keys it stores and re-checks signed bytes and ignores unsigned cached manifests; without keys nothing changes | `m21-library-signature` |
 | `m21-library-official-key` | The official public key is built in and used for the official library; clear messages in the Library window; guide and README. Only once the official library has signed its published versions | `m21-library-signed-cache` |
+| `m21-stock-batch-material` | Fix (#95): stock added several at once from the Library gets its default material, as one added alone does; adding again gives a material to an item that has none | |
 
 Done when: every row has merged; every published version in the official library has a signature that checks out against the built-in key; in the real window a component, a material and a stock item install from the official library, also offline once fetched; an unsigned or altered version is refused with a clear message; the test library still works unsigned.
 
