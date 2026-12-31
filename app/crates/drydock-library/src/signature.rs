@@ -5,7 +5,11 @@
 //! are parsed, with public keys the app holds and finds by key id
 //! (`docs/specs/m21-library-signature.md`).
 
-use crate::{Id, LibraryError, Version, VersionNumber};
+use ed25519_dalek::{Signature, VerifyingKey};
+use serde::Deserialize;
+
+use crate::client::check_version_answer;
+use crate::{BlobHash, Id, LibraryError, Version, VersionNumber, check_manifest_len};
 
 /// A public key the app trusts: the 32 raw bytes of an Ed25519 key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,8 +23,7 @@ impl PublicKey {
 
     /// The first 16 lowercase hex digits of the SHA-256 of the 32 raw bytes.
     pub fn key_id(&self) -> String {
-        let _ = self.0;
-        unimplemented!("m21-library-signature")
+        BlobHash::of(&self.0).as_str()[..16].to_owned()
     }
 }
 
@@ -35,8 +38,39 @@ pub struct VersionSignature {
 impl VersionSignature {
     /// Parses `{"key_id":"<16 hex>","signature":"<128 hex>"}`.
     pub fn from_json(bytes: &[u8]) -> Result<VersionSignature, LibraryError> {
-        let _ = bytes;
-        unimplemented!("m21-library-signature")
+        #[derive(Deserialize)]
+        struct Raw {
+            key_id: String,
+            signature: String,
+        }
+
+        let raw: Raw = serde_json::from_slice(bytes)
+            .map_err(|e| LibraryError::BadResponse(format!("bad signature answer: {e}")))?;
+        let bad = || LibraryError::BadResponse("bad signature answer".into());
+        let is_lower_hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+        if raw.key_id.len() != 16 || !raw.key_id.bytes().all(is_lower_hex) {
+            return Err(bad());
+        }
+        if raw.signature.len() != 128 || !raw.signature.bytes().all(is_lower_hex) {
+            return Err(bad());
+        }
+        let mut signature = [0u8; 64];
+        for (i, pair) in raw
+            .signature
+            .as_bytes()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .enumerate()
+        {
+            let hi = (pair[0] as char).to_digit(16).ok_or_else(bad)? as u8;
+            let lo = (pair[1] as char).to_digit(16).ok_or_else(bad)? as u8;
+            signature[i] = (hi << 4) | lo;
+        }
+        Ok(VersionSignature {
+            key_id: raw.key_id,
+            signature,
+        })
     }
 }
 
@@ -58,6 +92,16 @@ pub fn check_signed_version(
     signature: &VersionSignature,
     keys: &[PublicKey],
 ) -> Result<Version, LibraryError> {
-    let _ = (id, number, manifest, signature, keys);
-    unimplemented!("m21-library-signature")
+    check_manifest_len(manifest.len())?;
+    let key = keys
+        .iter()
+        .find(|key| key.key_id() == signature.key_id)
+        .ok_or_else(|| LibraryError::UnknownKey(signature.key_id.clone()))?;
+    let verifying = VerifyingKey::from_bytes(&key.0).map_err(|_| LibraryError::BadSignature)?;
+    verifying
+        .verify_strict(manifest, &Signature::from_bytes(&signature.signature))
+        .map_err(|_| LibraryError::BadSignature)?;
+    let version = Version::from_json(manifest)?;
+    check_version_answer(&version, id, number)?;
+    Ok(version)
 }
