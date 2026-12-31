@@ -48,9 +48,11 @@ fn the_action_asks_the_app_and_changes_nothing_itself() {
 fn the_tools_menu_has_the_item_and_the_others_are_still_there() {
     let (h, _) = tools_harness(true);
     h.get_by_label("3D Text...");
-    h.get_by_label("Fit Check");
-    h.get_by_label("Grow by Clearance");
-    h.get_by_label("Print Setup...");
+    h.get_by_label("Select");
+    h.get_by_label("Zoom");
+    for moved in ["Fit Check", "Grow by Clearance", "Print Setup..."] {
+        assert!(h.query_by_label(moved).is_none(), "{moved} is in Make");
+    }
 }
 
 #[test]
@@ -84,7 +86,7 @@ fn clicking_the_item_chooses_the_action_and_closes_the_menu() {
     h.get_by_label("3D Text...").click();
     h.run();
     assert_eq!(*seen.borrow(), vec![Action::Text3d]);
-    assert!(h.query_by_label("Fit Check").is_none());
+    assert!(h.query_by_label("Select").is_none());
 }
 
 // ---- the dialog ----

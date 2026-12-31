@@ -15,7 +15,7 @@ use eframe::egui;
 use glam::{DMat4, DVec3};
 
 /// Shown in the options and as the status-bar hint while the model has no sheet stock item.
-pub const NO_STOCK_TEXT: &str = "No sheet stock in this model. Add some with Tools > Stock.";
+pub const NO_STOCK_TEXT: &str = "No sheet stock in this model. Add some with Make > Stock.";
 /// Status-bar hint before the first corner is placed.
 pub const HINT_START: &str = "Click the panel's first corner.";
 /// Status-bar hint once the first corner is placed.

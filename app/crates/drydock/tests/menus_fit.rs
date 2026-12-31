@@ -123,7 +123,7 @@ fn shortcut_in(h: &Harness<'_>, rect: Rect, label: &str) -> Option<String> {
 
 #[test]
 fn each_menu_is_as_wide_as_its_widest_row_and_no_wider() {
-    for menu in ["File", "Edit", "View", "Tools", "Help"] {
+    for menu in ["File", "Edit", "View", "Tools", "Make", "Help"] {
         let seen = Seen::default();
         let mut h = menus(MenuState::default(), &seen);
         h.run();

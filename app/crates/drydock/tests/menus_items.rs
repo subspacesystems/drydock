@@ -127,7 +127,7 @@ fn shortcuts_in_the_file_menu_share_one_right_edge() {
 #[test]
 fn no_menu_label_embeds_spaces_and_a_shortcut() {
     let seen = Seen::default();
-    for menu in ["File", "Edit", "View", "Tools"] {
+    for menu in ["File", "Edit", "View", "Tools", "Make"] {
         let mut h = menus(MenuState::default(), &seen);
         open(&mut h, menu);
         for node in h.query_all_by_role(eframe::egui::accesskit::Role::Button) {

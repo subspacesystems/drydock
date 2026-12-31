@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Subspace Systems
 
 //! m7-print-setup: bed presets and outline, the fits-the-bed check, the settings file, the
-//! overhang angle in the view state, Drop to Bed and the Tools menu item
+//! overhang angle in the view state, Drop to Bed and the Make menu item
 //! (`docs/specs/m7-print-setup.md`).
 
 mod print_setup_common;
@@ -363,10 +363,10 @@ fn print_setup_opens_its_window() {
     );
 }
 
-// ---- the Tools menu ----
+// ---- the Make menu ----
 
 #[test]
-fn tools_has_print_setup_with_an_ellipsis() {
+fn make_has_print_setup_with_an_ellipsis() {
     let seen: Rc<RefCell<Vec<Action>>> = Rc::default();
     let sink = seen.clone();
     let state = MenuState::default();
@@ -378,7 +378,7 @@ fn tools_has_print_setup_with_an_ellipsis() {
             }
         });
     h.run();
-    h.get_by_label("Tools").click();
+    h.get_by_label("Make").click();
     h.run();
     h.get_by_label("Print Setup...").click();
     h.run();

@@ -144,7 +144,10 @@ fn only_command_and_function_keys_are_claimed() {
 fn the_application_menu_comes_first() {
     let bar = native_menus(&full_model(), true, IDLE);
     let titles: Vec<&str> = bar.menus.iter().map(|m| m.title.as_str()).collect();
-    assert_eq!(titles, ["Drydock", "File", "Edit", "View", "Tools", "Help"]);
+    assert_eq!(
+        titles,
+        ["Drydock", "File", "Edit", "View", "Tools", "Make", "Help"]
+    );
     let app = &bar.menus[0];
     assert_eq!(app.id, "app");
     let rows: Vec<String> = app
@@ -189,7 +192,8 @@ fn every_row_of_the_model_is_there() {
         "file.recent.0",
         "view.toolbars.0",
         "view.toolbars.customize",
-        "tools.library",
+        "tools.text_3d",
+        "make.stock",
         "help.user_guide",
     ] {
         assert!(model.item(id).is_some(), "{id}");
@@ -242,15 +246,9 @@ fn a_key_is_claimed_by_one_item_only() {
     for (index, chord) in chords.iter().enumerate() {
         assert!(!chords[..index].contains(chord), "{chord:?} twice");
     }
-    // Library is in File and in Tools: File has the key, Tools writes it.
+    // Library is in File only, which has the key.
     assert!(item(&bar, "file.library").accelerator.is_some());
-    let second = item(&bar, "tools.library");
-    assert_eq!(second.accelerator, None);
-    assert!(
-        second.label.ends_with("(\u{21e7}\u{2318}L)"),
-        "{}",
-        second.label
-    );
+    assert!(all.iter().all(|i| i.id != "tools.library"));
 }
 
 #[test]
@@ -499,7 +497,7 @@ fn the_window_has_no_menu_bar_once_the_system_menu_is_installed() {
     assert!(harness.query_by_label("File").is_some());
     let mut harness = panel(true);
     harness.run();
-    for title in ["File", "Edit", "View", "Tools", "Help"] {
+    for title in ["File", "Edit", "View", "Tools", "Make", "Help"] {
         assert!(harness.query_by_label(title).is_none(), "{title}");
     }
 }

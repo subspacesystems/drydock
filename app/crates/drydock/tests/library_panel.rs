@@ -672,7 +672,7 @@ fn an_empty_result_says_so() {
 }
 
 #[test]
-fn the_tools_menu_opens_the_library() {
+fn the_file_menu_opens_the_library() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let sink = seen.clone();
     let state = MenuState::default();
@@ -684,7 +684,7 @@ fn the_tools_menu_opens_the_library() {
             }
         });
     h.run_ok();
-    h.get_by_label("Tools").click();
+    h.get_by_label("File").click();
     h.run_ok();
     h.get_by_label("Library...").click();
     h.run_ok();

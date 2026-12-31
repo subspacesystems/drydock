@@ -76,7 +76,7 @@ const HOVER_OPENED: &str = "drydock_hover_opened_menu";
 pub(crate) const ROOT_INNER: &str = "drydock_root_inner";
 
 /// The labels of the menu bar's menus, in order.
-pub(crate) const MENU_LABELS: [&str; 5] = ["File", "Edit", "View", "Tools", "Help"];
+pub(crate) const MENU_LABELS: [&str; 6] = ["File", "Edit", "View", "Tools", "Make", "Help"];
 
 /// Wrap a menu's rows so content that doesn't fit scrolls inside the menu instead of
 /// overflowing the window.

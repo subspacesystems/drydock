@@ -58,11 +58,11 @@ fn top(h: &Harness<'_>, label: &str) -> f32 {
 }
 
 #[test]
-fn menu_bar_order_is_file_edit_view_tools_help() {
+fn menu_bar_order_is_file_edit_view_tools_make_help() {
     let seen = Seen::default();
     let mut h = harness(MenuState::default(), &seen);
     h.run();
-    let xs: Vec<f32> = ["File", "Edit", "View", "Tools", "Help"]
+    let xs: Vec<f32> = ["File", "Edit", "View", "Tools", "Make", "Help"]
         .iter()
         .map(|m| h.get_by_label(m).rect().left())
         .collect();
