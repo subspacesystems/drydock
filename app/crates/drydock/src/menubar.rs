@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Subspace Systems
 
-//! The menu bar and its rows: the bar itself, the File, Edit, View, Tools and Help menus
+//! The menu bar and its rows: the bar itself, the File, Edit, View, Tools, Make and Help menus
 //! and the menu rows (icon, label, shortcut, check mark).
 
 use crate::icons::Icon;
@@ -43,7 +43,7 @@ pub struct MenuState<'a> {
     /// Overhanging faces are tinted (the View menu's Overhangs item is checked;
     /// `docs/specs/m7-overhang.md`).
     pub overhangs: bool,
-    /// A fit check is showing (the Tools menu's Fit Check item is checked;
+    /// A fit check is showing (the Make menu's Fit Check item is checked;
     /// `docs/specs/m7-clearance-ui.md`).
     pub fit_check: bool,
     /// Exactly two groups or components are selected (Fit Check needs it).

@@ -18,7 +18,7 @@ On a Mac, the menus are in the menu bar at the top of the screen, not in the win
 - **Modeling:** Extrude, Offset, Follow Me, Move and copy, Rotate, Scale and Flip.
 - **Organizing:** groups, reusable components and tags.
 - **Measuring:** the Tape Measure tool with guides, and units and precision.
-- **Woodworking and building:** a stock list of boards and sheets, Board and Panel tools, trim
+- **Woodworking and building:** the **Make** menu holds the stock list, cut list and 3D printing commands; boards and sheets, Board and Panel tools, trim
   stock that draws with its cross-section, miter and bevel cuts, and a cut list of parts and
   materials, counted in sheets and board feet, with CSV export and a cut layout window that
   packs the parts onto boards and sheets, and makes the cut layout printable.

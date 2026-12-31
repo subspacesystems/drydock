@@ -469,30 +469,6 @@ pub fn menu_model(
             }
         }
         entries.push(MenuEntry::Separator);
-        entries.push(row(
-            "tools.fit_check",
-            "Fit Check",
-            "",
-            state.can_fit_check || state.fit_check,
-            Some(state.fit_check),
-            None,
-            None,
-            MenuCommand::Action(Action::FitCheck),
-        ));
-        entries.push(action(
-            "tools.grow",
-            "Grow by Clearance",
-            "",
-            state.can_offset,
-            Action::GrowByClearance,
-        ));
-        entries.push(action(
-            "tools.shrink",
-            "Shrink by Clearance",
-            "",
-            state.can_offset,
-            Action::ShrinkByClearance,
-        ));
         entries.push(action(
             "tools.text_3d",
             "3D Text...",
@@ -500,31 +476,53 @@ pub fn menu_model(
             state.can_text,
             Action::Text3d,
         ));
-        entries.push(action(
-            "tools.cut_list",
-            "Cut List...",
-            "",
-            true,
-            Action::CutList,
-        ));
-        entries.push(action("tools.stock", "Stock...", "", true, Action::Stock));
-        entries.push(action(
-            "tools.library",
-            "Library...",
-            "Ctrl+Shift+L",
-            true,
-            Action::Library,
-        ));
-        entries.push(action(
-            "tools.print_setup",
-            "Print Setup...",
-            "",
-            true,
-            Action::PrintSetup,
-        ));
         Menu {
             id: "tools".to_owned(),
             title: "Tools".to_owned(),
+            entries,
+        }
+    };
+
+    let make = {
+        let entries = vec![
+            action("make.stock", "Stock...", "", true, Action::Stock),
+            action("make.cut_list", "Cut List...", "", true, Action::CutList),
+            action(
+                "make.print_setup",
+                "Print Setup...",
+                "",
+                true,
+                Action::PrintSetup,
+            ),
+            MenuEntry::Separator,
+            row(
+                "make.fit_check",
+                "Fit Check",
+                "",
+                state.can_fit_check || state.fit_check,
+                Some(state.fit_check),
+                None,
+                None,
+                MenuCommand::Action(Action::FitCheck),
+            ),
+            action(
+                "make.grow",
+                "Grow by Clearance",
+                "",
+                state.can_offset,
+                Action::GrowByClearance,
+            ),
+            action(
+                "make.shrink",
+                "Shrink by Clearance",
+                "",
+                state.can_offset,
+                Action::ShrinkByClearance,
+            ),
+        ];
+        Menu {
+            id: "make".to_owned(),
+            title: "Make".to_owned(),
             entries,
         }
     };
@@ -568,7 +566,7 @@ pub fn menu_model(
     };
 
     MenuModel {
-        menus: vec![file, edit, view, tools, help],
+        menus: vec![file, edit, view, tools, make, help],
     }
 }
 

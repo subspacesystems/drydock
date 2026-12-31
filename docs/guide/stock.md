@@ -4,7 +4,7 @@ Stock is the lumber and sheet goods your parts are cut from. A model can hold a 
 
 ## The Stock window
 
-Open the window with Tools > Stock. The table lists every item by name, with its type, sizes, grain, material and how many parts use it. Add Board... opens a form for a board item: give it a name, a nominal trade size, its thickness and width, and any standard lengths you can buy. A board with no lengths listed means any length. Add Sheet... opens a form for a sheet item: its thickness, sheet length and width. Both forms also set the grain direction and a default material, and every change you save is one undo step.
+Open the window with Make > Stock. The table lists every item by name, with its type, sizes, grain, material and how many parts use it. Add Board... opens a form for a board item: give it a name, a nominal trade size, its thickness and width, and any standard lengths you can buy. A board with no lengths listed means any length. Add Sheet... opens a form for a sheet item: its thickness, sheet length and width. Both forms also set the grain direction and a default material, and every change you save is one undo step.
 
 Pick a row to select an item. Edit... changes the selected item and Remove deletes it. Removing an item also clears "made from" on the parts that used it, and one undo brings both the item and those links back.
 
@@ -16,7 +16,7 @@ The Cut List uses this link: it names the stock each part is made from and warns
 
 ## The Board tool
 
-The Board tool makes a board of one of your stock items. Pick it with Tools > Board, the Board button in the Drawing toolbar, or the `W` key. A small Board window opens with a Stock dropdown that lists the board items in the model; the one you used last stays picked. If the model has no board stock, the window says so and points you to Tools > Stock. The window also has Flat and On edge choices for how the board lies; the one you picked stays picked between boards.
+The Board tool makes a board of one of your stock items. Pick it with Tools > Board, the Board button in the Drawing toolbar, or the `W` key. A small Board window opens with a Stock dropdown that lists the board items in the model; the one you used last stays picked. If the model has no board stock, the window says so and points you to Make > Stock. The window also has Flat and On edge choices for how the board lies; the one you picked stays picked between boards.
 
 To place a board, click its start point, then either click its end point or type a length and press Enter. The end point finds the same inferences the Line tool does (endpoints, midpoints, axis directions), and the status bar's measurement box shows the length as you move. The first click's start and the end point both snap to the red, green and blue axes through the start point like the Line tool, showing its dotted guide, and the arrow keys lock to an axis while Shift locks the current direction; the locks end with the board. A typed length goes from the start point towards the pointer. Esc drops the board you were placing. Each board is one undo step, and the new board is selected, ready for Entity Info.
 
@@ -35,7 +35,7 @@ A stock item from the library can carry a profile, its cross-section. Trim board
 
 ## The Panel tool
 
-The Panel tool turns a rectangle into a panel of a sheet stock item. Pick it with Tools > Panel, the Panel button in the Drawing toolbar, or `Shift+W`. A small Panel window opens with a Sheet dropdown that lists the sheet items in the model; the one you used last stays picked. If the model has no sheet stock, the window says so and points you to Tools > Stock.
+The Panel tool turns a rectangle into a panel of a sheet stock item. Pick it with Tools > Panel, the Panel button in the Drawing toolbar, or `Shift+W`. A small Panel window opens with a Sheet dropdown that lists the sheet items in the model; the one you used last stays picked. If the model has no sheet stock, the window says so and points you to Make > Stock.
 
 Draw the rectangle as you would with the Rectangle tool: click one corner and the opposite corner, or click the first corner and type two lengths separated by a comma, such as `600,400`, and press Enter. The first length goes along the first drawing direction of the plane, the second along the other, and the pointer decides which way each one runs. The rectangle lies in the plane under your first click: the face you click on, or the ground. Esc drops the panel you were placing.
 
