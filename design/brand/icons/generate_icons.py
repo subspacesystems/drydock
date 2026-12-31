@@ -97,4 +97,8 @@ EYE='M2 10 A8.9 8.9 0 0 1 18 10 A8.9 8.9 0 0 1 2 10 Z'
 IRIS='<circle cx="10" cy="10" r="2.5" stroke-width="1.5"/>'
 svg('eye', strokes=[EYE], rings=[(10,10,2.5)])
 svg('eye-off', strokes=[EYE], cuts=[pl([(3,17),(17,3)])], raw=IRIS, top=[pl([(3,17),(17,3)])])
+# tag: a label with a pointed end and a string hole (the ring node); tag-off: the same tag with a slash, as eye-off
+TAG=pl([(2.5,2.5),(9.5,2.5),(17.5,10.5),(10.5,17.5),(2.5,9.5)],True)
+svg('tag', strokes=[TAG], rings=[(6.5,6.5,1.6)])
+svg('tag-off', strokes=[TAG], cuts=[pl([(3,17),(17,3)])], raw='<circle cx="6.5" cy="6.5" r="1.6" stroke-width="1.5"/>', top=[pl([(3,17),(17,3)])])
 print('wrote', len([f for f in os.listdir(os.path.dirname(os.path.abspath(__file__))) if f.endswith('.svg')]), 'icons')
