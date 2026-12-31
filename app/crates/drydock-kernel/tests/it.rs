@@ -12,6 +12,10 @@
 mod t_background;
 #[path = "board.rs"]
 mod t_board;
+#[path = "board_ends.rs"]
+mod t_board_ends;
+#[path = "board_ends_props.rs"]
+mod t_board_ends_props;
 #[path = "board_format.rs"]
 mod t_board_format;
 #[path = "board_props.rs"]
