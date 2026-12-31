@@ -716,7 +716,7 @@ On a board the Scale tool offers only its length, on a panel its length and widt
 |---|---|---|
 | `m21-stock-resize-kernel` | Kernel: resize a board's length or a panel's length or width from either end, the other end staying put, end cuts kept, stored size updated; property tests | |
 | `m21-stock-ends-kernel` | Kernel: which ends of several boards and panels line up (parallel, in one plane across the length, long points for cut ends), and moving those ends together by one distance in one undo step; property tests | `m21-stock-resize-kernel` |
-| `m21-stock-scale-tool` | Scale tool on one stock part: length (and width) grips only, snapping, typed amounts; guide and README | `m21-stock-resize-kernel` |
+| `m21-stock-scale-tool` | Scale tool on one stock part: length (and width) grips only, snapping, typed amounts; guide and README | `m21-stock-ends-kernel` |
 | `m21-stock-scale-many` | Scale tool on several stock parts: a grip on each side where all their ends line up, snapping and typed amounts as for one part; guide | `m21-stock-ends-kernel`, `m21-stock-scale-tool` |
 | `m21-stock-scale-box` | Box scaling (ends that don't line up, or other things selected too) puts the change along a board's length, or a panel's length and width, into the stored size; property tests | `m21-stock-resize-kernel` |
 | `m21-stock-scale-stale` | Parts already scaled by hand show their real size in Entity Info, and editing it gives that size; scaling inside a board and Flip inside it ask before making it freeform | `m21-stock-scale-box`, `m21-stock-scale-many` |
