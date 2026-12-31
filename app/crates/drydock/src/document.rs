@@ -144,10 +144,19 @@ impl Document {
 
     /// A new, empty native model named `untitled.drydock` (not on disk).
     pub fn new_empty() -> Document {
+        let mut model = km::Model::new();
+        let settings = drydock_kernel::sun::ShadowSettings {
+            shadows: true,
+            ..Default::default()
+        };
+        let mut edit = km::ModelEdit::new();
+        model
+            .set_shadow_settings(settings, &mut edit)
+            .expect("default shadow settings are valid");
         Document {
             path: PathBuf::from("untitled.drydock"),
             kind: FileKind::Native,
-            kernel: Some(km::Model::new()),
+            kernel: Some(model),
             kernel_error: None,
             scene: FlatScene::default(),
             stats: Stats {
