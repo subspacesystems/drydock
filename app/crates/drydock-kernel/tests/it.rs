@@ -16,6 +16,10 @@ mod t_board;
 mod t_board_format;
 #[path = "board_props.rs"]
 mod t_board_props;
+#[path = "board_resize.rs"]
+mod t_board_resize;
+#[path = "board_resize_props.rs"]
+mod t_board_resize_props;
 #[path = "board_restock.rs"]
 mod t_board_restock;
 #[path = "board_restock_props.rs"]

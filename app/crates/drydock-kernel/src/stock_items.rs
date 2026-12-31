@@ -11,17 +11,14 @@
 
 use std::collections::BTreeMap;
 
-use glam::{DVec2, DVec3};
+use glam::DVec2;
 
 use crate::board::{
     PartParams, board_shape, board_size_for_item, insert_box, params_match, restock_params,
 };
 use crate::geom::{LINEAR_TOL, polygon_is_simple_2d};
 use crate::meta::{Source, source_is_good};
-use crate::model::{
-    BodyId, DefinitionId, Instance, MaterialId, Model, ModelEdit, ModelError, ModelRecord,
-};
-use crate::topology::{TopoError, VertexId};
+use crate::model::{DefinitionId, Instance, MaterialId, Model, ModelEdit, ModelError, ModelRecord};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct StockId(pub u64);
@@ -443,23 +440,8 @@ impl Model {
                     .board_params(*definition)
                     .expect("definition has values")
                     .clone();
-                let expected = match &from.profile {
-                    Some(profile) => {
-                        let n = profile.len();
-                        (2 * n, 3 * n, n + 2)
-                    }
-                    None => (8, 12, 6),
-                };
-                let is_untouched = self
-                    .body(BodyId::Definition(*definition))
-                    .is_some_and(|body| {
-                        let geometry = body.geometry();
-                        (
-                            geometry.vertex_count(),
-                            geometry.edge_count(),
-                            geometry.face_count(),
-                        ) == expected
-                    });
+                let is_untouched =
+                    self.board_shape_is_untouched(*definition, from.profile.as_deref());
                 if !is_untouched {
                     self.turn_freeform(*definition, &mut local)?;
                 } else if restock_params(&values, &item) != values {
@@ -534,35 +516,12 @@ impl Model {
                     (Some(a), Some(b)) => a.len() == b.len(),
                     _ => false,
                 };
-                let body = BodyId::Definition(*definition);
                 if !same_kind {
                     self.delete_board_geometry(*definition, &mut local)?;
                     insert_box(self, *definition, &corners, &faces, &mut local)?;
                     continue;
                 }
-                let current: Vec<(VertexId, DVec3)> = self
-                    .body(body)
-                    .expect("definition body")
-                    .geometry()
-                    .vertices()
-                    .map(|(id, vertex)| (id, vertex.position))
-                    .collect();
-                let moves: Vec<(VertexId, DVec3)> = current
-                    .into_iter()
-                    .zip(corners)
-                    .filter(|((_, position), corner)| position != corner)
-                    .map(|((id, _), corner)| (id, corner))
-                    .collect();
-                if moves.is_empty() {
-                    continue;
-                }
-                self.edit_geometry(body, &mut local, |ctx, edit| -> Result<(), TopoError> {
-                    for (id, position) in moves {
-                        ctx.set_vertex_position(id, position, edit)?;
-                    }
-                    Ok(())
-                })?
-                .map_err(ModelError::Topo)?;
+                self.move_board_corners(*definition, corners, &mut local)?;
             }
             Ok(())
         })();

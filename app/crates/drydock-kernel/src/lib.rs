@@ -27,6 +27,7 @@
 
 pub mod background;
 pub mod board;
+pub mod board_resize;
 mod boxtree;
 pub mod click;
 pub mod component;
