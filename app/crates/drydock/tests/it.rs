@@ -166,6 +166,8 @@ mod t_editor_paint;
 mod t_editor_props;
 #[path = "editor_pushpull.rs"]
 mod t_editor_pushpull;
+#[path = "editor_resize.rs"]
+mod t_editor_resize;
 #[path = "editor_rotate.rs"]
 mod t_editor_rotate;
 #[path = "editor_scale.rs"]

@@ -19,6 +19,7 @@ mod move_tool;
 mod offset_tool;
 mod paint_tool;
 mod pushpull_tool;
+mod resize_tool;
 mod rotate_tool;
 mod scale_tool;
 mod stock_ops;
@@ -57,6 +58,7 @@ use drydock_kernel::tools::circle::CircleTool;
 use drydock_kernel::tools::line::LineTool;
 use drydock_kernel::tools::plane::DrawPlane;
 use drydock_kernel::tools::rectangle::RectTool;
+use drydock_kernel::tools::resize::ResizeTool;
 use drydock_kernel::tools::rotate::{RotateStage, RotateTool};
 use drydock_kernel::tools::scale::{Bounds, Handle, ScaleStage, ScaleTool};
 use drydock_kernel::tools::tape::{TapeStage, TapeTool};
@@ -308,6 +310,9 @@ pub struct Editor {
     move_segments: Vec<(DVec3, DVec3)>,
     scale: ScaleTool,
     scale_hover: Option<Handle>,
+    resize: ResizeTool,
+    resize_hover: Option<usize>,
+    resize_segments: Vec<(DVec3, DVec3)>,
     tape: TapeTool,
     tape_point_guides: bool,
     scale_segments: Vec<(DVec3, DVec3)>,
@@ -409,6 +414,9 @@ impl Editor {
             move_segments: Vec::new(),
             scale: ScaleTool::new(),
             scale_hover: None,
+            resize: ResizeTool::new(),
+            resize_hover: None,
+            resize_segments: Vec::new(),
             tape: TapeTool::new(),
             tape_point_guides: false,
             scale_segments: Vec::new(),
@@ -578,6 +586,9 @@ impl Editor {
         self.scale = ScaleTool::new();
         self.scale_hover = None;
         self.scale_segments.clear();
+        self.resize = ResizeTool::new();
+        self.resize_hover = None;
+        self.resize_segments.clear();
         self.tape = TapeTool::new();
     }
 
@@ -1365,6 +1376,7 @@ impl Editor {
                 };
                 Some(("Distance", value))
             }
+            Tool::Scale if self.resizes(model) => Some(self.resize_measurement(model)),
             Tool::Scale => {
                 let factors = if self.scale.stage() == ScaleStage::Drag {
                     self.scale.factors()
@@ -1506,6 +1518,7 @@ impl Editor {
                 }
                 segments
             }
+            Tool::Scale if self.resize.drag().is_some() => self.resize_segments.clone(),
             Tool::Scale => {
                 if self.scale.stage() != ScaleStage::Drag {
                     return Vec::new();

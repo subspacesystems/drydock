@@ -201,7 +201,15 @@ impl App {
                 let primitives = overlay::transformed(primitives, open_transform);
                 paint_primitives(painter, &self.view.camera, &primitives, &project, theme);
             }
-            if let Some(tool) = editor.scale_tool() {
+            if editor.resizes(kernel) {
+                let primitives = overlay::resize_grips(
+                    &editor.resize_grips(kernel),
+                    editor.resize_hover(),
+                    editor.resize_drag().map(|drag| drag.end()),
+                );
+                let primitives = overlay::transformed(primitives, open_transform);
+                paint_primitives(painter, &self.view.camera, &primitives, &project, theme);
+            } else if let Some(tool) = editor.scale_tool() {
                 let bounds = tool
                     .preview()
                     .or_else(|| scale::bounds(kernel, open_body, editor.selection()));

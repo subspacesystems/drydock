@@ -20,6 +20,7 @@ pub mod circle;
 pub mod line;
 pub mod plane;
 pub mod rectangle;
+pub mod resize;
 pub mod rotate;
 pub mod scale;
 pub mod tape;
