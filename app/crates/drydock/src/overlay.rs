@@ -276,8 +276,24 @@ pub fn resize_grips(
     hover: Option<usize>,
     grabbed: Option<DVec3>,
 ) -> Vec<Primitive> {
-    let _ = (grips, hover, grabbed);
-    unimplemented!("m21-stock-scale-tool")
+    if let Some(at) = grabbed {
+        return vec![Primitive::Marker {
+            at,
+            style: Style::HandleGrabbed,
+        }];
+    }
+    grips
+        .iter()
+        .enumerate()
+        .map(|(index, grip)| Primitive::Marker {
+            at: grip.center,
+            style: if hover == Some(index) {
+                Style::HandleHover
+            } else {
+                Style::Handle
+            },
+        })
+        .collect()
 }
 
 fn ring_point(center: DVec3, plane: DrawPlane, radius: f64, degrees: f64) -> DVec3 {
