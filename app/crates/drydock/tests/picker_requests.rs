@@ -31,9 +31,9 @@ fn dir() -> PathBuf {
 #[test]
 fn open_modes_ask_for_one_existing_model_file() {
     for (mode, title) in [
-        (OpenMode::Open, "Open model"),
-        (OpenMode::Component, "Import component"),
-        (OpenMode::Models, "Import into model"),
+        (OpenMode::Open, "Open Model"),
+        (OpenMode::Component, "Import Component"),
+        (OpenMode::Models, "Import into Model"),
     ] {
         let request = PickRequest::open(mode, dir());
         assert_eq!(request.purpose, PickPurpose::Open(mode));
@@ -52,7 +52,7 @@ fn save_asks_for_a_drydock_file_with_the_suggested_name() {
     let request = PickRequest::save(SaveMode::Model, dir(), "chair.drydock".to_owned());
     assert_eq!(request.purpose, PickPurpose::Save(SaveMode::Model));
     assert_eq!(request.kind, PickKind::SaveFile);
-    assert_eq!(request.title, "Save model");
+    assert_eq!(request.title, "Save Model");
     assert_eq!(request.dir, dir());
     assert_eq!(request.name, "chair.drydock");
     assert_eq!(request.filters.len(), 1);
@@ -85,7 +85,7 @@ fn export_to_a_folder_is_a_folder_pick_without_filters_or_name() {
     let request = PickRequest::save(mode, dir(), "chair".to_owned());
     assert_eq!(request.purpose, PickPurpose::Save(mode));
     assert_eq!(request.kind, PickKind::Folder);
-    assert_eq!(request.title, "Export STL to folder");
+    assert_eq!(request.title, "Export STL to Folder");
     assert_eq!(request.dir, dir());
     assert!(request.filters.is_empty());
     assert_eq!(request.name, "");

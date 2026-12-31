@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Subspace Systems
 
 //! m11-unsaved-save, real window: with unsaved changes on an untitled model, File > New asks
-//! "Unsaved changes"; Save there must go on to the Save model picker (it used to only close
+//! "Unsaved Changes"; Save there must go on to the Save Model picker (it used to only close
 //! the prompt). Cancelling the picker leaves the model modified. Runs the real binary under
 //! Xvfb (no window manager) with xdotool and `DRYDOCK_GUI_TESTS=1`; skips itself otherwise.
 //! See docs/specs/m11-unsaved-save.md.
@@ -114,10 +114,10 @@ fn save_in_the_unsaved_prompt_goes_on_to_the_save_picker_and_cancel_keeps_the_mo
 
     // File > New asks first.
     tool("xdotool", &["key", "ctrl+n"]);
-    wait_for("the Unsaved changes window", || {
-        windows("^Unsaved changes$").len() == 1
+    wait_for("the Unsaved Changes window", || {
+        windows("^Unsaved Changes$").len() == 1
     });
-    let prompt = windows("^Unsaved changes$")[0].clone();
+    let prompt = windows("^Unsaved Changes$")[0].clone();
     pause(800);
 
     // Save is the first control: Tab reaches it, Enter presses it.
@@ -126,19 +126,19 @@ fn save_in_the_unsaved_prompt_goes_on_to_the_save_picker_and_cancel_keeps_the_mo
     pause(300);
     tool("xdotool", &["key", "Return"]);
     wait_for("the prompt to go", || {
-        windows("^Unsaved changes$").is_empty()
+        windows("^Unsaved Changes$").is_empty()
     });
-    wait_for("the Save model picker", || {
-        windows("^Save model$").len() == 1
+    wait_for("the Save Model picker", || {
+        windows("^Save Model$").len() == 1
     });
 
     // Cancelling the picker leaves the model as it was, and the main window usable.
-    let picker = windows("^Save model$")[0].clone();
+    let picker = windows("^Save Model$")[0].clone();
     tool("xdotool", &["windowfocus", "--sync", &picker]);
     tool("xdotool", &["key", "Escape"]);
-    wait_for("the picker to go", || windows("^Save model$").is_empty());
+    wait_for("the picker to go", || windows("^Save Model$").is_empty());
     pause(1000);
-    assert!(windows("^Unsaved changes$").is_empty());
+    assert!(windows("^Unsaved Changes$").is_empty());
     let after = title(&main);
     assert!(
         after.contains('*') && after.starts_with("untitled"),

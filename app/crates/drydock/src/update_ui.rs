@@ -621,7 +621,7 @@ impl UpdateUi {
                     crate::dialog::dialog_window(
                         ctx,
                         &crate::dialog::DialogWindow {
-                            title: "Update available",
+                            title: "Update Available",
                             size: egui::vec2(360.0, 180.0),
                         },
                         &mut open,
@@ -663,7 +663,7 @@ impl UpdateUi {
                     crate::dialog::dialog_window(
                         ctx,
                         &crate::dialog::DialogWindow {
-                            title: "Update available",
+                            title: "Update Available",
                             size: egui::vec2(360.0, 180.0),
                         },
                         &mut open,
@@ -699,7 +699,7 @@ impl UpdateUi {
             crate::dialog::dialog_window(
                 ctx,
                 &crate::dialog::DialogWindow {
-                    title: "Update ready",
+                    title: "Update Ready",
                     size: egui::vec2(360.0, 180.0),
                 },
                 &mut open,
