@@ -228,6 +228,8 @@ pub enum StockEvent {
     Set(StockId, StockItem),
     /// Remove on the selected item.
     Remove(StockId),
+    /// The "Browse the Library..." button.
+    BrowseLibrary,
 }
 
 /// The table for the model's stock items, ascending id, lengths in the model's length format

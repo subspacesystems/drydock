@@ -116,6 +116,15 @@ pub fn cut_layout_window(
     crate::cutplan_ui::cut_layout_window(ctx, dialog, format, &view);
 }
 
+/// What a frame of the Stock window asks of the app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StockWindowResult {
+    /// The model changed.
+    pub changed: bool,
+    /// "Browse the Library..." was clicked.
+    pub browse_library: bool,
+}
+
 /// The Stock window, when open, with its event applied through the editor. It closes when
 /// there is no model. True when the model changed.
 pub fn stock_window(
@@ -123,17 +132,17 @@ pub fn stock_window(
     dialog: &mut StockDialog,
     editor: Option<&mut Editor>,
     model: Option<&mut Model>,
-) -> bool {
+) -> StockWindowResult {
     if !dialog.open {
-        return false;
+        return StockWindowResult::default();
     }
     let Some(model) = model else {
         dialog.open = false;
-        return false;
+        return StockWindowResult::default();
     };
     let event = stock_ui::stock_window(ctx, dialog, model);
     if event == StockEvent::None {
-        return false;
+        return StockWindowResult::default();
     }
     let mut changed = false;
     if let Some(editor) = editor {
@@ -150,10 +159,13 @@ pub fn stock_window(
             StockEvent::Remove(id) => {
                 changed = editor.remove_stock_item(model, id);
             }
-            StockEvent::None => {}
+            StockEvent::BrowseLibrary | StockEvent::None => {}
         }
     }
-    changed
+    StockWindowResult {
+        changed,
+        browse_library: false,
+    }
 }
 
 /// The Board tool's options window; nothing unless that tool is active.

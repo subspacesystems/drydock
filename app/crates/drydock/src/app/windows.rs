@@ -104,14 +104,17 @@ impl App {
             model,
             ..
         } = self;
-        let changed = tool_windows::stock_window(
+        let result = tool_windows::stock_window(
             ctx,
             stock,
             editor.as_mut(),
             model.as_mut().and_then(|document| document.kernel.as_mut()),
         );
-        if changed {
+        if result.changed {
             self.refresh_document(ctx, frame);
+        }
+        if result.browse_library {
+            self.open_library(ctx, Some(LibraryTab::Stock));
         }
     }
 
