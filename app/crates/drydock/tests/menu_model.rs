@@ -112,7 +112,7 @@ fn two_recent() -> Vec<PathBuf> {
 }
 
 #[test]
-fn the_bar_has_the_five_menus() {
+fn the_bar_has_the_six_menus() {
     let model = menu_model(&MenuState::default(), None, PLAIN);
     let menus: Vec<(&str, &str)> = model
         .menus
@@ -126,6 +126,7 @@ fn the_bar_has_the_five_menus() {
             ("edit", "Edit"),
             ("view", "View"),
             ("tools", "Tools"),
+            ("make", "Make"),
             ("help", "Help"),
         ]
     );
@@ -329,14 +330,7 @@ fn tools_menu_has_icons_shortcuts_and_ticks_the_current_tool() {
             "tools.pan | Pan | H [ ]",
             "tools.zoom | Zoom | Z [ ]",
             "---",
-            "tools.fit_check | Fit Check [x]",
-            "tools.grow | Grow by Clearance",
-            "tools.shrink | Shrink by Clearance",
             "tools.text_3d | 3D Text...",
-            "tools.cut_list | Cut List...",
-            "tools.stock | Stock...",
-            "tools.library | Library... | Ctrl+Shift+L",
-            "tools.print_setup | Print Setup...",
         ]
     );
     for entry in &menu(&model, "tools").entries {
@@ -346,20 +340,42 @@ fn tools_menu_has_icons_shortcuts_and_ticks_the_current_tool() {
         }
     }
     let off = menu_model(&MenuState::default(), None, PLAIN);
-    for id in [
-        "tools.fit_check",
-        "tools.grow",
-        "tools.shrink",
-        "tools.text_3d",
-    ] {
+    assert!(!off.item("tools.text_3d").unwrap().enabled);
+}
+
+#[test]
+fn make_menu_holds_what_works_on_the_whole_model_or_its_parts() {
+    let model = menu_model(&full(&[]), None, PLAIN);
+    assert_eq!(
+        lines(&model, "make"),
+        [
+            "make.stock | Stock...",
+            "make.cut_list | Cut List...",
+            "make.print_setup | Print Setup...",
+            "---",
+            "make.fit_check | Fit Check [x]",
+            "make.grow | Grow by Clearance",
+            "make.shrink | Shrink by Clearance",
+        ]
+    );
+    for entry in &menu(&model, "make").entries {
+        if let MenuEntry::Item(item) = entry {
+            assert!(item.icon.is_none(), "{}", item.id);
+        }
+    }
+    let off = menu_model(&MenuState::default(), None, PLAIN);
+    for id in ["make.fit_check", "make.grow", "make.shrink"] {
         assert!(!off.item(id).unwrap().enabled, "{id}");
+    }
+    for id in ["make.stock", "make.cut_list", "make.print_setup"] {
+        assert!(off.item(id).unwrap().enabled, "{id}");
     }
     let showing = MenuState {
         fit_check: true,
         ..MenuState::default()
     };
     let showing = menu_model(&showing, None, PLAIN);
-    assert!(showing.item("tools.fit_check").unwrap().enabled);
+    assert!(showing.item("make.fit_check").unwrap().enabled);
 }
 
 #[test]
@@ -494,14 +510,13 @@ fn choosing_an_id_gives_its_action() {
         ("view.model_info", Action::ModelInfo),
         ("tools.line", Action::SelectTool(Tool::Line)),
         ("tools.pushpull", Action::SelectTool(Tool::PushPull)),
-        ("tools.fit_check", Action::FitCheck),
-        ("tools.grow", Action::GrowByClearance),
-        ("tools.shrink", Action::ShrinkByClearance),
         ("tools.text_3d", Action::Text3d),
-        ("tools.cut_list", Action::CutList),
-        ("tools.stock", Action::Stock),
-        ("tools.library", Action::Library),
-        ("tools.print_setup", Action::PrintSetup),
+        ("make.stock", Action::Stock),
+        ("make.cut_list", Action::CutList),
+        ("make.print_setup", Action::PrintSetup),
+        ("make.fit_check", Action::FitCheck),
+        ("make.grow", Action::GrowByClearance),
+        ("make.shrink", Action::ShrinkByClearance),
         ("help.user_guide", Action::UserGuide),
         ("help.check_updates", Action::CheckForUpdates),
         ("help.about", Action::About),
@@ -570,7 +585,7 @@ fn drawn_rows(h: &Harness<'_>, bar_bottom: f32) -> Vec<String> {
 #[test]
 fn the_window_menus_draw_the_models_rows() {
     let recent = two_recent();
-    for title in ["File", "Edit", "View", "Tools", "Help"] {
+    for title in ["File", "Edit", "View", "Tools", "Make", "Help"] {
         let recent_paths = recent.clone();
         let mut layout = ToolbarLayout::default();
         let mut h = Harness::builder()

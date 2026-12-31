@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 type Seen = Rc<RefCell<Vec<Action>>>;
 
-const MENUS: [&str; 5] = ["File", "Edit", "View", "Tools", "Help"];
+const MENUS: [&str; 6] = ["File", "Edit", "View", "Tools", "Make", "Help"];
 
 fn harness(seen: &Seen) -> Harness<'static> {
     let seen = seen.clone();
@@ -45,6 +45,7 @@ fn marker(label: &str) -> &'static str {
         "Edit" => "Undo",
         "View" => "Switch to Parallel Projection",
         "Tools" => "Select",
+        "Make" => "Stock...",
         _ => "About Drydock...",
     }
 }

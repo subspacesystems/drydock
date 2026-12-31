@@ -27,7 +27,7 @@ const PAGES: &[(&str, &str, &[&str], &[&str])] = &[
         "window.md",
         "The Drydock window",
         &["Menus", "Toolbars and panels", "The measurements box"],
-        &["File", "Edit", "View", "Tools", "Help", "F1"],
+        &["File", "Edit", "View", "Tools", "Make", "Help", "F1"],
     ),
     (
         "navigation.md",

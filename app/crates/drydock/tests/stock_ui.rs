@@ -86,7 +86,7 @@ fn open_part(model: &mut Model) -> (DefinitionId, InstanceId) {
 // -- menu ---------------------------------------------------------------------------------
 
 #[test]
-fn the_tools_menu_has_stock_and_it_asks_the_app() {
+fn the_make_menu_has_stock_and_it_asks_the_app() {
     let seen: Rc<RefCell<Vec<Action>>> = Rc::default();
     let sink = seen.clone();
     let state = MenuState::default();
@@ -98,7 +98,7 @@ fn the_tools_menu_has_stock_and_it_asks_the_app() {
             }
         });
     h.run();
-    h.get_by_label("Tools").click();
+    h.get_by_label("Make").click();
     h.run();
     h.get_by_label("Stock...").click();
     h.run();
@@ -922,7 +922,7 @@ fn the_guide_page_names_the_window_and_the_field() {
     )
     .expect("docs/guide/stock.md exists");
     for needle in [
-        "Tools > Stock",
+        "Make > Stock",
         "Made from",
         "Entity Info",
         "Add Board",
@@ -938,4 +938,14 @@ fn the_guide_page_names_the_window_and_the_field() {
     )
     .unwrap();
     assert!(summary.contains("(stock.md)"));
+}
+
+#[test]
+fn the_board_and_panel_tools_point_to_the_make_menu() {
+    for text in [
+        drydock::board_tool::NO_STOCK_TEXT,
+        drydock::panel_tool::NO_STOCK_TEXT,
+    ] {
+        assert!(text.contains("Make > Stock"), "{text}");
+    }
 }

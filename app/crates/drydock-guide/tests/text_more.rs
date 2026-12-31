@@ -58,7 +58,7 @@ const PAGES: &[(&str, &str, &[&str], &[&str])] = &[
         "Cut List",
         &["Parts", "Materials"],
         &[
-            "Tools > Cut List",
+            "Make > Cut List",
             "Selection only",
             "bounding box",
             "board feet",
@@ -74,7 +74,7 @@ const PAGES: &[(&str, &str, &[&str], &[&str])] = &[
         "Stock",
         &["The Stock window", "Made from"],
         &[
-            "Tools > Stock",
+            "Make > Stock",
             "Add Board",
             "Add Sheet",
             "Entity Info",
@@ -88,7 +88,7 @@ const PAGES: &[(&str, &str, &[&str], &[&str])] = &[
         "Library",
         &["Searching", "Putting items in your model", "Offline"],
         &[
-            "Tools > Library",
+            "File > Library",
             "Components",
             "Materials",
             "Stock",

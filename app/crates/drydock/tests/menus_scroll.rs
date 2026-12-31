@@ -23,7 +23,10 @@ const MARGIN: f32 = 24.0;
 fn menus(w: f32, h: f32, seen: &Seen, toolbars: bool) -> Harness<'static> {
     let seen = seen.clone();
     let layout = Rc::new(RefCell::new(ToolbarLayout::default()));
-    let state = MenuState::default();
+    let state = MenuState {
+        can_text: true,
+        ..MenuState::default()
+    };
     let mut harness = Harness::builder()
         .with_size(egui::vec2(w, h))
         .build_ui(move |ui| {
@@ -57,7 +60,7 @@ fn rows(h: &Harness<'_>, bar_bottom: f32) -> Vec<(String, Rect)> {
         .filter(|n| n.accesskit_node().label().is_some())
         .map(|n| (n.accesskit_node().label().unwrap().to_string(), n.rect()))
         .collect();
-    rows.retain(|(l, _)| !["File", "Edit", "View", "Tools", "Help"].contains(&l.as_str()));
+    rows.retain(|(l, _)| !["File", "Edit", "View", "Tools", "Make", "Help"].contains(&l.as_str()));
     rows
 }
 
@@ -107,7 +110,7 @@ fn scrolling_the_tools_menu_reaches_and_clicks_its_last_item() {
     let mut h = menus(1100.0, 420.0, &seen, false);
     let bar_bottom = open(&mut h, "Tools");
     wheel_down(&mut h, "Select", 12);
-    let last = row(&h, "Print Setup...");
+    let last = row(&h, "3D Text...");
     assert!(
         last.bottom() <= 420.0 + 0.5,
         "last row {last:?} is below the window"
@@ -120,9 +123,9 @@ fn scrolling_the_tools_menu_reaches_and_clicks_its_last_item() {
         last.bottom() <= 420.0 - 1.0 && 420.0 - last.bottom() <= MARGIN + 40.0,
         "menu leaves only a small margin: {last:?}"
     );
-    h.get_by_label("Print Setup...").click();
+    h.get_by_label("3D Text...").click();
     h.run();
-    assert_eq!(*seen.borrow(), vec![Action::PrintSetup]);
+    assert_eq!(*seen.borrow(), vec![Action::Text3d]);
 }
 
 #[test]
@@ -131,7 +134,7 @@ fn scrolling_does_not_move_the_menu_itself() {
     let bar_bottom = open(&mut h, "Tools");
     let before = row(&h, "Select");
     wheel_down(&mut h, "Select", 12);
-    let after = row(&h, "Print Setup...");
+    let after = row(&h, "3D Text...");
     // The scrolled rows moved up inside a menu that stays put: the last row now ends within
     // the window while the title bar's buttons are untouched.
     assert!(row(&h, "Tools").top() < bar_bottom);
@@ -141,7 +144,7 @@ fn scrolling_does_not_move_the_menu_itself() {
 
 #[test]
 fn a_menu_that_fits_has_no_scroll_and_looks_like_in_a_tall_window() {
-    for menu in ["File", "Edit", "Help"] {
+    for menu in ["File", "Edit", "Make", "Help"] {
         let mut short = menus(1100.0, 420.0, &Seen::default(), false);
         let bb = open(&mut short, menu);
         let mut tall = menus(1100.0, 1600.0, &Seen::default(), false);
@@ -165,7 +168,7 @@ fn a_menu_that_fits_has_no_scroll_and_looks_like_in_a_tall_window() {
 
 #[test]
 fn in_a_normal_window_every_menu_looks_as_before() {
-    for menu in ["File", "Edit", "View", "Tools", "Help"] {
+    for menu in ["File", "Edit", "View", "Tools", "Make", "Help"] {
         let mut normal = menus(1280.0, 800.0, &Seen::default(), false);
         let nb = open(&mut normal, menu);
         let mut tall = menus(1280.0, 1600.0, &Seen::default(), false);

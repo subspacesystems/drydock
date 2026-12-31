@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Subspace Systems
 
-//! m7-clearance-ui: the Tools > Fit Check item, the clearance field and the view state
+//! m7-clearance-ui: the Make > Fit Check item, the clearance field and the view state
 //! behind them (`docs/specs/m7-clearance-ui.md`).
 
 use drydock::chrome::{MenuState, clearance_field, menu_bar};
@@ -56,7 +56,7 @@ fn a_clearance_out_of_range_changes_nothing() {
 // ---------------------------------------------------------------------------------------
 // Menu
 
-fn tools_harness(
+fn make_harness(
     fit_check: bool,
     can_fit_check: bool,
 ) -> (Harness<'static>, Rc<RefCell<Vec<Action>>>) {
@@ -73,16 +73,16 @@ fn tools_harness(
         }
     });
     h.run();
-    h.get_by_label("Tools").click();
+    h.get_by_label("Make").click();
     h.run();
     (h, seen)
 }
 
 #[test]
-fn the_tools_menu_has_fit_check() {
-    let (h, _) = tools_harness(false, true);
+fn the_make_menu_has_fit_check() {
+    let (h, _) = make_harness(false, true);
     h.get_by_label("Fit Check");
-    // It is a Tools item, not a View item.
+    // It is a Make item, not a View item.
     drop(h);
     let state = MenuState {
         can_fit_check: true,
@@ -99,7 +99,7 @@ fn the_tools_menu_has_fit_check() {
 
 #[test]
 fn fit_check_needs_two_parts_selected() {
-    let (mut h, seen) = tools_harness(false, false);
+    let (mut h, seen) = make_harness(false, false);
     let node = h.get_by_label("Fit Check");
     assert!(node.accesskit_node().is_disabled());
     node.click();
@@ -109,22 +109,22 @@ fn fit_check_needs_two_parts_selected() {
 
 #[test]
 fn fit_check_with_two_parts_selected_is_enabled() {
-    let (mut h, seen) = tools_harness(false, true);
+    let (mut h, seen) = make_harness(false, true);
     let node = h.get_by_label("Fit Check");
     assert!(!node.accesskit_node().is_disabled());
     node.click();
     h.run();
     assert_eq!(*seen.borrow(), vec![Action::FitCheck]);
     assert!(
-        h.query_by_label("Select").is_none(),
-        "the Tools menu closes after choosing"
+        h.query_by_label("Stock...").is_none(),
+        "the Make menu closes after choosing"
     );
 }
 
 #[test]
 fn a_showing_check_can_always_be_switched_off() {
     // The selection may be anything by then; the item stays enabled while checked.
-    let (mut h, seen) = tools_harness(true, false);
+    let (mut h, seen) = make_harness(true, false);
     let node = h.get_by_label("Fit Check");
     assert!(!node.accesskit_node().is_disabled());
     node.click();
@@ -135,7 +135,7 @@ fn a_showing_check_can_always_be_switched_off() {
 #[test]
 fn the_menu_shows_the_check_state() {
     for fit_check in [false, true] {
-        let (h, _) = tools_harness(fit_check, true);
+        let (h, _) = make_harness(fit_check, true);
         let want = if fit_check {
             Toggled::True
         } else {
@@ -151,7 +151,13 @@ fn the_menu_shows_the_check_state() {
 
 #[test]
 fn the_tool_items_are_still_there() {
-    let (h, _) = tools_harness(false, false);
+    let state = MenuState::default();
+    let mut h = Harness::new_ui(move |ui| {
+        menu_bar(ui, &state);
+    });
+    h.run();
+    h.get_by_label("Tools").click();
+    h.run();
     for label in ["Select", "Line", "Rectangle", "Extrude"] {
         h.get_by_label(label);
     }

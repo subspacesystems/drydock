@@ -54,14 +54,13 @@ const MENU_ITEMS: &[(&str, &str)] = &[
     ("View", "Toolbars"),
     ("View", "Reset Panels"),
     ("View", "Model Info"),
-    ("Tools", "Fit Check"),
-    ("Tools", "Grow by Clearance"),
-    ("Tools", "Shrink by Clearance"),
     ("Tools", "3D Text"),
-    ("Tools", "Print Setup"),
-    ("Tools", "Cut List"),
-    ("Tools", "Stock"),
-    ("Tools", "Library"),
+    ("Make", "Stock"),
+    ("Make", "Cut List"),
+    ("Make", "Print Setup"),
+    ("Make", "Fit Check"),
+    ("Make", "Grow by Clearance"),
+    ("Make", "Shrink by Clearance"),
     ("Help", "User Guide"),
     ("Help", "Check for Updates"),
     ("Help", "About Drydock"),
@@ -157,5 +156,28 @@ fn the_shortcut_page_lists_the_menu_shortcuts() {
             text.contains(&format!("`{key}`")),
             "shortcuts.md should list `{key}` in backticks"
         );
+    }
+}
+
+#[test]
+fn no_page_sends_the_reader_to_an_old_menu_path() {
+    let readme = std::fs::read_to_string(guide_src().join("../../README.md")).expect("README");
+    assert!(
+        readme.contains("**Make** menu"),
+        "the README names the Make menu"
+    );
+    let gone = [
+        "Tools > Stock",
+        "Tools > Cut List",
+        "Tools > Print Setup",
+        "Tools > Fit Check",
+        "Tools > Grow",
+        "Tools > Shrink",
+        "Tools > Library",
+    ];
+    for (name, text) in all_pages() {
+        for path in gone {
+            assert!(!text.contains(path), "{name} still says {path}");
+        }
     }
 }
