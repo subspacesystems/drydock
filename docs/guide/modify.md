@@ -14,6 +14,8 @@ The Rotate tool has key `Q` and the toolbar label Rotate. Click the center of th
 
 The Scale tool has key `S` and the toolbar label Scale. The selection shows handles on its bounding box: corners, edge middles and face middles. Press on a handle and drag, or type factors and press `Enter`. Holding `Ctrl` scales about the center. Holding `Shift` flips the uniform or non-uniform choice.
 
+When the selection is one board or panel, the Scale tool shows handles at its ends instead of the box: two for a board's length, and two each for a panel's length and width. When several selected boards or panels have ends that line up, the Scale tool shows handles on those sides and resizes them together. Typed numbers are then lengths to add or take off, not factors; for example, drag an end, type `1.5` and press `Enter` to make it longer, or type a negative number to make it shorter. `Ctrl` resizes about the centre. See [stock](stock.md) for resizing boards and panels.
+
 ## Flip
 
 Edit > Flip Along Red, Edit > Flip Along Green and Edit > Flip Along Blue mirror the selection along that axis. These items are greyed out when nothing is selected, so select something first.

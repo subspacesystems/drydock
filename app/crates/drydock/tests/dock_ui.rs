@@ -62,6 +62,16 @@ fn drag(h: &mut Harness<'_, State>, from: Pos2, to: Pos2) {
     h.run();
 }
 
+/// Entity Info and Materials open and expanded, the other panels closed: the layout most
+/// of these tests start from.
+fn two_open() -> DockLayout {
+    let mut layout = DockLayout::default();
+    layout.set_collapsed(PanelId::EntityInfo, false);
+    layout.set_open(PanelId::Components, false);
+    layout.set_open(PanelId::Tags, false);
+    layout
+}
+
 #[test]
 fn the_header_has_a_handle_a_collapse_button_and_a_close_button() {
     let h = harness(PanelId::Materials, false, true);
@@ -177,7 +187,7 @@ fn drop_destination_docks_near_a_side_and_floats_elsewhere() {
 
 #[test]
 fn applying_a_dock_drop_moves_the_panel_into_the_column() {
-    let mut layout = DockLayout::default();
+    let mut layout = two_open();
     apply_drop(
         &mut layout,
         PanelId::Shadows,
