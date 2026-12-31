@@ -338,9 +338,7 @@ fn finish_boards(
                         [boards[i].len, boards[j].len]
                             .into_iter()
                             .filter(|l| combined <= *l - 2.0 * trim + LINEAR_TOL)
-                            .min_by(|a, b| {
-                                board_cost(*a).total_cmp(&board_cost(*b))
-                            })
+                            .min_by(|a, b| board_cost(*a).total_cmp(&board_cost(*b)))
                     });
                 if let Some(l) = joined {
                     let other = boards.remove(j);
@@ -375,8 +373,11 @@ fn finish_boards(
                     }
                     let available = l - 2.0 * trim;
                     let (_, sub) = fullest_search(all, &others, first.len, available, kerf);
-                    let rest: Vec<usize> =
-                        others.iter().copied().filter(|i| !sub.contains(i)).collect();
+                    let rest: Vec<usize> = others
+                        .iter()
+                        .copied()
+                        .filter(|i| !sub.contains(i))
+                        .collect();
                     if rest.is_empty() {
                         continue;
                     }
@@ -387,7 +388,7 @@ fn finish_boards(
                     };
                     let pair = board_cost(l) + board_cost(rest_len);
                     if pair < whole - 1e-9
-                        && best.as_ref().map_or(true, |(bp, _, _, _)| pair < *bp - 1e-9)
+                        && best.as_ref().is_none_or(|(bp, _, _, _)| pair < *bp - 1e-9)
                     {
                         let mut parts = vec![board.parts[longest]];
                         parts.extend(sub);
@@ -398,7 +399,10 @@ fn finish_boards(
                     let rest_len = shortest_length(listed, board_need(&rest, all, kerf), trim)
                         .expect("a length holds the rest");
                     boards[i] = BoardLayout { len: l, parts };
-                    boards.push(BoardLayout { len: rest_len, parts: rest });
+                    boards.push(BoardLayout {
+                        len: rest_len,
+                        parts: rest,
+                    });
                     changed = true;
                 }
             }
@@ -609,8 +613,7 @@ fn fullest_any_layout(
                 Some((br, bn, bl, _)) => {
                     ratio < *br - 1e-12
                         || ((ratio - *br).abs() <= 1e-12
-                            && (need > *bn + 1e-12
-                                || ((need - *bn).abs() <= 1e-12 && l < *bl)))
+                            && (need > *bn + 1e-12 || ((need - *bn).abs() <= 1e-12 && l < *bl)))
                 }
             };
             if better {
@@ -663,8 +666,10 @@ fn plan_boards(id: StockId, item: &StockItem, group: &[RowData], s: Settings) ->
             parts: all_parts,
         }]
     } else {
-        let (short, long): (Vec<f64>, Vec<f64>) =
-            listed.iter().copied().partition(|l| *l <= FAIR_LENGTH + LINEAR_TOL);
+        let (short, long): (Vec<f64>, Vec<f64>) = listed
+            .iter()
+            .copied()
+            .partition(|l| *l <= FAIR_LENGTH + LINEAR_TOL);
         // The parts no short length holds go first, on the long lengths alone; the boards they
         // get are open for the rest.
         let mut needy = vec![false; parts.len()];
@@ -697,10 +702,16 @@ fn plan_boards(id: StockId, item: &StockItem, group: &[RowData], s: Settings) ->
         let rest: Vec<usize> = (0..parts.len()).filter(|&i| !needy[i]).collect();
         let mut candidates: Vec<Vec<BoardLayout>> = Vec::new();
         for &main in &short {
-            candidates.push(first_fit_layout(&parts, &open, &rest, &short, main, s.kerf, s.trim));
-            candidates.push(fullest_fixed_layout(&parts, &open, &rest, &short, main, s.kerf, s.trim));
+            candidates.push(first_fit_layout(
+                &parts, &open, &rest, &short, main, s.kerf, s.trim,
+            ));
+            candidates.push(fullest_fixed_layout(
+                &parts, &open, &rest, &short, main, s.kerf, s.trim,
+            ));
         }
-        candidates.push(fullest_any_layout(&parts, &open, &rest, &short, s.kerf, s.trim));
+        candidates.push(fullest_any_layout(
+            &parts, &open, &rest, &short, s.kerf, s.trim,
+        ));
         let mut best: Option<Vec<BoardLayout>> = None;
         let mut best_key = (f64::INFINITY, usize::MAX);
         for c in candidates {
