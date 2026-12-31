@@ -60,14 +60,14 @@ pub struct PickRequest {
 
 impl PickRequest {
     /// A request for `mode` starting in `dir`.
-    /// - Titles: `Open` "Open model", `Component` "Import component", `Models` "Import into model".
+    /// - Titles: `Open` "Open Model", `Component` "Import Component", `Models` "Import into Model".
     /// - Kind `OpenFile`; one filter labeled "Models" with `document::OPEN_EXTENSIONS` in
     ///   that order; empty name.
     pub fn open(mode: OpenMode, dir: PathBuf) -> PickRequest {
         let title = match mode {
-            OpenMode::Open => "Open model",
-            OpenMode::Component => "Import component",
-            OpenMode::Models => "Import into model",
+            OpenMode::Open => "Open Model",
+            OpenMode::Component => "Import Component",
+            OpenMode::Models => "Import into Model",
         };
         PickRequest {
             purpose: PickPurpose::Open(mode),
@@ -86,21 +86,21 @@ impl PickRequest {
     }
 
     /// A request for `mode` starting in `dir`, suggesting `name`.
-    /// - `Model`: title "Save model", kind `SaveFile`, one filter labeled "Drydock model" with
+    /// - `Model`: title "Save Model", kind `SaveFile`, one filter labeled "Drydock model" with
     ///   `["drydock"]`.
     /// - `Export(options)`: title `"Export {format label}"`, kind `SaveFile`, one filter
     ///   labeled with the format label (`"STL"`, `"3MF"`) with its extension.
-    /// - `Csv`: title "Save cut list", kind `SaveFile`, one filter labeled "CSV" with `["csv"]`.
-    /// - `CutLayout`: title "Save cut layout", kind `SaveFile`, one filter labeled "HTML" with
+    /// - `Csv`: title "Save Cut List", kind `SaveFile`, one filter labeled "CSV" with `["csv"]`.
+    /// - `CutLayout`: title "Save Cut Layout", kind `SaveFile`, one filter labeled "HTML" with
     ///   `["html"]`.
-    /// - `ExportFolder(options)`: title `"Export {format label} to folder"`, kind `Folder`, no
+    /// - `ExportFolder(options)`: title `"Export {format label} to Folder"`, kind `Folder`, no
     ///   filters, empty name (a folder picker has no name box).
     pub fn save(mode: SaveMode, dir: PathBuf, name: String) -> PickRequest {
         match mode {
             SaveMode::Model => PickRequest {
                 purpose: PickPurpose::Save(mode),
                 kind: PickKind::SaveFile,
-                title: "Save model".to_owned(),
+                title: "Save Model".to_owned(),
                 filters: vec![PickFilter {
                     label: "Drydock model".to_owned(),
                     extensions: vec![NATIVE_EXTENSION.to_owned()],
@@ -122,7 +122,7 @@ impl PickRequest {
             SaveMode::Csv => PickRequest {
                 purpose: PickPurpose::Save(mode),
                 kind: PickKind::SaveFile,
-                title: "Save cut list".to_owned(),
+                title: "Save Cut List".to_owned(),
                 filters: vec![PickFilter {
                     label: "CSV".to_owned(),
                     extensions: vec!["csv".to_owned()],
@@ -133,7 +133,7 @@ impl PickRequest {
             SaveMode::CutLayout => PickRequest {
                 purpose: PickPurpose::Save(mode),
                 kind: PickKind::SaveFile,
-                title: "Save cut layout".to_owned(),
+                title: "Save Cut Layout".to_owned(),
                 filters: vec![PickFilter {
                     label: "HTML".to_owned(),
                     extensions: vec!["html".to_owned()],
@@ -144,7 +144,7 @@ impl PickRequest {
             SaveMode::ExportFolder(options) => PickRequest {
                 purpose: PickPurpose::Save(mode),
                 kind: PickKind::Folder,
-                title: format!("Export {} to folder", options.format.label()),
+                title: format!("Export {} to Folder", options.format.label()),
                 filters: Vec::new(),
                 dir,
                 name: String::new(),

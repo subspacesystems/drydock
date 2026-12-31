@@ -34,7 +34,7 @@ pub fn cut_layout_html(
     let _ = writeln!(html, "<html>");
     let _ = writeln!(html, "<head>");
     let _ = writeln!(html, "<meta charset=\"utf-8\">");
-    let _ = writeln!(html, "<title>Cut layout: {name}</title>");
+    let _ = writeln!(html, "<title>Cut Layout: {name}</title>");
     let _ = writeln!(
         html,
         "<style>\n\
@@ -46,7 +46,7 @@ pub fn cut_layout_html(
     );
     let _ = writeln!(html, "</head>");
     let _ = writeln!(html, "<body>");
-    let _ = writeln!(html, "<h1>Cut layout: {name}</h1>");
+    let _ = writeln!(html, "<h1>Cut Layout: {name}</h1>");
     let kerf = escape(&field_text(settings.kerf, format));
     let trim = escape(&field_text(settings.trim, format));
     let _ = writeln!(html, "<p>Saw kerf: {kerf}</p>");
@@ -114,14 +114,20 @@ fn write_group(html: &mut String, group: &GroupView) {
         0.0
     };
     for piece in &group.pieces {
-        write_figure(html, piece, scale);
+        let across =
+            if group.board && piece.size.y > 0.0 && piece.size.y * scale < MIN_BOARD_HEIGHT_MM {
+                MIN_BOARD_HEIGHT_MM / piece.size.y
+            } else {
+                scale
+            };
+        write_figure(html, piece, scale, across);
     }
     let _ = writeln!(html, "</section>");
 }
 
-fn write_figure(html: &mut String, piece: &PieceView, scale: f64) {
+fn write_figure(html: &mut String, piece: &PieceView, scale: f64, across: f64) {
     let width = piece.size.x * scale;
-    let height = piece.size.y * scale;
+    let height = piece.size.y * across;
     let _ = writeln!(html, "<figure>");
     let _ = writeln!(html, "<figcaption>{}</figcaption>", escape(&piece.title));
     let _ = write!(
@@ -140,9 +146,9 @@ fn write_figure(html: &mut String, piece: &PieceView, scale: f64) {
     );
     for (index, part) in piece.parts.iter().enumerate() {
         let x = part.at.x * scale;
-        let y = part.at.y * scale;
+        let y = part.at.y * across;
         let w = part.size.x * scale;
-        let h = part.size.y * scale;
+        let h = part.size.y * across;
         let _ = writeln!(html, "<g class=\"part\">");
         let label = escape(&part.label);
         let _ = write!(

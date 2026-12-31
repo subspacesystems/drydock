@@ -95,9 +95,9 @@ impl OpenDialog {
         let mut enter = None;
         let mut open = true;
         let title = match self.mode {
-            OpenMode::Open => "Open model",
-            OpenMode::Component => "Import component",
-            OpenMode::Models => "Import into model",
+            OpenMode::Open => "Open Model",
+            OpenMode::Component => "Import Component",
+            OpenMode::Models => "Import into Model",
         };
         let window = DialogWindow {
             title,
@@ -299,12 +299,12 @@ impl SaveDialog {
         let mut back = false;
         let mut open = true;
         let title = match self.mode {
-            SaveMode::Model => "Save model".to_string(),
-            SaveMode::Csv => "Save cut list".to_string(),
-            SaveMode::CutLayout => "Save cut layout".to_string(),
+            SaveMode::Model => "Save Model".to_string(),
+            SaveMode::Csv => "Save Cut List".to_string(),
+            SaveMode::CutLayout => "Save Cut Layout".to_string(),
             SaveMode::Export(options) => format!("Export {}", options.format.label()),
             SaveMode::ExportFolder(options) => {
-                format!("Export {} to folder", options.format.label())
+                format!("Export {} to Folder", options.format.label())
             }
         };
         let window = DialogWindow {

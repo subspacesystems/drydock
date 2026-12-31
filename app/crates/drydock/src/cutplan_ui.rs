@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Subspace Systems
 
-//! The Cut layout window: the kernel's cut plan as diagrams of each board and sheet, what to
+//! The Cut Layout window: the kernel's cut plan as diagrams of each board and sheet, what to
 //! buy, waste and the parts with no place; the saw kerf and edge trim, kept in the app's
 //! settings (`docs/specs/m20-cutplan-ui.md`).
 
@@ -299,7 +299,7 @@ impl CutLayoutCache {
     }
 }
 
-/// What the Cut layout window keeps between frames.
+/// What the Cut Layout window keeps between frames.
 #[derive(Debug, Default)]
 pub struct CutLayoutDialog {
     /// "Save as HTML..." was clicked; the app takes it and asks for the file.
@@ -382,6 +382,7 @@ fn draw_diagram(
     rect: egui::Rect,
     piece: &PieceView,
     scale: f64,
+    scale_y: f64,
     group_index: usize,
     piece_index: usize,
 ) {
@@ -391,8 +392,8 @@ fn draw_diagram(
     let clip = ui.clip_rect().intersect(rect);
 
     for (part_index, part) in piece.parts.iter().enumerate() {
-        let at = egui::vec2((part.at.x * scale) as f32, (part.at.y * scale) as f32);
-        let size = egui::vec2((part.size.x * scale) as f32, (part.size.y * scale) as f32);
+        let at = egui::vec2((part.at.x * scale) as f32, (part.at.y * scale_y) as f32);
+        let size = egui::vec2((part.size.x * scale) as f32, (part.size.y * scale_y) as f32);
         let part_rect = egui::Rect::from_min_size(rect.min + at, size);
         let id = ui.make_persistent_id(("cut_layout_part", group_index, piece_index, part_index));
         let response = ui.interact(part_rect, id, egui::Sense::hover());
@@ -449,14 +450,25 @@ fn layout_contents(ui: &mut egui::Ui, view: &LayoutView) {
                 0.0
             };
             for (piece_index, piece) in group.pieces.iter().enumerate() {
+                let scale_y = if group.board
+                    && piece.size.y > 0.0
+                    && piece.size.y * scale < f64::from(MIN_BOARD_HEIGHT)
+                {
+                    f64::from(MIN_BOARD_HEIGHT) / piece.size.y
+                } else {
+                    scale
+                };
                 ui.label(&piece.title);
-                let size = egui::vec2((piece.size.x * scale) as f32, (piece.size.y * scale) as f32);
+                let size = egui::vec2(
+                    (piece.size.x * scale) as f32,
+                    (piece.size.y * scale_y) as f32,
+                );
                 let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
                 let diagram_label = format!("Diagram: {}, {}", group.name, piece.title);
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::WidgetType::Label, true, diagram_label.clone())
                 });
-                draw_diagram(ui, rect, piece, scale, group_index, piece_index);
+                draw_diagram(ui, rect, piece, scale, scale_y, group_index, piece_index);
             }
         });
     }
@@ -470,7 +482,7 @@ fn layout_contents(ui: &mut egui::Ui, view: &LayoutView) {
     }
 }
 
-/// The window titled "Cut layout" while `dialog.open`: the two boxes and `view`. A box that
+/// The window titled "Cut Layout" while `dialog.open`: the two boxes and `view`. A box that
 /// changes `dialog.settings` also saves them to `dialog.file`.
 pub fn cut_layout_window(
     ctx: &egui::Context,
@@ -488,7 +500,7 @@ pub fn cut_layout_window(
     dialog::dialog_window_fit_width(
         ctx,
         &DialogWindow {
-            title: "Cut layout",
+            title: "Cut Layout",
             size: egui::vec2(640.0, 480.0),
         },
         open,

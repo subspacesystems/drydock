@@ -67,7 +67,7 @@ pub fn cut_list_window(
     cutlist_ui::cut_list_window(ctx, dialog, can_select, &table)
 }
 
-/// The Cut layout window, when open, for the Cut List's scope (`selection_only`). It closes
+/// The Cut Layout window, when open, for the Cut List's scope (`selection_only`). It closes
 /// when there is no model.
 pub fn cut_layout_window(
     ctx: &egui::Context,

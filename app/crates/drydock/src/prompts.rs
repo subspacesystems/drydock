@@ -23,13 +23,13 @@ pub enum UnsavedChoice {
     Cancel,
 }
 
-/// "Unsaved changes" (window title), the line "Save changes to {name}?" and three buttons:
+/// "Unsaved Changes" (window title), the line "Save changes to {name}?" and three buttons:
 /// Save (the primary one, `look::primary_button`), Discard, Cancel; 380 x 120.
 pub fn unsaved_prompt(ctx: &egui::Context, name: &str) -> Option<UnsavedChoice> {
     let mut open = true;
     let mut choice = None;
     let window = DialogWindow {
-        title: "Unsaved changes",
+        title: "Unsaved Changes",
         size: egui::vec2(380.0, 120.0),
     };
     dialog::modal_dialog_window(
@@ -59,12 +59,12 @@ pub fn unsaved_prompt(ctx: &egui::Context, name: &str) -> Option<UnsavedChoice> 
     choice
 }
 
-/// "Mesh units": [`crate::mesh_import::units_choice`] for `file` and `unit`; 320 x 220.
+/// "Mesh Units": [`crate::mesh_import::units_choice`] for `file` and `unit`; 320 x 220.
 pub fn units_prompt(ctx: &egui::Context, file: &str, unit: &mut MeshUnit) -> Option<UnitsOutcome> {
     let mut open = true;
     let mut outcome = None;
     let window = DialogWindow {
-        title: "Mesh units",
+        title: "Mesh Units",
         size: egui::vec2(320.0, 220.0),
     };
     dialog::modal_dialog_window(ctx, egui::Id::new("mesh-units"), &window, &mut open, |ui| {
