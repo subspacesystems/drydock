@@ -510,6 +510,8 @@ mod t_tags_assign;
 mod t_tags_eye_icon;
 #[path = "tags_hidden_export_ui.rs"]
 mod t_tags_hidden_export_ui;
+#[path = "tags_icon_buttons.rs"]
+mod t_tags_icon_buttons;
 #[path = "tags_panel.rs"]
 mod t_tags_panel;
 #[path = "tags_panel_width.rs"]
