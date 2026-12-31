@@ -278,6 +278,8 @@ mod t_library_material_reuse;
 mod t_library_menu;
 #[path = "library_multi_add.rs"]
 mod t_library_multi_add;
+#[path = "library_multi_add_material.rs"]
+mod t_library_multi_add_material;
 #[path = "library_open.rs"]
 mod t_library_open;
 #[path = "library_panel.rs"]

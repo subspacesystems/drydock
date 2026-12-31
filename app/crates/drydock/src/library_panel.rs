@@ -167,6 +167,9 @@ pub struct BatchReport {
     pub added: usize,
     pub skipped: usize,
     pub failed: Vec<(String, String)>,
+    /// Stock that is in the model without the default material its library item names:
+    /// (name, one-line reason).
+    pub without_material: Vec<(String, String)>,
     pub cancelled: bool,
 }
 
@@ -267,6 +270,7 @@ pub fn apply_batch(editor: &mut Editor, model: &mut Model, result: BatchResult) 
         added,
         skipped,
         failed,
+        without_material: Vec::new(),
         cancelled: result.cancelled,
     }
 }

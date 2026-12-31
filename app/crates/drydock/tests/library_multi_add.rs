@@ -259,6 +259,7 @@ fn components_are_added_as_definitions_without_placing_in_one_undo_step() {
             added: 2,
             skipped: 0,
             failed: vec![],
+            without_material: vec![],
             cancelled: false
         }
     );
@@ -528,6 +529,7 @@ fn the_summary_lines() {
             .iter()
             .map(|t| (t.to_string(), "why".to_string()))
             .collect(),
+        without_material: vec![],
         cancelled,
     };
     assert_eq!(batch_summary(&report(1, 0, &[], false)), "Added 1 item");
