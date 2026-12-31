@@ -6,6 +6,7 @@
 //! file's own business (tests reach files only through [`Cache::blob_path`] and
 //! [`Cache::entry_path`]).
 
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BlobHash, CatalogPage, CatalogQuery, CategoryTree, Client, Handshake, Id, ItemResponse, Kind,
-    LibraryError, Version, VersionNumber, percent_encode,
+    LibraryError, Version, VersionNumber, VersionSignature, check_signed_version, percent_encode,
 };
 
 /// How long a handshake, catalog page, category tree or item answer counts as fresh, in seconds.
@@ -392,6 +393,25 @@ fn version_key(id: &Id, number: VersionNumber) -> String {
     format!("version:{}@{number}", id.as_str())
 }
 
+fn signed_version_key(id: &Id, number: VersionNumber) -> String {
+    format!("signed-version:{}@{number}", id.as_str())
+}
+
+#[derive(Serialize, Deserialize)]
+struct StoredSignedVersion {
+    key_id: String,
+    signature: String,
+    manifest: String,
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(&mut hex, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    hex
+}
+
 fn item_key(id: &Id) -> String {
     format!("item:{}", id.as_str())
 }
@@ -440,6 +460,7 @@ pub struct CachedClient {
     root: String,
     app_version: String,
     cache: Cache,
+    trusted_keys: Vec<crate::PublicKey>,
     offline: AtomicBool,
     connection: Mutex<Option<(Arc<Client>, u64)>>,
 }
@@ -458,9 +479,17 @@ impl CachedClient {
             root: root.to_owned(),
             app_version: app_version.to_owned(),
             cache,
+            trusted_keys: Vec::new(),
             offline: AtomicBool::new(false),
             connection: Mutex::new(None),
         }
+    }
+
+    /// Requires every version manifest to be signed by one of `keys`
+    /// (`docs/specs/m21-library-signed-cache.md`). An empty list requires no signature.
+    pub fn with_trusted_keys(mut self, keys: Vec<crate::PublicKey>) -> CachedClient {
+        self.trusted_keys = keys;
+        self
     }
 
     pub fn cache(&self) -> &Cache {
@@ -722,12 +751,14 @@ impl CachedClient {
         self.short_lived(&key, |client| client.categories(kind))
     }
 
-    /// The item and its latest version. The version is also stored as an immutable manifest.
+    /// The item and its latest version. Without trusted keys the version is also stored as an
+    /// immutable manifest.
     pub fn item(&self, id: &Id) -> Result<Answer<ItemResponse>, LibraryError> {
         let key = item_key(id);
+        let store_version = self.trusted_keys.is_empty();
         self.short_lived(&key, |client| {
             let answer = client.item(id)?;
-            if let Ok(bytes) = serde_json::to_vec(&answer.version) {
+            if store_version && let Ok(bytes) = serde_json::to_vec(&answer.version) {
                 let _ = self
                     .cache
                     .put_entry(&version_key(id, answer.version.version), &bytes);
@@ -736,8 +767,57 @@ impl CachedClient {
         })
     }
 
-    /// A version's manifest: immutable, so a stored one is always used.
+    fn read_signed_version(&self, id: &Id, number: VersionNumber) -> Option<(Version, u64)> {
+        let key = signed_version_key(id, number);
+        let entry = self.cache.get_entry(&key)?;
+        let stored: StoredSignedVersion = serde_json::from_slice(&entry.body).ok()?;
+        let signature = VersionSignature::from_json(&entry.body).ok()?;
+        let value = check_signed_version(
+            id,
+            number,
+            stored.manifest.as_bytes(),
+            &signature,
+            &self.trusted_keys,
+        )
+        .ok()?;
+        Some((value, self.age(entry.fetched_at)))
+    }
+
+    /// A version's manifest: immutable, so a stored one is always used. With trusted keys only a
+    /// signed manifest that checks out is used.
     pub fn version(&self, id: &Id, number: VersionNumber) -> Result<Answer<Version>, LibraryError> {
+        if !self.trusted_keys.is_empty() {
+            if let Some((value, age)) = self.read_signed_version(id, number) {
+                return Ok(Answer {
+                    value,
+                    origin: Origin::Cache,
+                    age_secs: age,
+                    offline: self.is_offline(),
+                });
+            }
+            if self.is_offline() {
+                return Err(LibraryError::Offline);
+            }
+            let client = self.connected_client()?;
+            let signed = client.signed_version(id, number, &self.trusted_keys)?;
+            let key = signed_version_key(id, number);
+            if let Ok(manifest) = String::from_utf8(signed.manifest.clone()) {
+                let stored = StoredSignedVersion {
+                    key_id: signed.signature.key_id.clone(),
+                    signature: hex_lower(&signed.signature.signature),
+                    manifest,
+                };
+                if let Ok(bytes) = serde_json::to_vec(&stored) {
+                    let _ = self.cache.put_entry(&key, &bytes);
+                }
+            }
+            return Ok(Answer {
+                value: signed.version,
+                origin: Origin::Network,
+                age_secs: 0,
+                offline: false,
+            });
+        }
         let key = version_key(id, number);
         if let Some((value, age)) = self.read_entry::<Version>(&key) {
             return Ok(Answer {
