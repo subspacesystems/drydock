@@ -26,6 +26,8 @@ use drydock_kernel::units::{LengthFormat, Unit};
 use glam::{DMat4, DVec3};
 
 const IN: f64 = 0.0254;
+/// The top of the floor slab.
+const FLOOR: f64 = 0.10;
 
 fn add_material(model: &mut Model, log: &mut ModelEdit, name: &str, color: [f32; 4]) -> MaterialId {
     model.add_material(Material::new(name, color), log)
@@ -265,25 +267,26 @@ fn build_workshop(model: &mut Model, palette: &Palette, structure: TagId) -> Ins
         add_instance(model, body, def, DMat4::IDENTITY, name);
     };
 
-    // Floor slab, back wall and left wall.
+    // Floor slab, back wall and left wall. The walls stand on the slab and don't run into each
+    // other: faces in the same plane would flicker.
     piece(
         model,
         "Floor",
         DVec3::new(-2.0, -1.5, 0.0),
-        DVec3::new(2.0, 1.5, 0.10),
+        DVec3::new(2.0, 1.5, FLOOR),
         palette.stone,
     );
     piece(
         model,
         "Back Wall",
-        DVec3::new(-2.0, 1.38, 0.0),
+        DVec3::new(-2.0, 1.38, FLOOR),
         DVec3::new(2.0, 1.5, 2.3),
         palette.wall,
     );
     piece(
         model,
         "Left Wall",
-        DVec3::new(-2.0, -1.5, 0.0),
+        DVec3::new(-2.0, -1.5, FLOOR),
         DVec3::new(-1.88, 1.38, 2.3),
         palette.wall,
     );
@@ -292,21 +295,21 @@ fn build_workshop(model: &mut Model, palette: &Palette, structure: TagId) -> Ins
     piece(
         model,
         "Right Wall Front",
-        DVec3::new(1.88, -1.5, 0.0),
+        DVec3::new(1.88, -1.5, FLOOR),
         DVec3::new(2.0, -0.6, 2.3),
         palette.wall,
     );
     piece(
         model,
         "Right Wall Back",
-        DVec3::new(1.88, 0.4, 0.0),
+        DVec3::new(1.88, 0.4, FLOOR),
         DVec3::new(2.0, 1.38, 2.3),
         palette.wall,
     );
     piece(
         model,
         "Right Wall Below Window",
-        DVec3::new(1.88, -0.6, 0.0),
+        DVec3::new(1.88, -0.6, FLOOR),
         DVec3::new(2.0, 0.4, 0.95),
         palette.wall,
     );
@@ -329,14 +332,14 @@ fn build_workshop(model: &mut Model, palette: &Palette, structure: TagId) -> Ins
     piece(
         model,
         "Front Wall Left",
-        DVec3::new(-2.0, -1.5, 0.0),
+        DVec3::new(-1.88, -1.5, FLOOR),
         DVec3::new(-1.55, -1.38, 2.3),
         palette.wall,
     );
     piece(
         model,
         "Front Wall Right",
-        DVec3::new(-0.65, -1.5, 0.0),
+        DVec3::new(-0.65, -1.5, FLOOR),
         DVec3::new(-0.3, -1.38, 2.3),
         palette.wall,
     );
@@ -350,7 +353,7 @@ fn build_workshop(model: &mut Model, palette: &Palette, structure: TagId) -> Ins
     piece(
         model,
         "Door",
-        DVec3::new(-1.53, -1.49, 0.02),
+        DVec3::new(-1.53, -1.49, FLOOR),
         DVec3::new(-0.67, -1.44, 1.97),
         palette.door,
     );
