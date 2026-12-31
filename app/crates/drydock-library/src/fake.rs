@@ -19,7 +19,7 @@ use drydock_net::{Transport, TransportError};
 
 use crate::{
     BlobHash, CatalogPage, CategoryNode, CategoryTree, Handshake, Item, ItemResponse, ItemSummary,
-    Version,
+    PublicKey, Version,
 };
 
 /// One request the fake saw.
@@ -104,6 +104,14 @@ impl FakeServer {
     /// Answer that path and query with HTTP status `code`.
     pub fn set_status(&self, path_and_query: &str, code: u16) {
         self.lock().status.insert(path_and_query.to_owned(), code);
+    }
+
+    /// From now on answer `.../versions/{n}/signature` for every version, signing the manifest
+    /// bytes this server generates for it with the Ed25519 key made from `seed`. Calling it
+    /// again changes the key. Returns the public key. Without it those requests are 404.
+    pub fn sign_with(&self, seed: [u8; 32]) -> PublicKey {
+        let _ = seed;
+        unimplemented!("m21-library-signature")
     }
 
     /// While true every request fails with `TransportError::Offline`.

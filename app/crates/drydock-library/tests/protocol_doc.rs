@@ -86,3 +86,20 @@ fn informative_server_behavior_section() {
         "empty and absent mean the same thing",
     ]);
 }
+
+#[test]
+fn version_signatures() {
+    must_contain(&[
+        "`GET /v1/items/{id}/versions/{n}/signature`",
+        r#"{ "key_id": "<16 lowercase hex>", "signature": "<128 lowercase hex>" }"#,
+        "Ed25519",
+        "the first 16 hex digits of the SHA-256 of the 32 raw public key bytes",
+        "byte for byte, after any HTTP content decoding",
+        "before parsing it",
+        "The manifest nested in `GET /v1/items/{id}` is not signed",
+        "`max-age=300`",
+        "must not be cached as immutable",
+        "`no such item`, `no such version` or `not signed`",
+        "A library may be unsigned",
+    ]);
+}

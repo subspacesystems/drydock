@@ -817,6 +817,7 @@ version = "0.16.3"
 dependencies = [
  "drydock-kernel",
  "drydock-net",
+ "ed25519-dalek",
  "glam",
  "image",
  "serde",

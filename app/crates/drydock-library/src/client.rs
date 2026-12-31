@@ -10,7 +10,8 @@ use drydock_net::Transport;
 use crate::{
     API_VERSION, BlobHash, CatalogPage, CategoryTree, Handshake, Id, ItemResponse, Kind,
     LibraryError, MAX_BLOB_BYTES, MAX_CATALOG_LIMIT, MAX_ITEM_RESPONSE_BYTES, MAX_JSON_BYTES,
-    MAX_MANIFEST_BYTES, MAX_MOVES, Version, VersionNumber, check_blob_size,
+    MAX_MANIFEST_BYTES, MAX_MOVES, PublicKey, SignedVersion, Version, VersionNumber,
+    check_blob_size,
 };
 
 /// The filters of `GET /v1/catalog`. Empty strings and `None` are left out of the URL.
@@ -332,6 +333,18 @@ impl Client {
             ));
         }
         Ok(version)
+    }
+
+    /// The manifest and then its signature, checked against `keys` before the manifest is
+    /// parsed. A library without a signature for the version is `NotSigned`.
+    pub fn signed_version(
+        &self,
+        id: &Id,
+        number: VersionNumber,
+        keys: &[PublicKey],
+    ) -> Result<SignedVersion, LibraryError> {
+        let _ = (id, number, keys);
+        unimplemented!("m21-library-signature")
     }
 
     /// `GET /v1/blobs/{hash}`: the bytes, checked against `hash` (`HashMismatch`) and, when
