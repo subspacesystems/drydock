@@ -21,7 +21,8 @@ use drydock_kernel::model::{
 use drydock_kernel::stock_items::{Grain, StockItem, StockKind, stock_item_is_good};
 use drydock_library::cache::{Cache, CachedClient};
 use drydock_library::{
-    BlobHash, CategoryTree, Id, Kind, PublicKey, Version, check_texture_size, version_at_least,
+    BlobHash, CategoryTree, Id, Kind, LibraryError, PublicKey, Version, check_texture_size,
+    version_at_least,
 };
 use glam::DVec2;
 use serde_json::Value;
@@ -109,7 +110,11 @@ impl LibraryChoice {
     /// The keys this library's versions must be signed with: [`OFFICIAL_LIBRARY_KEYS`] for the
     /// official library, none (signatures not required) for any other.
     pub fn trusted_keys(&self) -> &'static [PublicKey] {
-        unimplemented!("m21-library-official-key")
+        if self.id == OFFICIAL_LIBRARY_ID {
+            OFFICIAL_LIBRARY_KEYS
+        } else {
+            &[]
+        }
     }
 }
 
@@ -120,8 +125,8 @@ pub fn library_client(
     app_version: &str,
     cache: Cache,
 ) -> CachedClient {
-    let _ = (choice, transport, app_version, cache);
-    unimplemented!("m21-library-official-key")
+    CachedClient::new(transport, &choice.url, app_version, cache)
+        .with_trusted_keys(choice.trusted_keys().to_vec())
 }
 
 /// One item a search found: what to show, and which version a later fetch gets.
@@ -354,6 +359,29 @@ fn profile_list(value: &Value, title: &str) -> Result<Vec<DVec2>, String> {
             Ok(DVec2::new(x, y))
         })
         .collect()
+}
+
+/// The message for a version the library's signature check refused, or `None` for other errors.
+fn refusal_message(title: &str, error: &LibraryError) -> Option<String> {
+    match error {
+        LibraryError::NotSigned => Some(format!(
+            "{title}: refused because the library has not signed it"
+        )),
+        LibraryError::UnknownKey(id) => Some(format!(
+            "{title}: refused because it is signed with a key this Drydock does not know ({id}); \
+             update Drydock and try again"
+        )),
+        LibraryError::BadSignature => Some(format!(
+            "{title}: refused because its signature does not match; it may have been changed"
+        )),
+        _ => None,
+    }
+}
+
+/// A failure reading a version: either its signature refusal message or any other error.
+enum VersionProblem {
+    Refused(String),
+    Other(String),
 }
 
 impl LibrarySource {
@@ -693,23 +721,47 @@ impl LibrarySource {
         title: &str,
         expected: Kind,
     ) -> Result<Version, String> {
-        let id = Id::new(item).map_err(|error| format!("{title}: {error}"))?;
+        self.read_version_problem(item, number, title, expected)
+            .map_err(|problem| match problem {
+                VersionProblem::Refused(message) | VersionProblem::Other(message) => message,
+            })
+    }
+
+    fn read_version_problem(
+        &self,
+        item: &str,
+        number: u32,
+        title: &str,
+        expected: Kind,
+    ) -> Result<Version, VersionProblem> {
+        let id =
+            Id::new(item).map_err(|error| VersionProblem::Other(format!("{title}: {error}")))?;
         let version = self
             .client
             .version(&id, number)
-            .map_err(|error| format!("{title}: {error}"))?
+            .map_err(|error| match refusal_message(title, &error) {
+                Some(message) => VersionProblem::Refused(message),
+                None => VersionProblem::Other(format!("{title}: {error}")),
+            })?
             .value;
         if version.kind != expected {
-            return Err(format!("{title}: not a {} item", expected.as_str()));
+            return Err(VersionProblem::Other(format!(
+                "{title}: not a {} item",
+                expected.as_str()
+            )));
         }
         if let Some(min_client) = &version.min_client {
             match version_at_least(&self.app_version, min_client) {
                 Some(true) => {}
                 Some(false) => {
-                    return Err(format!("{title}: needs Drydock {min_client} or newer"));
+                    return Err(VersionProblem::Other(format!(
+                        "{title}: needs Drydock {min_client} or newer"
+                    )));
                 }
                 None => {
-                    return Err(format!("{title}: the item's min_client is not a version"));
+                    return Err(VersionProblem::Other(format!(
+                        "{title}: the item's min_client is not a version"
+                    )));
                 }
             }
         }
@@ -1039,12 +1091,23 @@ impl LibrarySource {
             .map_err(|error| format!("{}: {error}", entry.title))?
             .value
             .item;
-        let version =
-            self.read_version(&entry.item, entry.version, &entry.title, entry.kind.clone())?;
-        Ok(ItemDetails {
-            description: item.description,
-            rows: item_rows(&entry.kind, &version.attributes),
-            refused: None,
-        })
+        match self.read_version_problem(
+            &entry.item,
+            entry.version,
+            &entry.title,
+            entry.kind.clone(),
+        ) {
+            Ok(version) => Ok(ItemDetails {
+                description: item.description,
+                rows: item_rows(&entry.kind, &version.attributes),
+                refused: None,
+            }),
+            Err(VersionProblem::Refused(refused)) => Ok(ItemDetails {
+                description: item.description,
+                rows: Vec::new(),
+                refused: Some(refused),
+            }),
+            Err(VersionProblem::Other(error)) => Err(error),
+        }
     }
 }
