@@ -9,11 +9,15 @@
 //! Changes are lengths in the coordinates of the body the part is placed in. The change is
 //! applied once: nothing about it is stored, and the new size is a plain number.
 
+use std::collections::HashSet;
+
 use glam::{DMat4, DVec3};
 
-use crate::board::{PartParams, board_shape};
+use crate::board::{PartParams, board_shape, params_match};
 use crate::geom::LINEAR_TOL;
-use crate::model::{BodyId, FaceMaterials, InstanceId, Model, ModelEdit, ModelError, ModelRecord};
+use crate::model::{
+    BodyId, DefinitionId, FaceMaterials, InstanceId, Model, ModelEdit, ModelError, ModelRecord,
+};
 use crate::stock_items::StockRecord;
 
 fn axis_index(axis: PartAxis) -> usize {
@@ -23,7 +27,7 @@ fn axis_index(axis: PartAxis) -> usize {
     }
 }
 
-fn column(transform: DMat4, index: usize) -> DVec3 {
+pub(crate) fn column(transform: DMat4, index: usize) -> DVec3 {
     match index {
         0 => transform.x_axis.truncate(),
         1 => transform.y_axis.truncate(),
@@ -31,7 +35,7 @@ fn column(transform: DMat4, index: usize) -> DVec3 {
     }
 }
 
-fn set_column(transform: &mut DMat4, index: usize, value: DVec3) {
+pub(crate) fn set_column(transform: &mut DMat4, index: usize, value: DVec3) {
     let value = value.extend(0.0);
     match index {
         0 => transform.x_axis = value,
@@ -40,7 +44,7 @@ fn set_column(transform: &mut DMat4, index: usize, value: DVec3) {
     }
 }
 
-fn stretch(axis_column: DVec3) -> (f64, DVec3) {
+pub(crate) fn stretch(axis_column: DVec3) -> (f64, DVec3) {
     let length = axis_column.length();
     let stretch = if (length - 1.0).abs() <= 1e-9 {
         1.0
@@ -55,7 +59,7 @@ fn stretch(axis_column: DVec3) -> (f64, DVec3) {
     (stretch, unit)
 }
 
-fn with_axis_length(params: &PartParams, axis: PartAxis, length: f64) -> PartParams {
+pub(crate) fn with_axis_length(params: &PartParams, axis: PartAxis, length: f64) -> PartParams {
     let mut params = params.clone();
     match (&mut params, axis) {
         (PartParams::Board(board), PartAxis::Length) => board.length = length,
@@ -198,6 +202,233 @@ impl Model {
         Ok((new_params, transform))
     }
 
+    /// Give each instance its new values without touching transforms: the definition rules of
+    /// `resize_part` and `resize_parts`. Requests must not list an instance twice. Appends the
+    /// changes to `log`; on error nothing is rolled back here, the caller does that.
+    pub(crate) fn set_parts_params(
+        &mut self,
+        requests: &[(InstanceId, PartParams)],
+        log: &mut ModelEdit,
+    ) -> Result<(), ModelError> {
+        struct Unit {
+            definition: DefinitionId,
+            new_params: PartParams,
+            instances: Vec<InstanceId>,
+        }
+        let mut units: Vec<Unit> = Vec::new();
+        for (instance, new_params) in requests {
+            let Some(location) = self.instance_location(*instance) else {
+                return Err(ModelError::UnknownInstance(*instance));
+            };
+            let definition = self
+                .body(location)
+                .and_then(|body| body.instance(*instance))
+                .map(|placed| placed.definition)
+                .ok_or(ModelError::UnknownInstance(*instance))?;
+            if let Some(unit) = units.iter_mut().find(|unit| {
+                unit.definition == definition && params_match(&unit.new_params, new_params)
+            }) {
+                unit.instances.push(*instance);
+            } else {
+                units.push(Unit {
+                    definition,
+                    new_params: new_params.clone(),
+                    instances: vec![*instance],
+                });
+            }
+        }
+
+        let mut done = vec![false; units.len()];
+        let mut local = ModelEdit::new();
+        let outcome = (|| -> Result<(), ModelError> {
+            while done.iter().any(|&d| !d) {
+                let mut chosen = None;
+                for (index, unit) in units.iter().enumerate() {
+                    if done[index] {
+                        continue;
+                    }
+                    let first_instance = unit.instances[0];
+                    let current_definition = self
+                        .instance_location(first_instance)
+                        .and_then(|location| {
+                            self.body(location)
+                                .and_then(|body| body.instance(first_instance))
+                                .map(|placed| placed.definition)
+                        })
+                        .unwrap_or(unit.definition);
+                    let waits = units.iter().enumerate().any(|(other_index, other)| {
+                        if other_index == index || done[other_index] {
+                            return false;
+                        }
+                        let other_instance = other.instances[0];
+                        let Some(other_location) = self.instance_location(other_instance) else {
+                            return false;
+                        };
+                        let Some(other_definition) = self
+                            .body(other_location)
+                            .and_then(|body| body.instance(other_instance))
+                            .map(|placed| placed.definition)
+                        else {
+                            return false;
+                        };
+                        if other_definition == current_definition {
+                            return false;
+                        }
+                        self.board_params(other_definition)
+                            .is_some_and(|present| params_match(present, &unit.new_params))
+                    });
+                    if !waits {
+                        chosen = Some(index);
+                        break;
+                    }
+                }
+                let index = chosen
+                    .unwrap_or_else(|| done.iter().position(|&d| !d).expect("an undone unit"));
+                let unit = &units[index];
+                let first_instance = unit.instances[0];
+                let location = self
+                    .instance_location(first_instance)
+                    .ok_or(ModelError::UnknownInstance(first_instance))?;
+                let definition = self
+                    .body(location)
+                    .and_then(|body| body.instance(first_instance))
+                    .map(|placed| placed.definition)
+                    .ok_or(ModelError::UnknownInstance(first_instance))?;
+                let all_in_unit = {
+                    let instances = self.instances_of(definition);
+                    let ids: HashSet<InstanceId> = instances.iter().map(|&(_, id)| id).collect();
+                    ids.len() == unit.instances.len()
+                        && unit.instances.iter().all(|instance| ids.contains(instance))
+                };
+                let old_params = self
+                    .board_params(definition)
+                    .ok_or(ModelError::NotBoard(definition))?
+                    .clone();
+                let profile = self
+                    .stock_item(old_params.stock())
+                    .and_then(|item| item.profile.clone());
+                let untouched = self.board_shape_is_untouched(definition, profile.as_deref());
+                let existing = self.find_board_definition(&unit.new_params);
+                if all_in_unit && untouched && existing.is_none() {
+                    let new_params = unit.new_params.clone();
+                    let new_size = self.board_size(&new_params)?;
+                    let corners = {
+                        let item = self
+                            .stock_item(new_params.stock())
+                            .ok_or(ModelError::MissingStock(new_params.stock()))?;
+                        board_shape(new_size, &new_params, item).0
+                    };
+                    let record = ModelRecord::Stock(StockRecord::SetBoard {
+                        definition,
+                        from: Some(old_params),
+                        to: Some(new_params),
+                    });
+                    self.apply(&record)?;
+                    local.records.push(record);
+                    self.move_board_corners(definition, corners, &mut local)?;
+                } else {
+                    for &instance in &unit.instances {
+                        self.set_part_params_one(instance, &unit.new_params, &mut local)?;
+                    }
+                }
+                done[index] = true;
+            }
+            Ok(())
+        })();
+        match outcome {
+            Ok(()) => {
+                log.records.extend(local.records);
+                Ok(())
+            }
+            Err(error) => {
+                let _ = self.apply_edit(&local.inverse());
+                Err(error)
+            }
+        }
+    }
+
+    fn set_part_params_one(
+        &mut self,
+        instance: InstanceId,
+        requested: &PartParams,
+        local: &mut ModelEdit,
+    ) -> Result<(), ModelError> {
+        let location = self
+            .instance_location(instance)
+            .ok_or(ModelError::UnknownInstance(instance))?;
+        let placed = self
+            .body(location)
+            .and_then(|body| body.instance(instance))
+            .cloned()
+            .ok_or(ModelError::UnknownInstance(instance))?;
+        let definition = placed.definition;
+        let old_params = self
+            .board_params(definition)
+            .ok_or(ModelError::NotBoard(definition))?
+            .clone();
+        let profile = self
+            .stock_item(old_params.stock())
+            .and_then(|item| item.profile.clone());
+        let untouched = self.board_shape_is_untouched(definition, profile.as_deref());
+        let existing = self.find_board_definition(requested);
+        let only_instance = self.instances_of(definition).len() == 1;
+        if existing.is_some() {
+            self.set_board_params(instance, requested, local)?;
+        } else if only_instance && untouched {
+            let new_size = self.board_size(requested)?;
+            let corners = {
+                let item = self
+                    .stock_item(requested.stock())
+                    .expect("stock checked by resized_part");
+                board_shape(new_size, requested, item).0
+            };
+            let record = ModelRecord::Stock(StockRecord::SetBoard {
+                definition,
+                from: Some(old_params.clone()),
+                to: Some(requested.clone()),
+            });
+            self.apply(&record)?;
+            local.records.push(record);
+            self.move_board_corners(definition, corners, local)?;
+        } else {
+            let old_materials = if untouched {
+                let body = BodyId::Definition(definition);
+                self.body(body)
+                    .map(|body| {
+                        body.geometry()
+                            .faces()
+                            .map(|(face, _)| body.face_materials(face))
+                            .collect::<Vec<FaceMaterials>>()
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            self.set_board_params(instance, requested, local)?;
+            let new_definition = self
+                .body(location)
+                .and_then(|body| body.instance(instance))
+                .map(|instance| instance.definition)
+                .ok_or(ModelError::UnknownInstance(instance))?;
+            if untouched {
+                let new_body = BodyId::Definition(new_definition);
+                let new_faces: Vec<_> = self
+                    .body(new_body)
+                    .ok_or(ModelError::MissingBody(new_body))?
+                    .geometry()
+                    .faces()
+                    .map(|(face, _)| face)
+                    .collect();
+                for (materials, face) in old_materials.into_iter().zip(new_faces) {
+                    if materials != FaceMaterials::default() {
+                        self.set_face_materials(new_body, face, materials, local)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Resize one placed part: only this instance changes, its stored length or width with it.
     /// Appends nothing when the change is at most `geom::LINEAR_TOL` either way. Which
     /// definition it gets, and what happens to paint: see the spec. Errors (nothing changes):
@@ -220,80 +451,25 @@ impl Model {
             .and_then(|body| body.instance(instance))
             .cloned()
             .ok_or(ModelError::UnknownInstance(instance))?;
-        let definition = placed.definition;
         let old_params = self
-            .board_params(definition)
-            .ok_or(ModelError::NotBoard(definition))?
+            .board_params(placed.definition)
+            .ok_or(ModelError::NotBoard(placed.definition))?
             .clone();
         let old_size = self.board_size(&old_params)?;
-        let profile = self
-            .stock_item(old_params.stock())
-            .and_then(|item| item.profile.clone());
-        let untouched = self.board_shape_is_untouched(definition, profile.as_deref());
-        let existing = self.find_board_definition(&requested);
-        let only_instance = self.instances_of(definition).len() == 1;
         let mut local = ModelEdit::new();
         let outcome = (|| -> Result<(), ModelError> {
-            let final_definition = if let Some(target) = existing {
-                self.set_board_params(instance, &requested, &mut local)?;
-                target
-            } else if only_instance && untouched {
-                let new_size = self.board_size(&requested)?;
-                let corners = {
-                    let item = self
-                        .stock_item(requested.stock())
-                        .expect("stock checked by resized_part");
-                    board_shape(new_size, &requested, item).0
-                };
-                let record = ModelRecord::Stock(StockRecord::SetBoard {
-                    definition,
-                    from: Some(old_params.clone()),
-                    to: Some(requested.clone()),
-                });
-                self.apply(&record)?;
-                local.records.push(record);
-                self.move_board_corners(definition, corners, &mut local)?;
-                definition
-            } else {
-                let old_materials = if untouched {
-                    let body = BodyId::Definition(definition);
-                    self.body(body)
-                        .map(|body| {
-                            body.geometry()
-                                .faces()
-                                .map(|(face, _)| body.face_materials(face))
-                                .collect::<Vec<FaceMaterials>>()
-                        })
-                        .unwrap_or_default()
-                } else {
-                    Vec::new()
-                };
-                self.set_board_params(instance, &requested, &mut local)?;
-                let new_definition = self
-                    .body(location)
-                    .and_then(|body| body.instance(instance))
-                    .map(|instance| instance.definition)
-                    .ok_or(ModelError::UnknownInstance(instance))?;
-                if untouched {
-                    let new_body = BodyId::Definition(new_definition);
-                    let new_faces: Vec<_> = self
-                        .body(new_body)
-                        .ok_or(ModelError::MissingBody(new_body))?
-                        .geometry()
-                        .faces()
-                        .map(|(face, _)| face)
-                        .collect();
-                    for (materials, face) in old_materials.into_iter().zip(new_faces) {
-                        if materials != FaceMaterials::default() {
-                            self.set_face_materials(new_body, face, materials, &mut local)?;
-                        }
-                    }
-                }
-                new_definition
-            };
+            self.set_parts_params(&[(instance, requested)], &mut local)?;
+            let location = self
+                .instance_location(instance)
+                .ok_or(ModelError::UnknownInstance(instance))?;
+            let placed_now = self
+                .body(location)
+                .and_then(|body| body.instance(instance))
+                .cloned()
+                .ok_or(ModelError::UnknownInstance(instance))?;
             let final_params = self
-                .board_params(final_definition)
-                .ok_or(ModelError::NotBoard(final_definition))?
+                .board_params(placed_now.definition)
+                .ok_or(ModelError::NotBoard(placed_now.definition))?
                 .clone();
             let final_size = self.board_size(&final_params)?;
             let final_transform = resized_transform(
@@ -303,12 +479,8 @@ impl Model {
                 resize.axis,
                 resize.hold,
             );
-            if final_transform != placed.transform {
-                let mut updated = self
-                    .body(location)
-                    .and_then(|body| body.instance(instance))
-                    .cloned()
-                    .ok_or(ModelError::UnknownInstance(instance))?;
+            if final_transform != placed_now.transform {
+                let mut updated = placed_now;
                 updated.transform = final_transform;
                 self.set_instance(location, instance, updated, &mut local)?;
             }
