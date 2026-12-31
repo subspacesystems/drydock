@@ -198,6 +198,8 @@ mod t_editor_texture_turn;
 mod t_entity_info;
 #[path = "entity_info_tag_width.rs"]
 mod t_entity_info_tag_width;
+#[path = "example_model.rs"]
+mod t_example_model;
 #[path = "eyedropper.rs"]
 mod t_eyedropper;
 #[path = "eyedropper_2.rs"]
