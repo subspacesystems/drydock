@@ -19,9 +19,9 @@ use drydock_kernel::model::{
     DefinitionId, Material, MaterialId, Model, ModelEdit, Texture, TextureBlob,
 };
 use drydock_kernel::stock_items::{Grain, StockItem, StockKind, stock_item_is_good};
-use drydock_library::cache::CachedClient;
+use drydock_library::cache::{Cache, CachedClient};
 use drydock_library::{
-    BlobHash, CategoryTree, Id, Kind, Version, check_texture_size, version_at_least,
+    BlobHash, CategoryTree, Id, Kind, PublicKey, Version, check_texture_size, version_at_least,
 };
 use glam::DVec2;
 use serde_json::Value;
@@ -35,6 +35,13 @@ pub const OFFICIAL_LIBRARY_ID: &str = "official";
 /// The official library's address (the root the handshake `GET {root}/v1` goes to). The one
 /// place this URL is written; tests use the fake server and never this value.
 pub const OFFICIAL_LIBRARY_URL: &str = "https://drydock-library.subspacesystems.com";
+
+/// The public keys the official library signs version manifests with, found by key id. A new key
+/// is added here, and released, before the library switches to it.
+pub const OFFICIAL_LIBRARY_KEYS: &[PublicKey] = &[PublicKey::new([
+    0x0a, 0xdc, 0x6b, 0x58, 0xb9, 0x75, 0xfc, 0x1e, 0x9b, 0xdd, 0xf8, 0x12, 0x2e, 0xc9, 0x4c, 0xe6,
+    0x37, 0x38, 0x65, 0xd3, 0xed, 0x4c, 0x97, 0x9d, 0xb9, 0x2c, 0x61, 0x5c, 0xf0, 0xdb, 0xef, 0x4f,
+])];
 
 /// Most catalog pages [`LibrarySource::entries`] reads for one search; more results are cut off.
 pub const MAX_LIST_PAGES: usize = 20;
@@ -96,6 +103,25 @@ pub fn choose_library(env_url: Option<&str>) -> LibraryChoice {
             allow_http: true,
         }
     }
+}
+
+impl LibraryChoice {
+    /// The keys this library's versions must be signed with: [`OFFICIAL_LIBRARY_KEYS`] for the
+    /// official library, none (signatures not required) for any other.
+    pub fn trusted_keys(&self) -> &'static [PublicKey] {
+        unimplemented!("m21-library-official-key")
+    }
+}
+
+/// The cached client for `choice`, requiring its [`LibraryChoice::trusted_keys`].
+pub fn library_client(
+    choice: &LibraryChoice,
+    transport: Arc<dyn drydock_net::Transport>,
+    app_version: &str,
+    cache: Cache,
+) -> CachedClient {
+    let _ = (choice, transport, app_version, cache);
+    unimplemented!("m21-library-official-key")
 }
 
 /// One item a search found: what to show, and which version a later fetch gets.
@@ -872,6 +898,9 @@ pub struct ItemDetails {
     pub description: String,
     /// Label and value, in display order; see [`item_rows`].
     pub rows: Vec<(String, String)>,
+    /// Why the selected version is refused (its signature), in the words the window shows;
+    /// `rows` is then empty. `None` when the version may be installed.
+    pub refused: Option<String>,
 }
 
 /// A length in meters as text: 1 m or more as meters with at most 2 decimals (`2.44 m`, `3 m`),
@@ -1015,6 +1044,7 @@ impl LibrarySource {
         Ok(ItemDetails {
             description: item.description,
             rows: item_rows(&entry.kind, &version.attributes),
+            refused: None,
         })
     }
 }
