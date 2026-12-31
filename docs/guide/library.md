@@ -1,6 +1,7 @@
 # Library
 
 The Library window brings ready-made items into your model. Open it from **File > Library** or **Tools > Library**, press `Ctrl+Shift+L` (`⌘⇧L` on a Mac), or click the Library button at the end of the Camera toolbar.
+The Materials, Components and Stock windows each have a Browse the Library... button that opens it on the matching tab.
 It has three kinds of item, one per tab: Components are whole ready-made models, Materials are
 colors and textures, and Stock is the boards and sheets your parts are cut from; trim items come
 with their profile. The items come from the official library, which is run by Drydock's
