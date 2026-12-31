@@ -4,7 +4,8 @@ Stock is the lumber and sheet goods your parts are cut from. A model can hold a 
 
 ## The Stock window
 
-Open the window with Tools > Stock. The table lists every item by name, with its type, sizes, grain, material and how many parts use it. Add Board... opens a form for a board item: give it a name, a nominal trade size, its thickness and width, and any standard lengths you can buy. A board with no lengths listed means any length. Add Sheet... opens a form for a sheet item: its thickness, sheet length and width. Both forms also set the grain direction and a default material, and every change you save is one undo step.
+Open the window with Tools > Stock. Browse the Library... at the top opens the Library on its
+Stock section, where items can be added to the model. The table lists every item by name, with its type, sizes, grain, material and how many parts use it. Add Board... opens a form for a board item: give it a name, a nominal trade size, its thickness and width, and any standard lengths you can buy. A board with no lengths listed means any length. Add Sheet... opens a form for a sheet item: its thickness, sheet length and width. Both forms also set the grain direction and a default material, and every change you save is one undo step.
 
 Pick a row to select an item. Edit... changes the selected item and Remove deletes it. Removing an item also clears "made from" on the parts that used it, and one undo brings both the item and those links back.
 

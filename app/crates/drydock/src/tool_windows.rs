@@ -126,7 +126,7 @@ pub struct StockWindowResult {
 }
 
 /// The Stock window, when open, with its event applied through the editor. It closes when
-/// there is no model. True when the model changed.
+/// there is no model. What the frame asks of the app.
 pub fn stock_window(
     ctx: &egui::Context,
     dialog: &mut StockDialog,
@@ -143,6 +143,13 @@ pub fn stock_window(
     let event = stock_ui::stock_window(ctx, dialog, model);
     if event == StockEvent::None {
         return StockWindowResult::default();
+    }
+    if event == StockEvent::BrowseLibrary {
+        // It adds no undo step and leaves the model alone, with or without an editor.
+        return StockWindowResult {
+            changed: false,
+            browse_library: true,
+        };
     }
     let mut changed = false;
     if let Some(editor) = editor {
