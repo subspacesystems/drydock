@@ -463,6 +463,13 @@ impl CachedClient {
         }
     }
 
+    /// Requires every version manifest to be signed by one of `keys`
+    /// (`docs/specs/m21-library-signed-cache.md`). An empty list requires no signature.
+    pub fn with_trusted_keys(self, keys: Vec<crate::PublicKey>) -> CachedClient {
+        let _ = keys;
+        unimplemented!("m21-library-signed-cache")
+    }
+
     pub fn cache(&self) -> &Cache {
         &self.cache
     }
