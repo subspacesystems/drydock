@@ -722,8 +722,9 @@ On a board the Scale tool offers only its length, on a panel its length and widt
 | `m21-stock-scale-stale` | Parts already scaled by hand show their real size in Entity Info, and editing it gives that size; scaling inside a board and Flip inside it ask before making it freeform | `m21-stock-scale-box`, `m21-stock-scale-many` |
 | `m22-stock-library-button` | The Stock window has a "Browse the Library..." button, like Materials and Components, that opens the Library on its Stock tab (#97); guide | |
 | `m22-menu-split` | A new Make menu (before Help) takes Stock, Cut List, Print Setup, Fit Check and Grow/Shrink by Clearance from Tools; Tools drops its Library entry (File keeps it) and lists only what is used in the 3D view (#98); the macOS menu bar, guide and README follow | |
+| `m22-new-defaults` | A first start shows Entity Info (collapsed), Materials, Components and Tags; new models have shadows on; saved panel layouts and existing files keep their own settings (#99); guide and README | |
 
-**Done when:** all rows are merged, and in the real window a board, a panel and several boards with aligned ends are resized by dragging to a line and by typing, and boards with unaligned ends are box-scaled, with Entity Info and the cut list showing the new sizes each time; the Stock window's "Browse the Library..." button opens the Library on Stock; every item moved to the Make menu works from there.
+**Done when:** all rows are merged, and in the real window a board, a panel and several boards with aligned ends are resized by dragging to a line and by typing, and boards with unaligned ends are box-scaled, with Entity Info and the cut list showing the new sizes each time; the Stock window's "Browse the Library..." button opens the Library on Stock; every item moved to the Make menu works from there; a first start shows the four panels, Entity Info collapsed, and a new model has shadows on.
 
 ## M23: Snapping
 
