@@ -696,6 +696,63 @@ impl Model {
         }
     }
 
+    /// Whether a board or panel definition's body still has as many vertices, edges and faces
+    /// as its values make, from stock with this `profile` (`None`: a box). Its vertices and
+    /// faces, in id order, are then in `board_shape`'s order.
+    pub(crate) fn board_shape_is_untouched(
+        &self,
+        definition: DefinitionId,
+        profile: Option<&[DVec2]>,
+    ) -> bool {
+        let expected = match profile {
+            Some(profile) => {
+                let n = profile.len();
+                (2 * n, 3 * n, n + 2)
+            }
+            None => (8, 12, 6),
+        };
+        self.body(BodyId::Definition(definition))
+            .is_some_and(|body| {
+                let geometry = body.geometry();
+                (
+                    geometry.vertex_count(),
+                    geometry.edge_count(),
+                    geometry.face_count(),
+                ) == expected
+            })
+    }
+
+    /// Move an untouched definition's vertices, in id order, to `corners` (`board_shape`'s for
+    /// a shape of the same kind). Ids and face materials stay; nothing is appended when no
+    /// vertex moves.
+    pub(crate) fn move_board_corners(
+        &mut self,
+        definition: DefinitionId,
+        corners: Vec<DVec3>,
+        log: &mut ModelEdit,
+    ) -> Result<(), ModelError> {
+        let body = BodyId::Definition(definition);
+        let moves: Vec<(VertexId, DVec3)> = self
+            .body(body)
+            .ok_or(ModelError::MissingBody(body))?
+            .geometry()
+            .vertices()
+            .zip(corners)
+            .filter(|((_, vertex), corner)| vertex.position != *corner)
+            .map(|((id, _), corner)| (id, corner))
+            .collect();
+        if moves.is_empty() {
+            return Ok(());
+        }
+        self.edit_geometry(body, log, |ctx, edit| -> Result<(), TopoError> {
+            for (id, position) in moves {
+                ctx.set_vertex_position(id, position, edit)?;
+            }
+            Ok(())
+        })?
+        .map_err(ModelError::Topo)
+    }
+
     /// Delete a board or panel definition's geometry and face materials, keeping its body,
     /// instances and guides.
     pub(crate) fn delete_board_geometry(
