@@ -26,7 +26,7 @@ A material is only a look: it has no Board or Sheet setting, so one material can
 
 ## Cut layout
 
-Press Cut layout... in the Cut List window to open the Cut layout window. It shows the cut list as a diagram of every board and sheet, with the parts drawn to scale on each one, what to buy for every stock item, how much of the stock is waste (`Waste: N%`), and the parts that have no place under `Not placed`. A board item sold in lengths says how many boards to buy and at what length; a board item with no lengths says the total length to buy; a sheet item lists each sheet size and how many to buy.
+Press Cut layout... in the Cut List window to open the Cut layout window. The Cut layout window stays above the Cut List and closes with it. It shows the cut list as a diagram of every board and sheet, with the parts drawn to scale on each one, what to buy for every stock item, how much of the stock is waste (`Waste: N%`), and the parts that have no place under `Not placed`. A board item sold in lengths says how many boards to buy and at what length; a board item with no lengths says the total length to buy; a sheet item lists each sheet size and how many to buy.
 
 Boards are only crosscut: parts sit along the board's length, one after another. Sheets use edge-to-edge cuts: parts are packed into rectangles on the sheet and follow its grain; a panel's longer side counts as its grain direction. Parts that cannot be placed are listed with a reason: no stock item, thicker than its stock, only fits across the grain, no room after the edge trim, or bigger than its stock.
 

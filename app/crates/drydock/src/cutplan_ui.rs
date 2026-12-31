@@ -465,7 +465,7 @@ fn layout_contents(ui: &mut egui::Ui, view: &LayoutView) {
     }
 }
 
-/// The window titled "Cut layout" while `dialog.open`: the two boxes and `view`. A box that
+/// The window titled "Cut Layout" while `dialog.open`: the two boxes and `view`. A box that
 /// changes `dialog.settings` also saves them to `dialog.file`.
 pub fn cut_layout_window(
     ctx: &egui::Context,
@@ -473,6 +473,7 @@ pub fn cut_layout_window(
     format: LengthFormat,
     view: &LayoutView,
 ) {
+    egui_winit::mark_popup_parent(ctx, "Cut Layout", "Cut List");
     let CutLayoutDialog {
         save_clicked,
         open,
@@ -483,7 +484,7 @@ pub fn cut_layout_window(
     dialog::dialog_window_fit_width(
         ctx,
         &DialogWindow {
-            title: "Cut layout",
+            title: "Cut Layout",
             size: egui::vec2(640.0, 480.0),
         },
         open,
