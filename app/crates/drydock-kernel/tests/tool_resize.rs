@@ -205,18 +205,8 @@ fn a_panel_offers_both_ends_of_its_length_and_width() {
 }
 
 #[test]
-fn anything_but_one_part_offers_no_ends() {
+fn nothing_or_anything_that_isnt_a_part_offers_no_ends() {
     let mut w = World::board();
-    let stock = w.params().stock();
-    let other = w
-        .model
-        .add_board(
-            BodyId::Root,
-            &BoardParams::new(stock, 1.0).into(),
-            DMat4::from_translation(v(0.0, 1.0, 0.0)),
-            &mut ModelEdit::new(),
-        )
-        .unwrap();
     let mut target = Target {
         model: &mut w.model,
         body: BodyId::Root,
@@ -228,13 +218,6 @@ fn anything_but_one_part_offers_no_ends() {
     assert!(grips(&w.model, &[]).is_empty());
     assert!(grips(&w.model, &[Entity::Edge(edge)]).is_empty());
     assert!(grips(&w.model, &[Entity::Instance(w.part), Entity::Edge(edge)]).is_empty());
-    assert!(
-        grips(
-            &w.model,
-            &[Entity::Instance(w.part), Entity::Instance(other)]
-        )
-        .is_empty()
-    );
 }
 
 #[test]

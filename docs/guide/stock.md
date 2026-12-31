@@ -61,4 +61,6 @@ Select one board or panel and choose the Scale tool. Instead of the box, a board
 
 Type a length and press `Enter` to add or take off that amount instead of using the pointer; for example type `1.5` to add an inch and a half, or a negative number to go the other way. With `Ctrl` the part resizes about its centre, so both ends move and the amount you type is the total change. A panel can't be longer or wider than its sheet.
 
+Select several boards or panels and the Scale tool shows a handle on each side where all their ends line up. Dragging a handle or typing an amount changes each part by the same amount, and the other ends stay where they are. If the ends don't line up, or something else is selected too, you get the usual box.
+
 Entity Info and the Cut List follow the stored resize, so the new size is the same everywhere.
