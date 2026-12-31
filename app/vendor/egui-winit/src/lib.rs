@@ -1975,14 +1975,18 @@ pub fn create_window(
 
     // Local patch (Drydock, PATCHES.md): the first window made for a context is the root
     // viewport's (eframe creates it first); every later one is a dialog or tool window that
-    // names the root window as its transient parent. A window whose title was marked with
-    // `mark_modal_title` is also modal, and one whose title was marked with `mark_popup_title`
-    // is a pop-up (the root viewport is never either).
+    // names the root window as its transient parent, unless its title was marked with
+    // `mark_popup_parent`, in which case it names the marked parent's window. A window whose
+    // title was marked with `mark_modal_title` is also modal, and one whose title was marked
+    // with `mark_popup_title` is a pop-up (the root viewport is never either); a marked parent
+    // does not make a window a pop-up or modal by itself.
     let root = root_window_id(egui_ctx);
     let title = viewport_builder.title.as_deref();
     let modal = root.is_some() && title.is_some_and(|title| is_modal_title(egui_ctx, title));
     let popup = root.is_some() && title.is_some_and(|title| is_popup_title(egui_ctx, title));
-    let transient_parent = if popup {
+    let marked_parent = root.is_some()
+        && title.is_some_and(|title| popup_parent_title(egui_ctx, title).is_some());
+    let transient_parent = if root.is_some() && (popup || marked_parent) {
         title.and_then(|title| popup_transient_parent(egui_ctx, title))
     } else {
         root
@@ -2000,11 +2004,8 @@ pub fn create_window(
     if root.is_none() {
         let id = u64::from(window.id());
         egui_ctx.data_mut(|data| data.insert_temp(root_window_key(), id));
-    }
-    if popup {
-        if let Some(title) = title {
-            register_popup_window(egui_ctx, title, window.id());
-        }
+    } else if let Some(title) = title {
+        register_popup_window(egui_ctx, title, window.id());
     }
     apply_viewport_builder_to_window(egui_ctx, &window, viewport_builder);
     Ok(window)
@@ -2016,7 +2017,8 @@ fn root_window_key() -> egui::Id {
 }
 
 /// Local patch (Drydock, PATCHES.md): the first window [`create_window`] made for this context,
-/// which is the root viewport's window; later windows name it as their transient parent.
+/// which is the root viewport's window; later windows name it as their transient parent unless
+/// their title has a marked parent.
 pub fn root_window_id(egui_ctx: &egui::Context) -> Option<winit::window::WindowId> {
     egui_ctx
         .data(|data| data.get_temp::<u64>(root_window_key()))
@@ -2090,10 +2092,10 @@ fn popup_windows_key() -> egui::Id {
     egui::Id::new("egui_winit_popup_windows")
 }
 
-/// Local patch (Drydock, PATCHES.md): the pop-up titled `title` is a child of the pop-up titled
-/// `parent_title` (a submenu of its menu). Call it before the viewport is first shown, like
-/// [`mark_popup_title`]. [`create_window`] then names the parent's window as the transient
-/// parent instead of the root window, as Wayland requires of a grabbing pop-up.
+/// Local patch (Drydock, PATCHES.md): the non-root window titled `title` is a child of the
+/// window titled `parent_title` (a submenu of its menu, or a dialog above another dialog). Call
+/// it before the viewport is first shown, like [`mark_popup_title`]. [`create_window`] then
+/// names the parent's window as the transient parent instead of the root window.
 pub fn mark_popup_parent(egui_ctx: &egui::Context, title: &str, parent_title: &str) {
     egui_ctx.data_mut(|data| {
         let parents = data.get_temp_mut_or_default::<Vec<(String, String)>>(popup_parents_key());
@@ -2118,9 +2120,9 @@ pub fn popup_parent_title(egui_ctx: &egui::Context, title: &str) -> Option<Strin
     })
 }
 
-/// Local patch (Drydock, PATCHES.md): remembers that the window `id` is the pop-up titled
-/// `title` ([`create_window`] does this for every pop-up it makes; a later window with the same
-/// title replaces the entry).
+/// Local patch (Drydock, PATCHES.md): remembers that the window `id` is titled `title`
+/// ([`create_window`] does this for every titled non-root window it makes; a later window with
+/// the same title replaces the entry).
 pub fn register_popup_window(egui_ctx: &egui::Context, title: &str, id: winit::window::WindowId) {
     let id = u64::from(id);
     egui_ctx.data_mut(|data| {

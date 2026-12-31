@@ -490,6 +490,7 @@ pub fn cut_layout_window(
     format: LengthFormat,
     view: &LayoutView,
 ) {
+    egui_winit::mark_popup_parent(ctx, "Cut Layout", "Cut List");
     let CutLayoutDialog {
         save_clicked,
         open,

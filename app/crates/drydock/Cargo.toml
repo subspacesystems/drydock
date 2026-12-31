@@ -70,6 +70,9 @@ name = "it"
 path = "tests/it.rs"
 
 [[test]]
+name = "cutlayout_on_top_x11"
+
+[[test]]
 name = "dialog_app_id_x11"
 
 [[test]]

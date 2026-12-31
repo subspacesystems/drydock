@@ -72,7 +72,11 @@ impl App {
         match event {
             CutListEvent::None => {}
             CutListEvent::SaveCsv => self.open_csv_save_dialog(),
-            CutListEvent::CutLayout => self.cut_layout.open = model.is_some(),
+            CutListEvent::CutLayout => {
+                if model.is_some() {
+                    tool_windows::open_cut_layout(ctx, &mut self.cut_layout);
+                }
+            }
         }
     }
 
@@ -82,6 +86,7 @@ impl App {
             .as_ref()
             .and_then(|document| document.kernel.as_ref());
         let selection_only = self.cut_list.selection_only;
+        tool_windows::cut_layout_follows_cut_list(&self.cut_list, &mut self.cut_layout);
         tool_windows::cut_layout_window(
             ctx,
             &mut self.cut_layout,
