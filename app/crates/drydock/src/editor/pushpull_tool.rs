@@ -6,7 +6,7 @@ use drydock_kernel::pushpull::push_pull;
 
 /// The parameter along `start + t·n` of the point closest to the ray `origin + u·dir`.
 /// `None` when the line and the ray are parallel.
-fn closest_on_line(start: DVec3, n: DVec3, origin: DVec3, dir: DVec3) -> Option<f64> {
+pub(super) fn closest_on_line(start: DVec3, n: DVec3, origin: DVec3, dir: DVec3) -> Option<f64> {
     let w = start - origin;
     let b = n.dot(dir);
     let denom = 1.0 - b * b;

@@ -43,7 +43,7 @@ impl Editor {
     /// Flip the selection about the plane through the centre of its bounding box that is
     /// perpendicular to axis `axis` (0 red, 1 green, 2 blue). True when the model changed.
     pub fn flip(&mut self, axis: usize, model: &mut Model) -> bool {
-        if axis >= 3 || self.scale.stage() == ScaleStage::Drag {
+        if axis >= 3 || self.scale_dragging() {
             return false;
         }
         if self.selection.is_empty() {
@@ -90,6 +90,11 @@ impl Editor {
         cursor: DVec2,
         mods: Modifiers,
     ) {
+        if self.resizes(model) {
+            self.move_resize(model, view, cursor, mods);
+            return;
+        }
+        self.resize_hover = None;
         self.scale.set_about_center(mods.ctrl);
         self.scale.set_invert_uniform(mods.shift);
         if self.scale.stage() == ScaleStage::Pick {
@@ -123,6 +128,9 @@ impl Editor {
         cursor: DVec2,
         mods: Modifiers,
     ) -> bool {
+        if self.resizes(model) {
+            return self.click_resize(model, view, cursor, mods);
+        }
         self.scale.set_about_center(mods.ctrl);
         self.scale.set_invert_uniform(mods.shift);
         if self.scale.stage() == ScaleStage::Pick {
@@ -177,6 +185,9 @@ impl Editor {
     }
 
     pub(super) fn enter_scale(&mut self, text: String, model: &mut Model) -> bool {
+        if self.resizes(model) {
+            return self.enter_resize(&text, model);
+        }
         let before = self.undo.undo_count();
         let before_factors = self.scale.last_factors(&self.undo);
         let result = {
@@ -206,7 +217,14 @@ impl Editor {
         changed
     }
 
+    /// Whether a drag of the Scale tool is in progress, on the box or on a stock part.
+    pub fn scale_dragging(&self) -> bool {
+        self.resize.drag().is_some() || self.scale.stage() == ScaleStage::Drag
+    }
+
     pub(super) fn idle_scale(&mut self) {
+        self.resize.cancel();
+        self.resize_segments.clear();
         let mut model = Model::new();
         let mut undo = UndoStack::new();
         let mut target = Target {

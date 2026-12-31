@@ -54,3 +54,11 @@ A blank Rip width or Planed thickness means the stock item's full width or thick
 Each accepted change is one undo step, and the board or panel is regenerated at the same place. Boards or panels with the same values still share one definition, so changing one of a set that matches another joins the two. If a value is wrong, the message appears under the fields and nothing changes until the values are valid. Escape puts every field back as it was.
 
 The first time a geometry tool is used inside a board or panel, it asks "Make this board freeform? It keeps its stock but loses its parameters." Extrude, Offset, Move, Follow Me and the Eraser ask when you click the part, and Delete asks when something is selected inside it. Choose Make Freeform to turn the part into an ordinary component that keeps its stock and then let the tool go ahead, or Cancel to leave it as a board or panel and drop the action. Turning it freeform affects every copy of the same definition, because they are all the same component.
+
+## Resizing with the Scale tool
+
+Select one board or panel and choose the Scale tool. Instead of the box, a board shows a handle at each end of its length, and a panel also shows a handle at each end of its width. Drag a handle to change the stored length or width; the other end stays where it is. While you drag, the end snaps to corners, midpoints and edges, and the measurement box shows how much longer or shorter the part will be and its new size.
+
+Type a length and press `Enter` to add or take off that amount instead of using the pointer; for example type `1.5` to add an inch and a half, or a negative number to go the other way. With `Ctrl` the part resizes about its centre, so both ends move and the amount you type is the total change. A panel can't be longer or wider than its sheet.
+
+Entity Info and the Cut List follow the stored resize, so the new size is the same everywhere.
