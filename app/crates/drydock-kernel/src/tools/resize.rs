@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Subspace Systems
 
-//! The Scale tool on a placed board or panel: grab one of its ends, then click (or type how
-//! much to add or take off) to change the part's stored length or width.
+//! The Scale tool on placed boards and panels: grab an end where their ends line up, then click
+//! (or type how much to add or take off) to change the parts' stored lengths or widths.
 //!
 //! Behaviour: `docs/specs/m21-stock-scale-tool.md`. The ends: `board_ends`; the resize:
 //! `board_resize`.
 //!
-//! Points, directions and amounts are in the coordinates of the body the part is placed in.
-//! Only the selected part changes, one end is dragged at a time, and the amount is used once:
+//! Points, directions and amounts are in the coordinates of the body the parts are placed in.
+//! Only the selected parts change, one end is dragged at a time, and the amount is used once:
 //! nothing about it is stored in the model.
 
 use std::collections::HashSet;
@@ -63,7 +63,7 @@ impl Resize {
     }
 
     /// The lines to preview: the clean shape each part would have, where it would be
-    /// (`Model::resized_part`), as `outline` gives it. Empty when a part refuses the change.
+    /// (`Model::resized_part`), as `outline` gives it. Empty when any part refuses the change.
     pub fn preview(&self, model: &Model) -> Vec<(DVec3, DVec3)> {
         let mut lines = Vec::new();
         for (instance, resize) in self.grip.resizes(self.change, self.about_center) {
@@ -76,7 +76,7 @@ impl Resize {
     }
 }
 
-/// The edges of the clean board or panel `params` make, placed by `transform`: every edge
+/// The edges of the clean boards or panels `params` make, placed by `transform`: every edge
 /// once, end cuts and trim profiles included. Empty when the model refuses `params`.
 pub fn outline(model: &Model, params: &PartParams, transform: DMat4) -> Vec<(DVec3, DVec3)> {
     let Some(item) = model.stock_item(params.stock()) else {
@@ -104,14 +104,21 @@ pub fn outline(model: &Model, params: &PartParams, transform: DMat4) -> Vec<(DVe
     lines
 }
 
-/// The ends the Scale tool offers instead of its box: those of the board or panel when
-/// `selection` is exactly one of them (`Model::aligned_ends`), else none. Nothing but the
-/// selection decides this.
+/// The ends the Scale tool offers instead of its box: those of the boards and panels when
+/// `selection` is one or more instances and nothing else (`Model::aligned_ends`), else none.
+/// Nothing but the selection decides this.
 pub fn grips(model: &Model, selection: &[Entity]) -> Vec<AlignedEnds> {
-    let [Entity::Instance(instance)] = selection else {
+    if selection.is_empty() {
         return Vec::new();
-    };
-    model.aligned_ends(&[*instance])
+    }
+    let mut parts = Vec::with_capacity(selection.len());
+    for entity in selection {
+        let Entity::Instance(instance) = entity else {
+            return Vec::new();
+        };
+        parts.push(*instance);
+    }
+    model.aligned_ends(&parts)
 }
 
 /// The resize in progress, and the one just finished while typing can still change it.
@@ -225,8 +232,8 @@ impl ResizeTool {
         self.commit(resize, target)
     }
 
-    /// Text from the measurement box: a length to add when the drag makes the part longer, to
-    /// take off when it makes it shorter; with a minus sign the other way round. Before the
+    /// Text from the measurement box: a length to add when the drag makes the parts longer, to
+    /// take off when it makes them shorter; with a minus sign the other way round. Before the
     /// cursor has moved it adds. Right after a resize it replaces that resize's amount.
     pub fn typed(&mut self, text: &str, target: &mut Target) -> Result<(), ResizeError> {
         let amount = parse_length(text, target.unit).map_err(ResizeError::Parse)?;
