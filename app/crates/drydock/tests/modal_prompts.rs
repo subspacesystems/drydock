@@ -58,7 +58,7 @@ fn unsaved() -> Harness<'static, Ask<UnsavedChoice, ()>> {
 #[test]
 fn unsaved_shows_title_question_and_three_buttons() {
     let h = unsaved();
-    h.get_by_label("Unsaved changes");
+    h.get_by_label("Unsaved Changes");
     h.get_by_label("Save changes to house.drydock?");
     h.get_by_label("Save");
     h.get_by_label("Discard");
@@ -102,7 +102,7 @@ fn units() -> Harness<'static, Ask<UnitsOutcome, MeshUnit>> {
 #[test]
 fn units_shows_title_file_and_units() {
     let h = units();
-    h.get_by_label("Mesh units");
+    h.get_by_label("Mesh Units");
     h.get_by_label("Choose the unit of part.stl");
     for unit in MeshUnit::ALL {
         h.get_by_label(unit.label());

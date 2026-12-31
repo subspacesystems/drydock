@@ -385,18 +385,22 @@ fn every_part_is_drawn_once_to_scale() {
         let widest = group.pieces.iter().map(|p| p.size.y).fold(0.0, f64::max);
         let scale = (f64::from(DIAGRAM_WIDTH) / longest).min(f64::from(DIAGRAM_HEIGHT) / widest);
         for piece in &group.pieces {
+            let mut up = scale;
+            if group.board {
+                up = up.max(f64::from(MIN_BOARD_HEIGHT) / piece.size.y);
+            }
             h.get_by_label(&piece.title);
             let diagram = h
                 .get_by_label(&format!("Diagram: {}, {}", group.name, piece.title))
                 .rect();
-            let size = egui::vec2((piece.size.x * scale) as f32, (piece.size.y * scale) as f32);
+            let size = egui::vec2((piece.size.x * scale) as f32, (piece.size.y * up) as f32);
             assert!(
                 (diagram.size() - size).length() < 1.0,
                 "{diagram:?} {size:?}"
             );
             for part in &piece.parts {
-                let at = egui::vec2((part.at.x * scale) as f32, (part.at.y * scale) as f32);
-                let size = egui::vec2((part.size.x * scale) as f32, (part.size.y * scale) as f32);
+                let at = egui::vec2((part.at.x * scale) as f32, (part.at.y * up) as f32);
+                let size = egui::vec2((part.size.x * scale) as f32, (part.size.y * up) as f32);
                 let want = Rect::from_min_size(diagram.min + at, size);
                 let found: Vec<Rect> = h
                     .query_all_by_label(&part.label)
@@ -413,6 +417,95 @@ fn every_part_is_drawn_once_to_scale() {
     h.get_by_label("Not placed");
     for line in &view.unplaced {
         h.get_by_label(line);
+    }
+}
+
+/// Every line of text painted in the last frame, with where it is.
+fn painted_text(h: &Harness<'static, State>) -> Vec<(String, Rect)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Text(t) => out.push((
+                t.galley.text().to_owned(),
+                Rect::from_min_size(t.pos, t.galley.size()),
+            )),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+#[test]
+fn a_narrow_board_is_drawn_tall_enough_to_show_its_part_names() {
+    let mut model = Model::new();
+    let mut item = StockItem::board("SPF 2x4", 1.5 * IN, 3.5 * IN);
+    item.kind = StockKind::Board {
+        width: 3.5 * IN,
+        lengths: vec![192.0 * IN],
+    };
+    let stock = add_stock(&mut model, item);
+    parts_of(&mut model, "Stud", [92.0, 3.5, 1.5], Some(stock), 2);
+    parts_of(&mut model, "Cripple", [40.0, 2.0, 1.5], Some(stock), 1);
+    let h = harness(Some(model), None);
+    let view = view_of(&h);
+    let group = &view.groups[0];
+    assert!(group.board);
+    let painted = painted_text(&h);
+    let mut studs = 0;
+    for piece in &group.pieces {
+        let diagram = h
+            .get_by_label(&format!("Diagram: {}, {}", group.name, piece.title))
+            .rect();
+        // Along the board it stays to scale; across it is stretched to the least height.
+        let along = f64::from(DIAGRAM_WIDTH) / piece.size.x;
+        let across = f64::from(MIN_BOARD_HEIGHT) / piece.size.y;
+        let size = egui::vec2(DIAGRAM_WIDTH, MIN_BOARD_HEIGHT);
+        assert!((diagram.size() - size).length() < 1.0, "{diagram:?}");
+        for part in &piece.parts {
+            let at = egui::vec2((part.at.x * along) as f32, (part.at.y * across) as f32);
+            let size = egui::vec2((part.size.x * along) as f32, (part.size.y * across) as f32);
+            let want = Rect::from_min_size(diagram.min + at, size);
+            assert!(
+                h.query_all_by_label(&part.label)
+                    .any(|n| close(n.rect(), want)),
+                "{} at {want:?}",
+                part.label
+            );
+            if part.label.starts_with("Stud") {
+                studs += 1;
+                assert!(
+                    painted.iter().any(|(text, at)| text.starts_with("Stud")
+                        && want.expand(1.0).contains_rect(*at)),
+                    "no name painted in {want:?}: {painted:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(studs, 2);
+}
+
+#[test]
+fn the_window_is_titled_cut_layout_in_title_case() {
+    let h = harness(Some(cabinet().0), None);
+    h.get_by_label("Cut Layout");
+}
+
+#[test]
+fn window_titles_use_title_capitalization() {
+    let update = include_str!("../src/update_ui.rs");
+    assert_eq!(update.matches("title: \"Update Available\"").count(), 2);
+    assert!(update.contains("title: \"Update Ready\""));
+    for source in [
+        include_str!("../src/picker.rs"),
+        include_str!("../src/file_dialogs.rs"),
+    ] {
+        for title in ["\"Save Cut List\"", "\"Save Cut Layout\""] {
+            assert!(source.contains(title), "lacks {title}");
+        }
     }
 }
 
@@ -530,7 +623,13 @@ fn the_cut_list_window_has_a_cut_layout_button() {
 #[test]
 fn the_guide_and_readme_describe_the_cut_layout() {
     let guide = include_str!("../../../../docs/guide/cut-list.md");
-    for text in ["## Cut layout", "Cut layout...", "Saw kerf", "Edge trim"] {
+    for text in [
+        "## Cut layout",
+        "Cut layout...",
+        "Cut Layout window",
+        "Saw kerf",
+        "Edge trim",
+    ] {
         assert!(guide.contains(text), "cut-list.md lacks {text}");
     }
     assert!(!guide.contains("it does not pack the parts onto sheets"));
