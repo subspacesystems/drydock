@@ -97,6 +97,22 @@ are always present (where a thing came from is part of every item).
 ### `GET /v1/items/{id}/versions/{n}`
 One version's manifest, which never changes.
 
+### `GET /v1/items/{id}/versions/{n}/signature`
+The signature of one version's manifest:
+```json
+{ "key_id": "<16 lowercase hex>", "signature": "<128 lowercase hex>" }
+```
+The signature is Ed25519, one signature per version. The key id is the first 16 hex digits of the
+SHA-256 of the 32 raw public key bytes. The signed bytes are the body of
+`GET /v1/items/{id}/versions/{n}` exactly as received, byte for byte, after any HTTP content
+decoding, and the client checks the signature before parsing it. The manifest nested in
+`GET /v1/items/{id}` is not signed. Unlike the manifest, the signature can change (a new key signs
+versions again): the server sends `max-age=300` and an ETag, and it must not be cached as
+immutable. A `404` means `no such item`, `no such version` or `not signed`; a library that does
+not sign answers `not signed` for a version it has. A library may be unsigned. Drydock will
+require signatures from the official library only, and a new public key ships in an app release
+before a library switches to it.
+
 ### `GET /v1/blobs/{sha256}`
 The bytes of one file, which never change either, so a client may keep a blob forever. The server
 answers with a `307` redirect to the file host without looking the blob up; a malformed hash gets
@@ -161,11 +177,14 @@ library is not available", so another server may differ.
    paths) and leniently everywhere else.
 2. Refuse a manifest over 64 KiB before parsing it, and one whose `id`, `version` or `kind` does
    not match the request.
-3. Download a blob only when its size is within the limit, stop reading at the limit, and
+3. Check a version's signature before parsing the manifest: find the trusted key whose id matches
+   the answer, verify the Ed25519 signature over the manifest bytes as received, and only then
+   parse and check the manifest. An unsigned library answers `not signed`, not a signature.
+4. Download a blob only when its size is within the limit, stop reading at the limit, and
    compare the SHA-256 of what arrived with the hash that named it. A mismatch is an error and
    the bytes are thrown away; neither a CDN nor a cache is trusted.
-4. Check a texture's pixel size against the 4096 limit before handing it to the renderer.
-5. Treat a server's text (titles, descriptions, notices) as plain text.
+5. Check a texture's pixel size against the 4096 limit before handing it to the renderer.
+6. Treat a server's text (titles, descriptions, notices) as plain text.
 
 ## Privacy
 A client sends only the request and the fixed `User-Agent`. A search is sent to the library the
