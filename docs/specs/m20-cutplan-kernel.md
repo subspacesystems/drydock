@@ -61,6 +61,8 @@ A part fits a space when each extent is at most the space's plus `TOL`. Check in
 - No board or sheet is empty. Order: see the doc comments of `CutPlan`, `StockPlan` and `Piece`.
 
 ## Boards: buy the least total length
+Which lengths to buy has changed since: `m20-cutplan-lengths.md` wins where it differs.
+
 `lengths` may be unsorted and hold repeats. When it is empty, the plan is one board exactly as long
 as all the parts, the kerfs and the two trims need.
 
