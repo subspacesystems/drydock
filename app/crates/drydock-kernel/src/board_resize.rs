@@ -40,9 +40,10 @@ fn unit_definition(model: &Model, unit: &Unit) -> DefinitionId {
         .unwrap_or(unit.definition)
 }
 
-/// The definitions about to change: every instance of each, in any body, belongs to an undone
-/// unit (so no copy stays on it), and no undone unit on it has new values matching its present
-/// ones. `now` gives each unit's definition (`None` for a done one).
+/// The definitions about to change. Only definitions of undone units count: each must have every
+/// instance of it, in any body, belonging to an undone unit (so no copy stays on it), and no
+/// undone unit on it may have new values matching its present ones. `now` gives each unit's
+/// definition (`None` for a done one).
 fn definitions_about_to_change(
     model: &Model,
     units: &[Unit],
@@ -58,10 +59,11 @@ fn definitions_about_to_change(
     model
         .board_definitions()
         .filter(|&(definition, params)| {
-            model
-                .instances_of(definition)
-                .iter()
-                .all(|(_, id)| in_undone_unit.contains(id))
+            now.contains(&Some(definition))
+                && model
+                    .instances_of(definition)
+                    .iter()
+                    .all(|(_, id)| in_undone_unit.contains(id))
                 && !units.iter().enumerate().any(|(index, unit)| {
                     !done[index]
                         && now[index] == Some(definition)
@@ -664,5 +666,61 @@ impl Model {
                 Err(error)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board::BoardParams;
+    use crate::stock_items::StockItem;
+
+    fn placed_definition(model: &Model, instance: InstanceId) -> DefinitionId {
+        model
+            .instance_location(instance)
+            .and_then(|location| model.body(location))
+            .and_then(|body| body.instance(instance))
+            .map(|placed| placed.definition)
+            .expect("the instance is placed")
+    }
+
+    #[test]
+    fn a_part_joins_an_unused_definition_of_its_new_size() {
+        let mut model = Model::new();
+        let mut log = ModelEdit::new();
+        let stock = model
+            .add_stock_item(StockItem::board("2x4", 0.0381, 0.0889), &mut log)
+            .unwrap();
+        let first = model
+            .add_board(
+                BodyId::Root,
+                &BoardParams::new(stock, 1.0).into(),
+                DMat4::IDENTITY,
+                &mut log,
+            )
+            .unwrap();
+        let second = model
+            .add_board(
+                BodyId::Root,
+                &BoardParams::new(stock, 2.0).into(),
+                DMat4::from_translation(DVec3::new(4.0, 0.0, 0.0)),
+                &mut log,
+            )
+            .unwrap();
+        let definition = placed_definition(&model, second);
+        model
+            .remove_instance(BodyId::Root, second, &mut log)
+            .unwrap();
+        // The definition of the undone unit stays, with its values, although nothing sits on it.
+        assert!(model.board_params(definition).is_some());
+        model
+            .resize_part(
+                first,
+                &PartResize::new(PartAxis::Length, Hold::Start, 1.0),
+                &mut log,
+            )
+            .unwrap();
+        assert_eq!(placed_definition(&model, first), definition);
+        assert_eq!(model.board_definitions().count(), 1);
     }
 }
