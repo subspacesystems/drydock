@@ -463,7 +463,7 @@ fn cached_items_are_still_listed_when_the_server_is_gone() {
     assert_eq!(page.origin, Origin::Network);
     assert_eq!(page.value.items.len(), ALL_IDS.len());
     let tree = cached.categories(Some(&Kind::Component)).unwrap();
-    assert_eq!(tree.value.categories.len(), 2);
+    assert_eq!(tree.value.categories.len(), 3);
     let item = cached.item(&id(WALNUT)).unwrap();
     let thumb = page
         .value
@@ -491,7 +491,7 @@ fn cached_items_are_still_listed_when_the_server_is_gone() {
             .value
             .categories
             .len(),
-        2
+        3
     );
     assert_eq!(offline.item(&id(WALNUT)).unwrap().value, item.value);
     assert!(offline.blob(&thumb, None).unwrap().offline);

@@ -134,8 +134,10 @@ answers with a `307` redirect to the file host without looking the blob up; a ma
 
 ### What each kind carries
 - **component:** `model.drydock`, a model in Drydock's native format (`docs/format.md`) whose
-  root holds one instance of the item's definition. Textures it names sit at the paths it
-  uses. Optionally `thumb.png`.
+  root holds one instance of the item's definition. A material on that root instance is the
+  item's default finish; leave faces unpainted where it should show. Only the single-instance
+  shape has one. Builds that read format 13 apply it (earlier ones ignore it). Textures it
+  names sit at the paths it uses. Optionally `thumb.png`.
 - **material:** no model file. Attributes: `color` (required: `[r, g, b, a]`, each 0 to 1,
   sRGB, straight alpha); `texture` (a path inside the version, a texture within the size limit)
   with `texture_size_m` (`[width, height]` in meters one tile covers, both positive; each needs
@@ -219,6 +221,7 @@ The example is test data for developers, not a published library. It holds these
 
 | Id | Kind | Category |
 | --- | --- | --- |
+| `component/appliances/refrigerator` | component | `Appliances` |
 | `component/furniture/legs/round-leg` | component | `Furniture/Legs` |
 | `component/furniture/legs/square-leg` | component | `Furniture/Legs` |
 | `component/hardware/hinges/butt-hinge` | component | `Hardware/Hinges` |
@@ -231,5 +234,6 @@ The example is test data for developers, not a published library. It holds these
 | `stock/us/sheet/ply-3-4` | stock | `Sheet goods` |
 | `stock/us/trim/1x4-pine-baseboard` | stock | `Trim` |
 
-The stock items name a default material with `default_material`, and the legs and the hinge carry
-a material in their model file. Every item's `thumb.png` is a 128 px picture of the item.
+The stock items name a default material with `default_material`, the legs and the hinge carry
+a material on their faces, and the refrigerator carries its material on the root instance as a
+default finish. Every item's `thumb.png` is a 128 px picture of the item.
