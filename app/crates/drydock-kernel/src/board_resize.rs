@@ -20,6 +20,60 @@ use crate::model::{
 };
 use crate::stock_items::StockRecord;
 
+/// A set of copies that get the same new values in `Model::set_parts_params`.
+struct Unit {
+    definition: DefinitionId,
+    new_params: PartParams,
+    instances: Vec<InstanceId>,
+}
+
+/// The definition a unit's first instance sits on now, or the one it was requested from.
+fn unit_definition(model: &Model, unit: &Unit) -> DefinitionId {
+    model
+        .instance_location(unit.instances[0])
+        .and_then(|location| {
+            model
+                .body(location)
+                .and_then(|body| body.instance(unit.instances[0]))
+        })
+        .map(|placed| placed.definition)
+        .unwrap_or(unit.definition)
+}
+
+/// The definitions about to change. Only definitions of undone units count: each must have every
+/// instance of it, in any body, belonging to an undone unit (so no copy stays on it), and no
+/// undone unit on it may have new values matching its present ones. `now` gives each unit's
+/// definition (`None` for a done one).
+fn definitions_about_to_change(
+    model: &Model,
+    units: &[Unit],
+    done: &[bool],
+    now: &[Option<DefinitionId>],
+) -> HashSet<DefinitionId> {
+    let in_undone_unit: HashSet<InstanceId> = units
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !done[*index])
+        .flat_map(|(_, unit)| unit.instances.iter().copied())
+        .collect();
+    model
+        .board_definitions()
+        .filter(|&(definition, params)| {
+            now.contains(&Some(definition))
+                && model
+                    .instances_of(definition)
+                    .iter()
+                    .all(|(_, id)| in_undone_unit.contains(id))
+                && !units.iter().enumerate().any(|(index, unit)| {
+                    !done[index]
+                        && now[index] == Some(definition)
+                        && params_match(&unit.new_params, params)
+                })
+        })
+        .map(|(definition, _)| definition)
+        .collect()
+}
+
 fn axis_index(axis: PartAxis) -> usize {
     match axis {
         PartAxis::Length => 0,
@@ -260,17 +314,12 @@ impl Model {
 
     /// Give each instance its new values without touching transforms: the definition rules of
     /// `resize_part` and `resize_parts`. Requests must not list an instance twice. Appends the
-    /// changes to `log`; on error nothing is rolled back here, the caller does that.
+    /// changes to `log`; on error it undoes its own changes and appends nothing to `log`.
     pub(crate) fn set_parts_params(
         &mut self,
         requests: &[(InstanceId, PartParams)],
         log: &mut ModelEdit,
     ) -> Result<(), ModelError> {
-        struct Unit {
-            definition: DefinitionId,
-            new_params: PartParams,
-            instances: Vec<InstanceId>,
-        }
         let mut units: Vec<Unit> = Vec::new();
         for (instance, new_params) in requests {
             let Some(location) = self.instance_location(*instance) else {
@@ -298,96 +347,160 @@ impl Model {
         let mut local = ModelEdit::new();
         let outcome = (|| -> Result<(), ModelError> {
             while done.iter().any(|&d| !d) {
-                let mut chosen = None;
-                for (index, unit) in units.iter().enumerate() {
-                    if done[index] {
-                        continue;
-                    }
-                    let first_instance = unit.instances[0];
-                    let current_definition = self
-                        .instance_location(first_instance)
-                        .and_then(|location| {
-                            self.body(location)
-                                .and_then(|body| body.instance(first_instance))
-                                .map(|placed| placed.definition)
+                // What each undone unit sits on now, and which undone unit it waits for: one
+                // whose definition's present values match the unit's new ones.
+                let now: Vec<Option<DefinitionId>> = units
+                    .iter()
+                    .enumerate()
+                    .map(|(index, unit)| (!done[index]).then(|| unit_definition(self, unit)))
+                    .collect();
+                let waits: Vec<Option<usize>> = units
+                    .iter()
+                    .enumerate()
+                    .map(|(index, unit)| {
+                        if done[index] {
+                            return None;
+                        }
+                        (0..units.len()).find(|&other| {
+                            !done[other]
+                                && other != index
+                                && now[other] != now[index]
+                                && self
+                                    .board_params(now[other].expect("an undone unit"))
+                                    .is_some_and(|params| params_match(params, &unit.new_params))
                         })
-                        .unwrap_or(unit.definition);
-                    let waits = units.iter().enumerate().any(|(other_index, other)| {
-                        if other_index == index || done[other_index] {
-                            return false;
+                    })
+                    .collect();
+
+                let batch = match waits
+                    .iter()
+                    .enumerate()
+                    .find(|&(index, wait)| !done[index] && wait.is_none())
+                    .map(|(index, _)| index)
+                {
+                    // The first undone unit that doesn't wait.
+                    Some(index) => vec![index],
+                    None => {
+                        // If all wait: the first whose new values are found on a definition
+                        // that is not about to change. It joins that one.
+                        let about = definitions_about_to_change(self, &units, &done, &now);
+                        match units.iter().enumerate().find(|&(index, unit)| {
+                            !done[index]
+                                && self
+                                    .find_board_definition_skipping(&unit.new_params, &about)
+                                    .is_some()
+                        }) {
+                            Some((index, _)) => vec![index],
+                            // If there is none: a ring. From the first undone unit, go to the
+                            // unit it waits for, and on, until a unit comes up a second time;
+                            // the units from there on are the ring (those before it only lead
+                            // into it). Do all of the ring, one after the other, before going
+                            // back to the first.
+                            None => {
+                                let start = (0..units.len())
+                                    .find(|&index| !done[index])
+                                    .expect("an undone unit");
+                                let mut trail = Vec::new();
+                                let mut at = start;
+                                loop {
+                                    match trail.iter().position(|&earlier| earlier == at) {
+                                        Some(first) => break trail[first..].to_vec(),
+                                        None => {
+                                            trail.push(at);
+                                            at = waits[at].expect("every unit waits here");
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        let other_instance = other.instances[0];
-                        let Some(other_location) = self.instance_location(other_instance) else {
-                            return false;
-                        };
-                        let Some(other_definition) = self
-                            .body(other_location)
-                            .and_then(|body| body.instance(other_instance))
-                            .map(|placed| placed.definition)
-                        else {
-                            return false;
-                        };
-                        if other_definition == current_definition {
-                            return false;
-                        }
-                        self.board_params(other_definition)
-                            .is_some_and(|present| params_match(present, &unit.new_params))
-                    });
-                    if !waits {
-                        chosen = Some(index);
-                        break;
                     }
-                }
-                let index = chosen
-                    .unwrap_or_else(|| done.iter().position(|&d| !d).expect("an undone unit"));
-                let unit = &units[index];
-                let first_instance = unit.instances[0];
-                let location = self
-                    .instance_location(first_instance)
-                    .ok_or(ModelError::UnknownInstance(first_instance))?;
-                let definition = self
-                    .body(location)
-                    .and_then(|body| body.instance(first_instance))
-                    .map(|placed| placed.definition)
-                    .ok_or(ModelError::UnknownInstance(first_instance))?;
-                let all_in_unit = {
-                    let instances = self.instances_of(definition);
-                    let ids: HashSet<InstanceId> = instances.iter().map(|&(_, id)| id).collect();
-                    ids.len() == unit.instances.len()
-                        && unit.instances.iter().all(|instance| ids.contains(instance))
                 };
-                let old_params = self
-                    .board_params(definition)
-                    .ok_or(ModelError::NotBoard(definition))?
-                    .clone();
-                let profile = self
-                    .stock_item(old_params.stock())
-                    .and_then(|item| item.profile.clone());
-                let untouched = self.board_shape_is_untouched(definition, profile.as_deref());
-                let existing = self.find_board_definition(&unit.new_params);
-                if all_in_unit && untouched && existing.is_none() {
-                    let new_params = unit.new_params.clone();
-                    let new_size = self.board_size(&new_params)?;
-                    let corners = {
-                        let item = self
-                            .stock_item(new_params.stock())
-                            .ok_or(ModelError::MissingStock(new_params.stock()))?;
-                        board_shape(new_size, &new_params, item).0
+
+                for index in batch {
+                    let unit = &units[index];
+                    let first_instance = unit.instances[0];
+                    let location = self
+                        .instance_location(first_instance)
+                        .ok_or(ModelError::UnknownInstance(first_instance))?;
+                    let definition = self
+                        .body(location)
+                        .and_then(|body| body.instance(first_instance))
+                        .map(|placed| placed.definition)
+                        .ok_or(ModelError::UnknownInstance(first_instance))?;
+                    let all_in_unit = {
+                        let instances = self.instances_of(definition);
+                        let ids: HashSet<InstanceId> =
+                            instances.iter().map(|&(_, id)| id).collect();
+                        ids.len() == unit.instances.len()
+                            && unit.instances.iter().all(|instance| ids.contains(instance))
                     };
-                    let record = ModelRecord::Stock(StockRecord::SetBoard {
-                        definition,
-                        from: Some(old_params),
-                        to: Some(new_params),
-                    });
-                    self.apply(&record)?;
-                    local.records.push(record);
-                    self.move_board_corners(definition, corners, &mut local)?;
-                } else {
-                    for &instance in &unit.instances {
-                        self.set_part_params_one(instance, &unit.new_params, &mut local)?;
+                    let old_params = self
+                        .board_params(definition)
+                        .ok_or(ModelError::NotBoard(definition))?
+                        .clone();
+                    let profile = self
+                        .stock_item(old_params.stock())
+                        .and_then(|item| item.profile.clone());
+                    let untouched = self.board_shape_is_untouched(definition, profile.as_deref());
+                    // The definitions about to change, worked out anew for this unit. A unit
+                    // never joins one, other than its own: every lookup passes those over.
+                    let now: Vec<Option<DefinitionId>> = units
+                        .iter()
+                        .enumerate()
+                        .map(|(other, unit)| (!done[other]).then(|| unit_definition(self, unit)))
+                        .collect();
+                    let mut skip = definitions_about_to_change(self, &units, &done, &now);
+                    skip.remove(&definition);
+                    let existing = self.find_board_definition_skipping(&unit.new_params, &skip);
+                    if all_in_unit && untouched && existing.is_none() {
+                        let new_params = unit.new_params.clone();
+                        let new_size = self.board_size(&new_params)?;
+                        let corners = {
+                            let item = self
+                                .stock_item(new_params.stock())
+                                .ok_or(ModelError::MissingStock(new_params.stock()))?;
+                            board_shape(new_size, &new_params, item).0
+                        };
+                        let record = ModelRecord::Stock(StockRecord::SetBoard {
+                            definition,
+                            from: Some(old_params),
+                            to: Some(new_params),
+                        });
+                        self.apply(&record)?;
+                        local.records.push(record);
+                        self.move_board_corners(definition, corners, &mut local)?;
+                    } else {
+                        for &instance in &unit.instances {
+                            self.set_part_params_one(
+                                instance,
+                                &unit.new_params,
+                                &skip,
+                                &mut local,
+                            )?;
+                        }
+                    }
+                    done[index] = true;
+                    // Left behind: a definition that holds a guide can't be removed when its
+                    // last instance leaves; it would keep its values and match another
+                    // definition. When the definition the unit had still has values but no
+                    // instances, turn it freeform if another undone unit's new values match
+                    // it, or another definition does.
+                    if let Some(params) = self
+                        .board_params(definition)
+                        .cloned()
+                        .filter(|_| self.instances_of(definition).is_empty())
+                    {
+                        let matched =
+                            units.iter().enumerate().any(|(other, unit)| {
+                                !done[other] && params_match(&unit.new_params, &params)
+                            }) || self.board_definitions().any(|(other, other_params)| {
+                                other != definition && params_match(other_params, &params)
+                            });
+                        if matched {
+                            self.turn_freeform(definition, &mut local)?;
+                        }
                     }
                 }
-                done[index] = true;
             }
             Ok(())
         })();
@@ -407,6 +520,7 @@ impl Model {
         &mut self,
         instance: InstanceId,
         requested: &PartParams,
+        skip: &HashSet<DefinitionId>,
         local: &mut ModelEdit,
     ) -> Result<(), ModelError> {
         let location = self
@@ -426,10 +540,10 @@ impl Model {
             .stock_item(old_params.stock())
             .and_then(|item| item.profile.clone());
         let untouched = self.board_shape_is_untouched(definition, profile.as_deref());
-        let existing = self.find_board_definition(requested);
+        let existing = self.find_board_definition_skipping(requested, skip);
         let only_instance = self.instances_of(definition).len() == 1;
         if existing.is_some() {
-            self.set_board_params(instance, requested, local)?;
+            self.set_board_params_skipping(instance, requested, local, skip)?;
         } else if only_instance && untouched {
             let new_size = self.board_size(requested)?;
             let corners = {
@@ -460,7 +574,7 @@ impl Model {
             } else {
                 Vec::new()
             };
-            self.set_board_params(instance, requested, local)?;
+            self.set_board_params_skipping(instance, requested, local, skip)?;
             let new_definition = self
                 .body(location)
                 .and_then(|body| body.instance(instance))
@@ -552,5 +666,61 @@ impl Model {
                 Err(error)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board::BoardParams;
+    use crate::stock_items::StockItem;
+
+    fn placed_definition(model: &Model, instance: InstanceId) -> DefinitionId {
+        model
+            .instance_location(instance)
+            .and_then(|location| model.body(location))
+            .and_then(|body| body.instance(instance))
+            .map(|placed| placed.definition)
+            .expect("the instance is placed")
+    }
+
+    #[test]
+    fn a_part_joins_an_unused_definition_of_its_new_size() {
+        let mut model = Model::new();
+        let mut log = ModelEdit::new();
+        let stock = model
+            .add_stock_item(StockItem::board("2x4", 0.0381, 0.0889), &mut log)
+            .unwrap();
+        let first = model
+            .add_board(
+                BodyId::Root,
+                &BoardParams::new(stock, 1.0).into(),
+                DMat4::IDENTITY,
+                &mut log,
+            )
+            .unwrap();
+        let second = model
+            .add_board(
+                BodyId::Root,
+                &BoardParams::new(stock, 2.0).into(),
+                DMat4::from_translation(DVec3::new(4.0, 0.0, 0.0)),
+                &mut log,
+            )
+            .unwrap();
+        let definition = placed_definition(&model, second);
+        model
+            .remove_instance(BodyId::Root, second, &mut log)
+            .unwrap();
+        // The definition of the undone unit stays, with its values, although nothing sits on it.
+        assert!(model.board_params(definition).is_some());
+        model
+            .resize_part(
+                first,
+                &PartResize::new(PartAxis::Length, Hold::Start, 1.0),
+                &mut log,
+            )
+            .unwrap();
+        assert_eq!(placed_definition(&model, first), definition);
+        assert_eq!(model.board_definitions().count(), 1);
     }
 }
