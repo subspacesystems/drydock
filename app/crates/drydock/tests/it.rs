@@ -482,6 +482,8 @@ mod t_publish_script;
 mod t_recent;
 #[path = "release_script.rs"]
 mod t_release_script;
+#[path = "scale_stale.rs"]
+mod t_scale_stale;
 #[path = "shadows_panel.rs"]
 mod t_shadows_panel;
 #[path = "shortcut_glyphs.rs"]

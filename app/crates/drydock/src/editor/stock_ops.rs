@@ -137,4 +137,38 @@ impl Editor {
             }
         }
     }
+
+    /// `set_board_params` through `Model::set_real_board_params`: the same undo label,
+    /// messages and return value.
+    pub fn set_real_board_params(
+        &mut self,
+        model: &mut Model,
+        instance: InstanceId,
+        params: &drydock_kernel::board::PartParams,
+        real: [bool; 3],
+    ) -> bool {
+        let mut log = ModelEdit::new();
+        match model.set_real_board_params(instance, params, real, &mut log) {
+            Ok(()) => {
+                if log.is_empty() {
+                    return false;
+                }
+                let label = match params {
+                    PartParams::Board(_) => "Edit Board",
+                    PartParams::Panel(_) => "Edit Panel",
+                };
+                self.undo.push(label, log);
+                self.message = None;
+                true
+            }
+            Err(_) => {
+                let message = match params {
+                    PartParams::Board(_) => "Can't change that board",
+                    PartParams::Panel(_) => "Can't change that panel",
+                };
+                self.message = Some(message.to_string());
+                false
+            }
+        }
+    }
 }

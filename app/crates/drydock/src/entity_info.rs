@@ -383,6 +383,10 @@ pub enum InfoAction {
     /// An edit in the board or panel rows: give this instance these values
     /// (`docs/specs/m14-board-entity-info.md`).
     SetBoard(InstanceId, drydock_kernel::board::PartParams),
+    /// As `SetBoard`, for a part that was scaled by hand and whose size was typed: the axes
+    /// marked are real sizes in the new values (`Model::set_real_board_params`,
+    /// `docs/specs/m21-stock-scale-stale.md`).
+    SetBoardReal(InstanceId, drydock_kernel::board::PartParams, [bool; 3]),
 }
 
 /// The Made from row for the one selected group or component.

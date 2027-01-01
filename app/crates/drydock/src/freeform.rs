@@ -39,6 +39,8 @@ pub enum HeldAction {
         count: u32,
     },
     Erase,
+    /// Flip on this axis (`Editor::flip`).
+    Flip(usize),
 }
 
 /// The question and the action waiting for its answer.

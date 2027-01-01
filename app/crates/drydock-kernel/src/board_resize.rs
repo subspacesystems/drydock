@@ -31,6 +31,7 @@ pub(crate) fn column(transform: DMat4, index: usize) -> DVec3 {
     match index {
         0 => transform.x_axis.truncate(),
         1 => transform.y_axis.truncate(),
+        2 => transform.z_axis.truncate(),
         _ => unreachable!(),
     }
 }
@@ -40,6 +41,7 @@ pub(crate) fn set_column(transform: &mut DMat4, index: usize, value: DVec3) {
     match index {
         0 => transform.x_axis = value,
         1 => transform.y_axis = value,
+        2 => transform.z_axis = value,
         _ => unreachable!(),
     }
 }
@@ -153,6 +155,60 @@ impl Model {
             placed.transform.z_axis.truncate().length(),
         );
         Ok(size * scale)
+    }
+
+    /// `set_board_params` for values that are the part's real sizes on the axes marked in
+    /// `real` (x, y, z of the definition: a board's length, rip width and planed thickness, a
+    /// panel's length and width): those columns of the instance's transform become unit
+    /// length, so `part_size` on them is what `params` say. The other columns, and the
+    /// translation, stay. One edit; errors (nothing changes) as `set_board_params`.
+    pub fn set_real_board_params(
+        &mut self,
+        instance: InstanceId,
+        params: &PartParams,
+        real: [bool; 3],
+        log: &mut ModelEdit,
+    ) -> Result<(), ModelError> {
+        let location = self
+            .instance_location(instance)
+            .ok_or(ModelError::UnknownInstance(instance))?;
+        let mut local = ModelEdit::new();
+        let outcome = (|| -> Result<(), ModelError> {
+            self.set_board_params(instance, params, &mut local)?;
+            let mut updated = self
+                .body(location)
+                .and_then(|body| body.instance(instance))
+                .cloned()
+                .ok_or(ModelError::UnknownInstance(instance))?;
+            let mut transform = updated.transform;
+            let mut changed = false;
+            for (index, &is_real) in real.iter().enumerate() {
+                if !is_real {
+                    continue;
+                }
+                let axis_column = column(transform, index);
+                let (stretch, unit) = stretch(axis_column);
+                if stretch != 1.0 && stretch != 0.0 {
+                    set_column(&mut transform, index, unit);
+                    changed = true;
+                }
+            }
+            if changed {
+                updated.transform = transform;
+                self.set_instance(location, instance, updated, &mut local)?;
+            }
+            Ok(())
+        })();
+        match outcome {
+            Ok(()) => {
+                log.records.extend(local.records);
+                Ok(())
+            }
+            Err(error) => {
+                let _ = self.apply_edit(&local.inverse());
+                Err(error)
+            }
+        }
     }
 
     /// The values and the transform the part would have after `resize`, for a preview; the
