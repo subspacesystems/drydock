@@ -35,7 +35,8 @@ the width of a board or the size of a sheet, the available lengths and the grain
 
 Use the buttons at the bottom of the Details pane to act on the selected item. For a component,
 click **Insert**; Drydock copies it into the model and starts placing it, just as it does after
-any component import. You can also double-click a component card to do the same thing. For a
+any component import. Some components arrive with a finish; click the component with the paint
+bucket to change it. You can also double-click a component card to do the same thing. For a
 material, click **Apply** to paint your current selection with it or **Add to Model** to keep it
 for later without painting anything. For a stock item, click **Add to Model** to put it in the
 model's stock list. Items are copied into the model, so the saved file opens correctly on another

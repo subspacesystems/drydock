@@ -274,6 +274,8 @@ mod t_library_component_textures;
 mod t_library_empty_states;
 #[path = "library_hint.rs"]
 mod t_library_hint;
+#[path = "library_insert_finish.rs"]
+mod t_library_insert_finish;
 #[path = "library_insert_unwrap.rs"]
 mod t_library_insert_unwrap;
 #[path = "library_items.rs"]

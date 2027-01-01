@@ -391,3 +391,27 @@ fn components_keep_their_shape_and_one_instance() {
         assert_eq!(model.definitions().count(), 1, "{item}");
     }
 }
+
+#[test]
+fn the_refrigerator_carries_its_finish_on_the_instance() {
+    let server = server::TestServer::start(0).unwrap();
+    let client = client(&server);
+    let (model, version) = component(&client, "component/appliances/refrigerator");
+    assert_eq!(model.root().instances().count(), 1);
+    assert_eq!(model.definitions().count(), 1);
+    let (_, instance) = model.root().instances().next().unwrap();
+    let material = model
+        .material(instance.material.expect("a finish on the instance"))
+        .expect("the material");
+    assert_eq!(material.name, "Stainless steel");
+    assert!(material.texture.is_none());
+    let body = model
+        .body(BodyId::Definition(instance.definition))
+        .expect("definition");
+    assert!(body.geometry().faces().count() > 0);
+    for (face, _) in body.geometry().faces() {
+        let painted = body.face_materials(face);
+        assert_eq!((painted.front, painted.back), (None, None));
+    }
+    assert!(version.files.contains_key("thumb.png"));
+}

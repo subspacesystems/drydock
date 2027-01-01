@@ -132,6 +132,8 @@ mod t_infer_props;
 mod t_infer_speed;
 #[path = "infer_speed_props.rs"]
 mod t_infer_speed_props;
+#[path = "library_finish.rs"]
+mod t_library_finish;
 #[path = "library_material_reuse.rs"]
 mod t_library_material_reuse;
 #[path = "library_texture.rs"]

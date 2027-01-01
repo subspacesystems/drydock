@@ -32,7 +32,7 @@ use crate::topology::{
 use crate::units::{LengthFormat, Unit};
 
 /// The version this code writes, and the newest it reads.
-pub const FORMAT_VERSION: u32 = 12;
+pub const FORMAT_VERSION: u32 = 13;
 
 /// Why a model can't be written. Nothing was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -334,13 +334,18 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
     let has_meta = !model.meta().is_empty();
     let has_stock = model.stock_items().next().is_some();
     let has_profile = model.stock_items().any(|(_, item)| item.profile.is_some());
+    let has_finish = model
+        .definitions()
+        .any(|(id, _)| model.finish(id).is_some());
     let has_library_texture = model.materials().any(|(_, material)| {
         material
             .texture
             .as_ref()
             .is_some_and(|texture| texture.blob.is_some())
     });
-    let version = if has_profile {
+    let version = if has_finish {
+        13
+    } else if has_profile {
         12
     } else if has_library_texture {
         11
@@ -618,6 +623,9 @@ pub fn to_text(model: &Model) -> Result<String, WriteError> {
                     ));
                 }
             }
+        }
+        if let Some(material) = model.finish(id) {
+            out.push_str(&format!("finish {} {}\n", id.0, material.0));
         }
     }
 
@@ -1114,6 +1122,30 @@ impl Reader {
         to.profile = Some(points);
         self.model
             .apply(&ModelRecord::Stock(StockRecord::SetStock { id, from, to }))
+            .map_err(rejected)?;
+        Ok(false)
+    }
+
+    fn read_finish(&mut self, tokens: &[Token]) -> Result<bool, ReadErrorKind> {
+        self.check_version(13)?;
+        expect_count(tokens, 3)?;
+        let definition = DefinitionId(parse_u64(&tokens[1])?);
+        let material = MaterialId(parse_u64(&tokens[2])?);
+        if self.model.definition(definition).is_none() {
+            return Err(rejected(ModelError::MissingDefinition(definition)));
+        }
+        if self.model.material(material).is_none() {
+            return Err(rejected(ModelError::MissingMaterial(material)));
+        }
+        if self.model.finish(definition).is_some() {
+            return Err(ReadErrorKind::BadField);
+        }
+        self.model
+            .apply(&ModelRecord::Meta(MetaRecord::SetFinish {
+                definition,
+                from: None,
+                to: Some(material),
+            }))
             .map_err(rejected)?;
         Ok(false)
     }
@@ -1656,6 +1688,7 @@ fn apply_line(state: &mut Reader, tokens: &[Token]) -> Result<bool, ReadErrorKin
         "stock" => state.read_stock(tokens),
         "source" => state.read_source(tokens),
         "attr" => state.read_attr(tokens),
+        "finish" => state.read_finish(tokens),
         "stockitem" => state.read_stockitem(tokens),
         "stockprofile" => state.read_stockprofile(tokens),
         "madefrom" => state.read_madefrom(tokens),

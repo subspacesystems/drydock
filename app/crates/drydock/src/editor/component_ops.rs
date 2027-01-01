@@ -70,6 +70,19 @@ impl Editor {
             && let Some(info) = model.definition(id)
             && !info.group
         {
+            match copy::adopt_finish(model, id, source, &mut self.undo, "Import Component") {
+                Ok(_) => {}
+                Err(copy::CopyError::Empty) => {
+                    let message = "Nothing to import".to_string();
+                    self.message = Some(message.clone());
+                    return Err(message);
+                }
+                Err(error) => {
+                    let message = crate::model_source::import_failure_message(name, &error);
+                    self.message = Some(message.clone());
+                    return Err(message);
+                }
+            }
             self.message = None;
             return Ok((id, false));
         }
@@ -172,7 +185,7 @@ impl Editor {
             definition: placing.definition,
             transform: DMat4::from_translation(inf.point),
             name: String::new(),
-            material: None,
+            material: model.finish(placing.definition),
         };
         let mut edit = ModelEdit::new();
         match model.add_instance(body, instance, &mut edit) {

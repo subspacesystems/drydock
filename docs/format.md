@@ -1,9 +1,9 @@
-# Native model file, version 12
+# Native model file, version 13
 
 The native file stores a whole `Model` (`drydock-kernel`, `src/model.rs`): materials,
 definitions, and for the root and every definition its geometry (vertices, edges, faces,
 curves),
-face materials, instances and guides, plus the model's tags and which instances carry them, where library items came from, the attributes of definitions, its stock items (including a board's cross-section profile) and which definitions are made from them, its geolocation, shadow settings, length format and background. Code: `drydock_kernel::format`. Owner: orchestrator.
+face materials, instances and guides, plus the model's tags and which instances carry them, where library items came from, the attributes of definitions, the default finish of definitions, its stock items (including a board's cross-section profile) and which definitions are made from them, its geolocation, shadow settings, length format and background. Code: `drydock_kernel::format`. Owner: orchestrator.
 
 Design goals: exact round trip (ids and every number come back bit for bit), readable and
 diffable, no dependencies, easy to extend. Lengths are meters.
@@ -49,6 +49,7 @@ Then, one per line:
 | `madefrom <definition id> <stock id>` | (version 10) the definition is made from the stock item; both must already exist; at most one per definition; anywhere before `end` |
 | `board <definition id> <stock id> <length> <rip> <planed> [<miter 0> <bevel 0> <miter 1> <bevel 1>]` | (version 10) the definition is a board (`drydock_kernel::board::BoardParams`, `docs/specs/m14-board-kernel.md`): cut from the board stock item to `length` meters (the long-point length), ripped to `rip` meters wide and planed to `planed` meters thick, each of those two a real or `-` for the stock's own size; then, only when an end isn't square, the miter and bevel angles of end 0 and end 1 in degrees (`drydock_kernel::board::EndCut`, `docs/specs/m14-end-cuts.md`); without them both ends are square; the definition must already be made from that stock item; at most one `board` or `panel` per definition; anywhere before `end` |
 | `panel <definition id> <stock id> <length> <width>` | (version 10) the definition is a panel (`drydock_kernel::board::PanelParams`) cut from the sheet stock item, `length` by `width` meters; otherwise as `board` |
+| `finish <definition id> <material id>` | (version 13) the definition's default finish (`drydock_kernel::meta::MetaRecord::SetFinish`, `docs/specs/m22-library-instance-material.md`): new instances placed from it get this material; the definition and material must already exist; at most one per definition; anywhere before `end` |
 | `attr <definition id> <key> <type> <value>` | (version 10) a typed attribute of the definition (`drydock_kernel::meta::AttrValue`): `key` is a string following the key grammar below; `type` is `text` (`value` a string), `number` (a real), `length` (a real, meters) or `bool` (`on` or `off`); the definition must already exist; keys are unique per definition; anywhere before `end` |
 | `body root` / `body <definition id>` | the following geometry, paint and instance records belong to this body; each body appears at most once |
 | `vertex <id> <x> <y> <z>` | a vertex |
@@ -76,8 +77,8 @@ version 1 or 2 file is too, a `geolocation` or `sun` record in a version 1 to 3 
 `units` record in a version 1 to 4 file, a `curve` record in a version 1 to 5 file, and a
 `tag` or `tagged` record in a version 1 to 6 file, a `background` record in a version 1 to 7
 file, a `stock` record in a version 1 to 8 file, a `source`, `attr`, `stockitem`, `madefrom`,
-`board` or `panel` record in a version 1 to 9 file, and a `stockprofile` record in a version
-1 to 11 file.
+`board` or `panel` record in a version 1 to 9 file, a `stockprofile` record in a version
+1 to 11 file, and a `finish` record in a version 1 to 12 file.
 A `curve` record needs at least 17 tokens, finite numbers and `u64` ids; its vertices must
 exist in the current body (else it is rejected with the first missing one), and the curve
 must fit them (`curve::fits`: vertices on the circle in order from `start` to `end`, each
@@ -128,6 +129,9 @@ than the model's tolerance, 1e-5 m; the sheet's length and width are not swapped
 angle past 80° either way, or end cuts that leave no more than that tolerance along one of the
 board's long edges (for a board of a stock item with a profile, along each of the profile's
 points). The geometry of the definition's body isn't compared with the values.
+A `finish` record has exactly 3 tokens: two `u64` ids, else it is a bad field; a second
+`finish` record for the same definition is a bad field too. A definition or material that
+doesn't exist yet is rejected (`MissingDefinition`, `MissingMaterial`).
 An `attr` record has exactly 5 tokens: a `u64` id, the key as a quoted string, the bare type
 word and a value of that type (a quoted string for `text`, a finite real for `number` and
 `length`, the bare word `on` or `off` for `bool`), else it is a bad field; a second `attr`
@@ -160,8 +164,8 @@ without the path.
 
 ## What writers produce
 Exactly this order, one space between tokens, every line ending in `\n`:
-1. the header, with the lowest version that holds the model: `12` when a stock item has a
-   profile; else `11` when a material's texture
+1. the header, with the lowest version that holds the model: `13` when a definition has a
+   finish; else `12` when a stock item has a profile; else `11` when a material's texture
    is a library texture; else `10` when a definition or
    material has a source, a definition has an attribute, or the model has a stock item
    (`9` is never written); else `8` when the background settings differ from their defaults; else `7`
@@ -182,7 +186,8 @@ Exactly this order, one space between tokens, every line ending in `\n`:
    it has a source, then its `attr` records in ascending key order (byte order), then its
    `madefrom` record if it is made from a stock item, then its `board` or `panel` record if
    it has board or panel values (reals with `f64`'s `Display`, `-` for an unset rip or
-   planed value; a board's four end angles only when one of them isn't 0);
+   planed value; a board's four end angles only when one of them isn't 0), then its
+   `finish` record if it has a finish;
 6. `tag` records, ascending id;
 7. `body root`, then `body <id>` for every definition in ascending id (written even when
    the body is empty); inside each body: `vertex` records, then `edge`, `face`, `curve`,
@@ -213,5 +218,6 @@ the target. If anything fails, the temporary file is removed and the target is u
 - 10 (M14): adds the `source`, `attr`, `stockitem`, `madefrom`, `board` and `panel` records.
 - 11 (M14): adds library textures (the library form of the material record); version 10 files' library cache paths are read as library textures; a library component's textures are written the same way, with the material's `source` naming the component item.
 - 12 (M19): adds cross-section profiles for board stock items (`stockprofile` records).
+- 13 (M22): adds a definition's default finish (`finish` records).
 
 A later version may add records; a reader for version N reads every version up to N.

@@ -163,9 +163,18 @@ fn topo<T>(result: Result<Result<T, TopoError>, ModelError>) -> Result<T, ModelE
     result?.map_err(ModelError::Topo)
 }
 
-fn same_definition_meta(a: &Model, a_id: DefinitionId, b: &Model, b_id: DefinitionId) -> bool {
+fn same_definition_meta(
+    a: &Model,
+    a_id: DefinitionId,
+    b: &Model,
+    b_id: DefinitionId,
+    material_map: &BTreeMap<MaterialId, MaterialId>,
+) -> bool {
     a.source(SourceTarget::Definition(a_id)) == b.source(SourceTarget::Definition(b_id))
         && a.attrs(a_id).eq(b.attrs(b_id))
+        && a.finish(a_id)
+            == b.finish(b_id)
+                .map(|id| material_map.get(&id).copied().unwrap_or(id))
 }
 
 fn carry_definition_meta(
@@ -173,6 +182,7 @@ fn carry_definition_meta(
     to: DefinitionId,
     source_model: &Model,
     from: DefinitionId,
+    material_map: &BTreeMap<MaterialId, MaterialId>,
     log: &mut ModelEdit,
 ) -> Result<(), ModelError> {
     let source = source_model.source(SourceTarget::Definition(from)).cloned();
@@ -184,6 +194,10 @@ fn carry_definition_meta(
     for (key, value) in attrs {
         model.set_attr(to, &key, value, log)?;
     }
+    let finish = source_model
+        .finish(from)
+        .map(|id| material_map.get(&id).copied().unwrap_or(id));
+    model.set_finish(to, finish, log)?;
     Ok(())
 }
 
@@ -273,29 +287,39 @@ pub fn reusable_material(
     })
 }
 
+fn map_material(
+    model: &mut Model,
+    clip: &Model,
+    id: MaterialId,
+    edit: &mut ModelEdit,
+) -> Result<MaterialId, ModelError> {
+    let material = clip.material(id).ok_or(ModelError::MissingMaterial(id))?;
+    let source = clip.source(SourceTarget::Material(id));
+    if model
+        .material(id)
+        .is_some_and(|other| material_matches(other, material))
+        && model.source(SourceTarget::Material(id)) == source
+    {
+        return Ok(id);
+    }
+    if let Some(target) = reusable_material(model, material, source) {
+        return Ok(target);
+    }
+    let mut material = material.clone();
+    material.name = unique_material_name(model, &material.name);
+    let new = model.add_material(material, edit);
+    carry_material_source(model, new, clip, id, edit)?;
+    Ok(new)
+}
+
 fn map_materials(
     model: &mut Model,
     clip: &Model,
     edit: &mut ModelEdit,
 ) -> Result<BTreeMap<MaterialId, MaterialId>, ModelError> {
     let mut material_map = BTreeMap::new();
-    for (id, material) in clip.materials() {
-        let source = clip.source(SourceTarget::Material(id));
-        let target = if model
-            .material(id)
-            .is_some_and(|other| material_matches(other, material))
-            && model.source(SourceTarget::Material(id)) == source
-        {
-            id
-        } else if let Some(target) = reusable_material(model, material, source) {
-            target
-        } else {
-            let mut material = material.clone();
-            material.name = unique_material_name(model, &material.name);
-            let new = model.add_material(material, edit);
-            carry_material_source(model, new, clip, id, edit)?;
-            new
-        };
+    for (id, _) in clip.materials() {
+        let target = map_material(model, clip, id, edit)?;
         material_map.insert(id, target);
     }
     Ok(material_map)
@@ -447,6 +471,7 @@ pub fn extract(model: &Model, body: BodyId, selection: &[Entity]) -> Result<Clip
         }
     }
     for &definition in &definitions {
+        materials.extend(model.finish(definition));
         if let Some(definition_body) = model.body(BodyId::Definition(definition)) {
             materials.extend(used_materials(definition_body));
         }
@@ -481,6 +506,7 @@ pub fn extract(model: &Model, body: BodyId, selection: &[Entity]) -> Result<Clip
             log.records.push(record);
         }
     }
+    let identity: BTreeMap<MaterialId, MaterialId> = materials.iter().map(|&id| (id, id)).collect();
     for definition in definition_order(model, &definitions) {
         let Some(info) = model.definition(definition) else {
             return Err(CopyError::Model(ModelError::MissingDefinition(definition)));
@@ -491,8 +517,15 @@ pub fn extract(model: &Model, body: BodyId, selection: &[Entity]) -> Result<Clip
         clipboard
             .add_definition_with_body(definition, info.clone(), source_body, &mut log)
             .map_err(CopyError::Model)?;
-        carry_definition_meta(&mut clipboard, definition, model, definition, &mut log)
-            .map_err(CopyError::Model)?;
+        carry_definition_meta(
+            &mut clipboard,
+            definition,
+            model,
+            definition,
+            &identity,
+            &mut log,
+        )
+        .map_err(CopyError::Model)?;
         carry_definition_stock(
             &mut clipboard,
             definition,
@@ -766,7 +799,7 @@ fn insert_inner(
             && model.body(BodyId::Definition(definition)) == Some(clip_body)
             && materials_self
             && definitions_self
-            && same_definition_meta(model, definition, clip, definition)
+            && same_definition_meta(model, definition, clip, definition, &material_map)
             && same_definition_stock(model, definition, clip, definition, &stock_map);
         if reuse {
             definition_map.insert(definition, definition);
@@ -776,7 +809,8 @@ fn insert_inner(
                 group: info.group,
             };
             let new = model.add_definition(info, edit);
-            carry_definition_meta(model, new, clip, definition, edit).map_err(CopyError::Model)?;
+            carry_definition_meta(model, new, clip, definition, &material_map, edit)
+                .map_err(CopyError::Model)?;
             carry_definition_stock(model, new, clip, definition, &stock_map, edit)
                 .map_err(CopyError::Model)?;
             definition_map.insert(definition, new);
@@ -985,12 +1019,14 @@ fn import_inner(
     let (component, definitions) = match unwrap {
         Some(definition) => {
             let Some(clip_body) = clip.body(BodyId::Definition(definition)) else {
+                rollback(model, &edit);
                 return Err(CopyError::Empty);
             };
             if clip_body.geometry().edge_count() == 0
                 && clip_body.geometry().face_count() == 0
                 && clip_body.instances().next().is_none()
             {
+                rollback(model, &edit);
                 return Err(CopyError::Empty);
             }
             let component = model.add_definition(
@@ -1000,10 +1036,23 @@ fn import_inner(
                 },
                 &mut edit,
             );
-            if let Err(error) = carry_definition_meta(model, component, clip, definition, &mut edit)
+            if let Err(error) =
+                carry_definition_meta(model, component, clip, definition, &material_map, &mut edit)
             {
                 rollback(model, &edit);
                 return Err(CopyError::Model(error));
+            }
+            if let Some(material) = source
+                .root()
+                .instances()
+                .next()
+                .and_then(|(_, instance)| instance.material)
+            {
+                let material = material_map.get(&material).copied().unwrap_or(material);
+                if let Err(error) = model.set_finish(component, Some(material), &mut edit) {
+                    rollback(model, &edit);
+                    return Err(CopyError::Model(error));
+                }
             }
             if let Err(error) =
                 carry_definition_stock(model, component, clip, definition, &stock_map, &mut edit)
@@ -1043,7 +1092,9 @@ fn import_inner(
             },
             &mut edit,
         );
-        if let Err(error) = carry_definition_meta(model, new, clip, definition, &mut edit) {
+        if let Err(error) =
+            carry_definition_meta(model, new, clip, definition, &material_map, &mut edit)
+        {
             rollback(model, &edit);
             return Err(CopyError::Model(error));
         }
@@ -1172,4 +1223,46 @@ pub fn import_library_item(
         Some(definition) => import_inner(model, source, name, undo, label, Some(definition)),
         None => import_component(model, source, name, undo, label),
     }
+}
+
+/// Give `definition`, already in `model`, the finish of the library item `source`, when it has
+/// none: `source` has a [`sole_definition`] and its root instance has a material. That material
+/// comes in as a face material would, and becomes the finish, in one undo step labelled
+/// `label`. `Ok(false)`, with no undo step, when there is nothing to do. Behaviour:
+/// `docs/specs/m22-library-instance-material.md`.
+pub fn adopt_finish(
+    model: &mut Model,
+    definition: DefinitionId,
+    source: &Model,
+    undo: &mut UndoStack,
+    label: &str,
+) -> Result<bool, CopyError> {
+    if model.definition(definition).is_none() {
+        return Err(CopyError::Model(ModelError::MissingDefinition(definition)));
+    }
+    if model.finish(definition).is_some() || sole_definition(source).is_none() {
+        return Ok(false);
+    }
+    let Some(material) = source
+        .root()
+        .instances()
+        .next()
+        .and_then(|(_, instance)| instance.material)
+    else {
+        return Ok(false);
+    };
+    let mut edit = ModelEdit::new();
+    let target = match map_material(model, source, material, &mut edit) {
+        Ok(target) => target,
+        Err(error) => {
+            rollback(model, &edit);
+            return Err(CopyError::Model(error));
+        }
+    };
+    if let Err(error) = model.set_finish(definition, Some(target), &mut edit) {
+        rollback(model, &edit);
+        return Err(CopyError::Model(error));
+    }
+    undo.push(label, edit);
+    Ok(true)
 }

@@ -22,6 +22,7 @@ use serde_json::{Map, Value, json};
 /// The handshake's `library` id (and so the app's cache id for it).
 pub const LIBRARY_ID: &str = "local-test";
 
+pub const REFRIGERATOR: &str = "component/appliances/refrigerator";
 pub const ROUND_LEG: &str = "component/furniture/legs/round-leg";
 pub const SQUARE_LEG: &str = "component/furniture/legs/square-leg";
 pub const BUTT_HINGE: &str = "component/hardware/hinges/butt-hinge";
@@ -35,10 +36,20 @@ pub const PLY_3_4: &str = "stock/us/sheet/ply-3-4";
 /// Trim with a `profile`.
 pub const BASEBOARD: &str = "stock/us/trim/1x4-pine-baseboard";
 
-/// All eleven ids, in id order.
-pub const ALL_IDS: [&str; 11] = [
-    ROUND_LEG, SQUARE_LEG, BUTT_HINGE, BRASS, BLUE_PAINT, BIRCH_PLY, PINE, WALNUT, PINE_1X4,
-    PLY_3_4, BASEBOARD,
+/// All twelve ids, in id order.
+pub const ALL_IDS: [&str; 12] = [
+    REFRIGERATOR,
+    ROUND_LEG,
+    SQUARE_LEG,
+    BUTT_HINGE,
+    BRASS,
+    BLUE_PAINT,
+    BIRCH_PLY,
+    PINE,
+    WALNUT,
+    PINE_1X4,
+    PLY_3_4,
+    BASEBOARD,
 ];
 
 /// The side of the square wood textures, in pixels.
@@ -224,6 +235,7 @@ fn model_triangles(model: &Model) -> Vec<ThumbTri> {
                 .face_materials(face_id)
                 .front
                 .and_then(|id| model.material(id))
+                .or_else(|| instance.material.and_then(|id| model.material(id)))
                 .map_or([0.75; 4], |m| m.color.map(f64::from));
             let pts = ctx.loop_points(&face.outer);
             for i in 1..pts.len().saturating_sub(1) {
@@ -504,8 +516,14 @@ pub fn birch_texture() -> Vec<u8> {
 }
 
 /// A native model with one definition holding `shape`, and one instance at the root's origin.
-/// Every face of the definition carries `material` on both sides.
-fn component_model(name: &str, shape: Shape, material: &ComponentMaterial) -> Model {
+/// Every face of the definition carries `material` on both sides, or when `finish_on_instance`
+/// the faces are unpainted and only the root instance carries `material`.
+fn component_model(
+    name: &str,
+    shape: Shape,
+    material: &ComponentMaterial,
+    finish_on_instance: bool,
+) -> Model {
     // Take unit axes from a box the kernel itself builds, so this needs no geometry crate.
     let mut scratch = Model::new();
     let mut scratch_edit = ModelEdit::new();
@@ -626,20 +644,22 @@ fn component_model(name: &str, shape: Shape, material: &ComponentMaterial) -> Mo
         },
         &mut edit,
     );
-    for face in &face_ids {
-        model
-            .set_face_materials(
-                BodyId::Definition(definition),
-                *face,
-                FaceMaterials {
-                    front: Some(material_id),
-                    back: Some(material_id),
-                    front_map: None,
-                    back_map: None,
-                },
-                &mut edit,
-            )
-            .expect("set face materials");
+    if !finish_on_instance {
+        for face in &face_ids {
+            model
+                .set_face_materials(
+                    BodyId::Definition(definition),
+                    *face,
+                    FaceMaterials {
+                        front: Some(material_id),
+                        back: Some(material_id),
+                        front_map: None,
+                        back_map: None,
+                    },
+                    &mut edit,
+                )
+                .expect("set face materials");
+        }
     }
     model
         .add_instance(
@@ -648,7 +668,7 @@ fn component_model(name: &str, shape: Shape, material: &ComponentMaterial) -> Mo
                 definition,
                 transform: Default::default(),
                 name: String::new(),
-                material: None,
+                material: finish_on_instance.then_some(material_id),
             },
             &mut edit,
         )
@@ -725,8 +745,9 @@ fn add_component(
     category: &str,
     shape: Shape,
     material: ComponentMaterial,
+    finish_on_instance: bool,
 ) {
-    let model = component_model(title, shape, &material);
+    let model = component_model(title, shape, &material, finish_on_instance);
     let mut entries = vec![
         (
             "model.drydock".to_owned(),
@@ -812,6 +833,25 @@ pub fn build(root: &str) -> FakeServer {
 
     add_component(
         &server,
+        REFRIGERATOR,
+        "Refrigerator",
+        "A refrigerator, 0.9 m wide, 0.75 m deep and 1.8 m tall, in stainless steel.",
+        &["refrigerator", "appliance", "kitchen"],
+        "Appliances",
+        Shape::Box {
+            x: 0.9,
+            y: 0.75,
+            z: 1.8,
+        },
+        ComponentMaterial {
+            name: "Stainless steel",
+            color: [0.72, 0.73, 0.74, 1.0],
+            texture: None,
+        },
+        true,
+    );
+    add_component(
+        &server,
         ROUND_LEG,
         "Round leg",
         "A round turned leg, 40 mm across and 700 mm long.",
@@ -827,6 +867,7 @@ pub fn build(root: &str) -> FakeServer {
             color: wood_average(walnut_pixel, &WALNUT_AVG),
             texture: Some(("textures/walnut.png", walnut_texture(), TEXTURE_SIZE_M)),
         },
+        false,
     );
     add_component(
         &server,
@@ -845,6 +886,7 @@ pub fn build(root: &str) -> FakeServer {
             color: wood_average(walnut_pixel, &WALNUT_AVG),
             texture: Some(("textures/walnut.png", walnut_texture(), TEXTURE_SIZE_M)),
         },
+        false,
     );
     add_component(
         &server,
@@ -863,6 +905,7 @@ pub fn build(root: &str) -> FakeServer {
             color: [0.78, 0.6, 0.2, 1.0],
             texture: None,
         },
+        false,
     );
 
     add_material(

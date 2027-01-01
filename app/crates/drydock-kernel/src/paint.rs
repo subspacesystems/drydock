@@ -288,6 +288,11 @@ pub fn unused_materials(model: &Model) -> Vec<MaterialId> {
             used.insert(material);
         }
     }
+    for (id, _) in model.definitions() {
+        if let Some(material) = model.finish(id) {
+            used.insert(material);
+        }
+    }
     model
         .materials()
         .filter(|(id, _)| !used.contains(id))
