@@ -20,6 +20,8 @@ mod t_board_ends_props;
 mod t_board_format;
 #[path = "board_props.rs"]
 mod t_board_props;
+#[path = "board_real_size.rs"]
+mod t_board_real_size;
 #[path = "board_resize.rs"]
 mod t_board_resize;
 #[path = "board_resize_props.rs"]
