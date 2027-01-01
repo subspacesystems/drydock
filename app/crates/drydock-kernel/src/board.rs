@@ -28,7 +28,7 @@
 //! points it has 2n corners (`profile_corners`), 3n edges and n + 2 faces. It is always the
 //! stock's full width and thickness (no rip width or planed thickness).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use glam::{DMat4, DVec2, DVec3};
 
@@ -552,7 +552,17 @@ impl Model {
 
     /// The lowest-id board or panel definition whose values match `params` (`params_match`).
     pub fn find_board_definition(&self, params: &PartParams) -> Option<DefinitionId> {
+        self.find_board_definition_skipping(params, &HashSet::new())
+    }
+
+    /// As `find_board_definition`, passing over the definitions in `skip`.
+    pub(crate) fn find_board_definition_skipping(
+        &self,
+        params: &PartParams,
+        skip: &HashSet<DefinitionId>,
+    ) -> Option<DefinitionId> {
         self.board_definitions()
+            .filter(|(definition, _)| !skip.contains(definition))
             .find(|(_, other)| params_match(other, params))
             .map(|(definition, _)| definition)
     }
@@ -566,8 +576,19 @@ impl Model {
         params: &PartParams,
         log: &mut ModelEdit,
     ) -> Result<DefinitionId, ModelError> {
+        self.board_definition_skipping(params, log, &HashSet::new())
+    }
+
+    /// As `board_definition`, passing over the definitions in `skip` when looking for a match:
+    /// it makes a new definition when every match is in `skip`.
+    pub(crate) fn board_definition_skipping(
+        &mut self,
+        params: &PartParams,
+        log: &mut ModelEdit,
+        skip: &HashSet<DefinitionId>,
+    ) -> Result<DefinitionId, ModelError> {
         let size = self.board_size(params)?;
-        if let Some(definition) = self.find_board_definition(params) {
+        if let Some(definition) = self.find_board_definition_skipping(params, skip) {
             return Ok(definition);
         }
         let stock = params.stock();
@@ -653,6 +674,18 @@ impl Model {
         params: &PartParams,
         log: &mut ModelEdit,
     ) -> Result<(), ModelError> {
+        self.set_board_params_skipping(instance, params, log, &HashSet::new())
+    }
+
+    /// As `set_board_params`, passing over the definitions in `skip` when looking for the new
+    /// values' definition: it makes one even when a skipped definition matches.
+    pub(crate) fn set_board_params_skipping(
+        &mut self,
+        instance: InstanceId,
+        params: &PartParams,
+        log: &mut ModelEdit,
+        skip: &HashSet<DefinitionId>,
+    ) -> Result<(), ModelError> {
         let location = self
             .instance_location(instance)
             .ok_or(ModelError::UnknownInstance(instance))?;
@@ -667,7 +700,7 @@ impl Model {
         self.board_size(params)?;
         let mut local = ModelEdit::new();
         let outcome = (|| -> Result<(), ModelError> {
-            let new_definition = self.board_definition(params, &mut local)?;
+            let new_definition = self.board_definition_skipping(params, &mut local, skip)?;
             if new_definition == definition {
                 return Ok(());
             }
