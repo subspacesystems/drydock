@@ -5,7 +5,7 @@ anything else you can draw. You sketch flat shapes and extrude them into solids,
 on paper with depth, and it is especially good at preparing models for 3D printing. It runs on
 Windows, macOS and Linux and is written in Rust.
 
-![A house with a gable roof, recessed windows, a door and three trees, with afternoon shadows](docs/images/drydock-house.png)
+![A garden workshop with a raised 3D text sign, a workbench built from stock boards, fence posts and trees, with shadows; the Materials and Tags panels are open](docs/images/drydock-house.png)
 
 The model in the screenshots is [docs/examples/house.drydock](docs/examples/house.drydock); open it with File > Open.
 
@@ -39,7 +39,7 @@ On a Mac, the menus are in the menu bar at the top of the screen, not in the win
 - **Updates:** on Windows and macOS the program checks for new releases (this can be turned off) and
   installs one when you press Download and update; on Linux, install the newer package.
 
-![The Shadows panel: time of day, date, light and dark](docs/images/drydock-shadows.png)
+![The cut list of the selected workbench: its parts with stock, sizes and miter cuts, and the board feet and sheets to buy](docs/images/drydock-cut-list.png)
 
 ## User guide
 
