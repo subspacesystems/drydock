@@ -39,7 +39,10 @@ fn the_tools_menu_has_follow_me_beside_the_other_tools() {
     let (h, _) = tools_harness(Tool::Select);
     assert!(!h.get_by_label("Follow Me").accesskit_node().is_disabled());
     h.get_by_label("Paint Bucket");
-    h.get_by_label("Fit Check");
+    assert!(
+        h.query_by_label("Fit Check").is_none(),
+        "Fit Check is in Make"
+    );
 }
 
 #[test]
@@ -48,7 +51,7 @@ fn clicking_it_selects_the_tool_and_closes_the_menu() {
     h.get_by_label("Follow Me").click();
     h.run();
     assert_eq!(*seen.borrow(), vec![Action::SelectTool(Tool::FollowMe)]);
-    assert!(h.query_by_label("Fit Check").is_none());
+    assert!(h.query_by_label("Paint Bucket").is_none());
 }
 
 #[test]

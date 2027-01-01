@@ -118,6 +118,7 @@ fn a_border_next_to_a_collapsed_panel_or_past_the_end_does_nothing() {
 #[test]
 fn reveal_opens_a_closed_panel_and_expands_a_collapsed_one() {
     let mut layout = DockLayout::default();
+    layout.set_open(PanelId::Components, false);
     assert!(!layout.is_open(PanelId::Components));
     layout.reveal(PanelId::Components);
     assert!(layout.is_open(PanelId::Components));
@@ -131,6 +132,7 @@ fn reveal_opens_a_closed_panel_and_expands_a_collapsed_one() {
 fn reveal_never_closes_and_keeps_the_place() {
     let mut layout = DockLayout::default();
     layout.dock(PanelId::EntityInfo, Side::Left, 0);
+    layout.set_collapsed(PanelId::EntityInfo, false);
     let before = layout.clone();
     layout.reveal(PanelId::EntityInfo);
     assert_eq!(layout, before);

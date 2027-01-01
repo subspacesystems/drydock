@@ -28,7 +28,7 @@ fn titles_are_distinct_and_never_empty() {
         context_popup_title("canvas"),
         context_popup_title("list"),
     ];
-    for m in ["File", "Edit", "View", "Tools", "Help"] {
+    for m in ["File", "Edit", "View", "Tools", "Make", "Help"] {
         all.push(menu_popup_title(m));
     }
     for (i, a) in all.iter().enumerate() {

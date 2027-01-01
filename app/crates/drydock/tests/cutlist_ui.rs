@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Subspace Systems
 
-//! The Cut List window and the Tools > Cut List item, driven with egui_kittest
+//! The Cut List window and the Make > Cut List item, driven with egui_kittest
 //! (`docs/specs/m14-cutlist-ui.md`).
 
 use std::cell::RefCell;
@@ -18,7 +18,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 
 #[test]
-fn the_tools_menu_has_cut_list_and_it_asks_the_app() {
+fn the_make_menu_has_cut_list_and_it_asks_the_app() {
     let seen: Rc<RefCell<Vec<Action>>> = Rc::default();
     let sink = seen.clone();
     let state = MenuState::default();
@@ -30,7 +30,7 @@ fn the_tools_menu_has_cut_list_and_it_asks_the_app() {
             }
         });
     h.run();
-    h.get_by_label("Tools").click();
+    h.get_by_label("Make").click();
     h.run();
     h.get_by_label_contains("Cut List").click();
     h.run();

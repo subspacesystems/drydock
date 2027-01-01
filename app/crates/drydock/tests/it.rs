@@ -200,6 +200,8 @@ mod t_editor_texture_turn;
 mod t_entity_info;
 #[path = "entity_info_tag_width.rs"]
 mod t_entity_info_tag_width;
+#[path = "example_model.rs"]
+mod t_example_model;
 #[path = "eyedropper.rs"]
 mod t_eyedropper;
 #[path = "eyedropper_2.rs"]
@@ -414,6 +416,8 @@ mod t_native_ext;
 mod t_native_menu;
 #[path = "native_menu_ampersand.rs"]
 mod t_native_menu_ampersand;
+#[path = "new_defaults.rs"]
+mod t_new_defaults;
 #[path = "nextest_config.rs"]
 mod t_nextest_config;
 #[path = "numbers.rs"]
@@ -512,6 +516,8 @@ mod t_tags_assign;
 mod t_tags_eye_icon;
 #[path = "tags_hidden_export_ui.rs"]
 mod t_tags_hidden_export_ui;
+#[path = "tags_icon_buttons.rs"]
+mod t_tags_icon_buttons;
 #[path = "tags_panel.rs"]
 mod t_tags_panel;
 #[path = "tags_panel_width.rs"]

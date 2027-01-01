@@ -81,13 +81,23 @@ pub fn tags_panel(ui: &mut egui::Ui, panel: &mut TagsPanel, model: &Model) -> Op
 
     let mut action = None;
     ui.horizontal(|ui| {
-        if ui.button("Add").clicked() {
+        if icons::icon_button(ui, Icon::New, "Add", "New tag", false).clicked() {
             action = Some(TagAction::Add);
         }
-        let response = ui.add_enabled(panel.selected > 0, egui::Button::new("No tag"));
-        if response.clicked() && action.is_none() {
-            action = Some(TagAction::Assign(None));
-        }
+        ui.add_enabled_ui(panel.selected > 0, |ui| {
+            if icons::icon_button(
+                ui,
+                Icon::TagOff,
+                "No tag",
+                "Remove the tag from the selection",
+                false,
+            )
+            .clicked()
+                && action.is_none()
+            {
+                action = Some(TagAction::Assign(None));
+            }
+        });
     });
 
     let ids = listed_tags(model);
@@ -105,6 +115,7 @@ pub fn tags_panel(ui: &mut egui::Ui, panel: &mut TagsPanel, model: &Model) -> Op
                 };
                 let mut end_rename: Option<(TagId, Option<String>)> = None;
                 ui.horizontal(|ui| {
+                    ui.set_min_height(icons::BUTTON_SIZE);
                     if eye_toggle(ui, &tag.name, tag.visible).clicked() && action.is_none() {
                         action = Some(TagAction::SetVisible(id, !tag.visible));
                     }
@@ -114,31 +125,35 @@ pub fn tags_panel(ui: &mut egui::Ui, panel: &mut TagsPanel, model: &Model) -> Op
                         .as_ref()
                         .is_some_and(|(editing_id, _)| *editing_id == id);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let delete_enabled = ui.is_enabled();
-                        let delete = ui.button("x");
-                        delete.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::WidgetType::Button,
-                                delete_enabled,
-                                format!("Delete {}", tag.name),
-                            )
-                        });
-                        if delete.clicked() && action.is_none() {
+                        let delete_label = format!("Delete {}", tag.name);
+                        if icons::icon_button(
+                            ui,
+                            Icon::Purge,
+                            &delete_label,
+                            "Delete this tag",
+                            false,
+                        )
+                        .clicked()
+                            && action.is_none()
+                        {
                             action = Some(TagAction::Delete(id));
                         }
 
-                        let enabled = panel.selected > 0;
-                        let assign = ui.add_enabled(enabled, egui::Button::new("Assign"));
-                        assign.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::WidgetType::Button,
-                                enabled,
-                                format!("Assign selection to {}", tag.name),
+                        ui.add_enabled_ui(panel.selected > 0, |ui| {
+                            let assign_label = format!("Assign selection to {}", tag.name);
+                            if icons::icon_button(
+                                ui,
+                                Icon::Tag,
+                                &assign_label,
+                                "Assign the selection to this tag",
+                                false,
                             )
+                            .clicked()
+                                && action.is_none()
+                            {
+                                action = Some(TagAction::Assign(Some(id)));
+                            }
                         });
-                        if assign.clicked() && action.is_none() {
-                            action = Some(TagAction::Assign(Some(id)));
-                        }
 
                         let left_width = ui.available_width();
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {

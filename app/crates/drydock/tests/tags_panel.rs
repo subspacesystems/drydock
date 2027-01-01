@@ -312,7 +312,7 @@ fn the_panel_is_registered_between_components_and_shadows() {
     let at = |id| PANELS.iter().position(|p| *p == id).unwrap();
     assert!(at(PanelId::Components) < at(PanelId::Tags));
     assert!(at(PanelId::Tags) < at(PanelId::Shadows));
-    assert!(!DockLayout::default().is_open(PanelId::Tags));
+    assert!(DockLayout::default().is_open(PanelId::Tags));
 }
 
 #[test]

@@ -56,7 +56,7 @@ pub fn moved_vertices(ctx: &Context, selection: &[Entity]) -> BTreeSet<VertexId>
     out
 }
 
-fn rollback(model: &mut Model, edit: &ModelEdit) {
+pub(crate) fn rollback(model: &mut Model, edit: &ModelEdit) {
     let _ = model.apply_edit(&edit.inverse());
 }
 
@@ -116,15 +116,14 @@ pub(crate) fn leaves_geometry_in_place(
         })
 }
 
-/// Apply `matrix` to `selection` in `body` as one undo step labelled `label`.
-pub fn transform(
+/// Apply `matrix` to `selection` in `body` without recording an undo step, returning the edit
+/// that was applied. `None` when nothing changes (the identity, or geometry that stays put).
+pub(crate) fn transform_edit(
     model: &mut Model,
     body: BodyId,
     selection: &[Entity],
     matrix: DMat4,
-    undo: &mut UndoStack,
-    label: &str,
-) -> Result<(), TransformError> {
+) -> Result<Option<ModelEdit>, TransformError> {
     if model.body(body).is_none() {
         return Err(TransformError::MissingBody(body));
     }
@@ -143,7 +142,7 @@ pub fn transform(
         }
     }
     if matrix == DMat4::IDENTITY || leaves_geometry_in_place(model, body, selection, matrix) {
-        return Ok(());
+        return Ok(None);
     }
 
     let geometry_selected = selection.iter().any(|e| !matches!(e, Entity::Instance(_)));
@@ -307,6 +306,20 @@ pub fn transform(
         }
     }
 
-    undo.push(label, edit);
+    Ok(Some(edit))
+}
+
+/// Apply `matrix` to `selection` in `body` as one undo step labelled `label`.
+pub fn transform(
+    model: &mut Model,
+    body: BodyId,
+    selection: &[Entity],
+    matrix: DMat4,
+    undo: &mut UndoStack,
+    label: &str,
+) -> Result<(), TransformError> {
+    if let Some(edit) = transform_edit(model, body, selection, matrix)? {
+        undo.push(label, edit);
+    }
     Ok(())
 }

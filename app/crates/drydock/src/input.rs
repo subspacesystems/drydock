@@ -151,24 +151,24 @@ pub enum Action {
     ToggleAxes,
     /// Tint overhanging faces or stop (View menu; `docs/specs/m7-overhang.md`).
     ToggleOverhangs,
-    /// Check the fit of the two selected parts, or clear the check (Tools menu;
+    /// Check the fit of the two selected parts, or clear the check (Make menu;
     /// `docs/specs/m7-clearance-ui.md`).
     FitCheck,
-    /// Grow the selected groups and components by the clearance (Tools menu;
+    /// Grow the selected groups and components by the clearance (Make menu;
     /// `docs/specs/m7-clearance-offset-ui.md`).
     GrowByClearance,
-    /// Shrink the selected groups and components by the clearance (Tools menu).
+    /// Shrink the selected groups and components by the clearance (Make menu).
     ShrinkByClearance,
     /// Ask for text, a size, a height and a mode, then place it on a face (Tools menu;
     /// `docs/specs/m7-text-3d-ui.md`).
     Text3d,
-    /// Show the Print Setup window (Tools menu; `docs/specs/m7-print-setup.md`).
+    /// Show the Print Setup window (Make menu; `docs/specs/m7-print-setup.md`).
     PrintSetup,
-    /// Show the Cut List window (Tools menu; `docs/specs/m14-cutlist-ui.md`).
+    /// Show the Cut List window (Make menu; `docs/specs/m14-cutlist-ui.md`).
     CutList,
-    /// Show the Stock window (Tools menu; `docs/specs/m14-stock-ui.md`).
+    /// Show the Stock window (Make menu; `docs/specs/m14-stock-ui.md`).
     Stock,
-    /// Show the Library window (Tools menu; `docs/specs/m14-library-panel.md`).
+    /// Show the Library window (File menu; `docs/specs/m14-library-panel.md`).
     Library,
     /// Show the Library window on one section, focusing it when it is already open
     /// (`docs/specs/m15-library-open-api.md`).

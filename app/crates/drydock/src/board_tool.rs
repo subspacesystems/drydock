@@ -14,7 +14,7 @@ use eframe::egui;
 use glam::{DMat4, DVec3};
 
 /// Shown in the options and as the status-bar hint while the model has no board stock item.
-pub const NO_STOCK_TEXT: &str = "No board stock in this model. Add some with Tools > Stock.";
+pub const NO_STOCK_TEXT: &str = "No board stock in this model. Add some with Make > Stock.";
 /// Status-bar hint before the start point is placed.
 pub const HINT_START: &str = "Click the board's start point.";
 /// Status-bar hint once the start point is placed.

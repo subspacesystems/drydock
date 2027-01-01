@@ -85,12 +85,12 @@ pub struct App {
     about_open: bool,
     /// The View > Model Info window is showing.
     model_info_open: bool,
-    /// The Tools > Cut List window.
+    /// The Make > Cut List window.
     cut_list: CutListDialog,
     /// The Cut Layout window.
     cut_layout: CutLayoutDialog,
     stock: StockDialog,
-    /// The Tools > Library window.
+    /// The File > Library window.
     library: LibraryPanel,
     /// The one-time notice that the Library exists.
     library_hint: LibraryHint,

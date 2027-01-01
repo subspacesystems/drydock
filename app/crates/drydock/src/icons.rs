@@ -34,6 +34,10 @@ pub enum Icon {
     Eye,
     /// Tags panel: the tag is hidden.
     EyeOff,
+    /// Assign the selection to a tag.
+    Tag,
+    /// Remove the tag from the selection.
+    TagOff,
 }
 
 /// Every tool, in `chrome::TOOL_BUTTONS` order.
@@ -61,7 +65,7 @@ pub const TOOLS: [Tool; 21] = [
     Tool::Library,
 ];
 
-/// Every icon: the tools in `TOOLS` order, then List, Tiles, New, Edit, Purge, Eyedropper, Eye, EyeOff.
+/// Every icon: the tools in `TOOLS` order, then List, Tiles, New, Edit, Purge, Eyedropper, Eye, EyeOff, Tag, TagOff.
 pub fn all() -> Vec<Icon> {
     let mut icons: Vec<Icon> = TOOLS.iter().map(|tool| Icon::Tool(*tool)).collect();
     icons.extend([
@@ -73,6 +77,8 @@ pub fn all() -> Vec<Icon> {
         Icon::Eyedropper,
         Icon::Eye,
         Icon::EyeOff,
+        Icon::Tag,
+        Icon::TagOff,
     ]);
     icons
 }
@@ -116,6 +122,8 @@ pub fn name(icon: Icon) -> &'static str {
         Icon::Eyedropper => "eyedropper",
         Icon::Eye => "eye",
         Icon::EyeOff => "eye-off",
+        Icon::Tag => "tag",
+        Icon::TagOff => "tag-off",
     }
 }
 
@@ -157,6 +165,8 @@ pub fn svg(icon: Icon) -> &'static [u8] {
         Icon::Eyedropper => include_bytes!("../../../../design/brand/icons/eyedropper.svg"),
         Icon::Eye => include_bytes!("../../../../design/brand/icons/eye.svg"),
         Icon::EyeOff => include_bytes!("../../../../design/brand/icons/eye-off.svg"),
+        Icon::Tag => include_bytes!("../../../../design/brand/icons/tag.svg"),
+        Icon::TagOff => include_bytes!("../../../../design/brand/icons/tag-off.svg"),
     }
 }
 
@@ -257,5 +267,7 @@ pub fn icon_button(
         ui.painter().rect_filled(bar, 0.0, palette.product);
     }
 
-    response.on_hover_text(tooltip)
+    response
+        .on_hover_text(tooltip)
+        .on_disabled_hover_text(tooltip)
 }

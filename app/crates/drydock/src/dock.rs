@@ -85,17 +85,17 @@ pub struct DockLayout {
 }
 
 impl Default for DockLayout {
-    /// Entity Info and Materials open in the right column (in that order), Components and
-    /// Shadows closed but docked under them; both columns `DEFAULT_WIDTH`; nothing
-    /// collapsed.
+    /// Entity Info (collapsed), Materials, Components and Tags open in the right column (in
+    /// that order); Shadows and Texture Position closed but docked under them; both columns
+    /// `DEFAULT_WIDTH`.
     fn default() -> DockLayout {
         let panels = PANELS
             .iter()
             .enumerate()
             .map(|(slot, &id)| Panel {
                 id,
-                open: slot < 2,
-                collapsed: false,
+                open: slot < 4,
+                collapsed: id == PanelId::EntityInfo,
                 place: Place::Docked {
                     side: Side::Right,
                     slot: slot as u32,

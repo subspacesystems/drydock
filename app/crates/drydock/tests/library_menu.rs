@@ -63,16 +63,13 @@ fn clicking_file_library_sends_the_library_action() {
 }
 
 #[test]
-fn the_tools_menu_keeps_library_and_shows_the_shortcut_too() {
-    for (os, shown) in [(Os::Linux, "Ctrl+Shift+L"), (Os::Mac, "⇧⌘L")] {
+fn the_tools_menu_has_no_library_item() {
+    for os in [Os::Linux, Os::Mac] {
         let seen = Seen::default();
         let mut h = menu_harness(os, &seen);
         open(&mut h, "Tools");
-        assert!(h.query_by_label("Library...").is_some(), "{os:?}: no item");
-        assert!(h.query_by_label(shown).is_some(), "{os:?}: no {shown}");
-        h.get_by_label("Library...").click();
-        h.run();
-        assert_eq!(*seen.borrow(), vec![Action::Library], "{os:?}");
+        assert!(h.query_by_label("Select").is_some(), "{os:?}: not open");
+        assert!(h.query_by_label("Library...").is_none(), "{os:?}");
     }
 }
 
