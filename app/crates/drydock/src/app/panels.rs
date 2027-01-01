@@ -561,6 +561,9 @@ impl App {
                 InfoAction::SetBoard(instance, params) => {
                     changed = editor.set_board_params(model, instance, &params);
                 }
+                InfoAction::SetBoardReal(instance, params, real) => {
+                    changed = editor.set_real_board_params(model, instance, &params, real);
+                }
                 InfoAction::Repair(id) => match editor.repair_instance(model, id) {
                     Ok(report) => {
                         note = Some((
