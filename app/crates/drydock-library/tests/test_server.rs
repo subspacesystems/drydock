@@ -206,7 +206,7 @@ fn the_catalog_lists_every_sample_item_once() {
     let items = all(&client(&server), CatalogQuery::default());
     assert_eq!(ids(&items), ALL_IDS);
     let kinds = |kind: Kind| items.iter().filter(|i| i.kind == kind).count();
-    assert_eq!(kinds(Kind::Component), 3);
+    assert_eq!(kinds(Kind::Component), 4);
     assert_eq!(kinds(Kind::Material), 5);
     assert_eq!(kinds(Kind::Stock), 3);
 }
@@ -251,14 +251,15 @@ fn search_kind_and_category_filters_work() {
 }
 
 #[test]
-fn components_sit_in_two_categories() {
+fn components_sit_in_three_categories() {
     let server = server::TestServer::start(0).unwrap();
     let tree = client(&server).categories(Some(&Kind::Component)).unwrap();
     let names: Vec<&str> = tree.categories.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, ["Furniture", "Hardware"]);
-    assert_eq!(tree.categories[0].count, 2);
-    assert_eq!(tree.categories[1].count, 1);
-    assert!(!tree.categories[0].children.is_empty());
+    assert_eq!(names, ["Appliances", "Furniture", "Hardware"]);
+    assert_eq!(tree.categories[0].count, 1);
+    assert_eq!(tree.categories[1].count, 2);
+    assert_eq!(tree.categories[2].count, 1);
+    assert!(!tree.categories[1].children.is_empty());
 }
 
 #[test]

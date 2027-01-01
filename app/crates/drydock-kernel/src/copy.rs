@@ -1173,3 +1173,20 @@ pub fn import_library_item(
         None => import_component(model, source, name, undo, label),
     }
 }
+
+/// Give `definition`, already in `model`, the finish of the library item `source`, when it has
+/// none: `source` has a [`sole_definition`] and its root instance has a material. That material
+/// comes in as a face material would, and becomes the finish, in one undo step labelled
+/// `label`. `Ok(false)`, with no undo step, when there is nothing to do. Behaviour:
+/// `docs/specs/m22-library-instance-material.md`.
+pub fn adopt_finish(
+    model: &mut Model,
+    definition: DefinitionId,
+    source: &Model,
+    undo: &mut UndoStack,
+    label: &str,
+) -> Result<bool, CopyError> {
+    // Skeleton: m22-library-instance-material.
+    let _ = (model, definition, source, undo, label);
+    Ok(false)
+}

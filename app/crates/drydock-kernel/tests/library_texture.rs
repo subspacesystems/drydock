@@ -214,17 +214,17 @@ fn a_library_texture_needs_no_local_file_and_a_good_size() {
 // ---- writing version 11 ----
 
 #[test]
-fn the_format_version_is_twelve() {
-    // 12 since `docs/specs/m19-profile-stock.md`.
-    assert_eq!(FORMAT_VERSION, 12);
+fn the_format_version_is_thirteen() {
+    // 13 since `docs/specs/m22-library-instance-material.md`.
+    assert_eq!(FORMAT_VERSION, 13);
 }
 
 #[test]
-fn version_thirteen_is_not_known() {
+fn version_fourteen_is_not_known() {
     err_at(
-        "drydock-model 13\nbody root\nend\n",
+        "drydock-model 14\nbody root\nend\n",
         1,
-        ReadErrorKind::UnsupportedVersion(13),
+        ReadErrorKind::UnsupportedVersion(14),
     );
 }
 

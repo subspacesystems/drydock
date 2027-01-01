@@ -281,6 +281,28 @@ impl Model {
         Ok(Some(from))
     }
 
+    /// The material new instances of `definition` are placed with (a library item's default
+    /// finish). Behaviour: `docs/specs/m22-library-instance-material.md`.
+    pub fn finish(&self, definition: DefinitionId) -> Option<MaterialId> {
+        // Skeleton: m22-library-instance-material.
+        let _ = definition;
+        None
+    }
+
+    /// Set (`Some`) or remove (`None`) the finish of `definition` as one record in `log`.
+    /// Nothing is appended when it is unchanged. Errors (nothing changes):
+    /// `MissingDefinition`, `MissingMaterial`.
+    pub fn set_finish(
+        &mut self,
+        definition: DefinitionId,
+        material: Option<MaterialId>,
+        log: &mut ModelEdit,
+    ) -> Result<(), ModelError> {
+        // Skeleton: m22-library-instance-material.
+        let _ = (definition, material, log);
+        Ok(())
+    }
+
     /// Apply one `MetaRecord` (called by `Model::apply`). On error, nothing changes.
     pub(crate) fn apply_meta_record(&mut self, record: &MetaRecord) -> Result<(), ModelError> {
         match record {
