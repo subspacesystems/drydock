@@ -51,6 +51,9 @@ impl Editor {
     /// Flip the selection about the plane through the centre of its bounding box that is
     /// perpendicular to axis `axis` (0 red, 1 green, 2 blue). True when the model changed.
     pub fn flip(&mut self, axis: usize, model: &mut Model) -> bool {
+        if self.freeform.is_some() {
+            return false;
+        }
         if axis >= 3 || self.scale_dragging() {
             return false;
         }
@@ -62,6 +65,16 @@ impl Editor {
             self.message = Some("Select something to flip".to_string());
             return false;
         };
+        if let BodyId::Definition(definition) = self.body(model)
+            && model.is_parametric(definition)
+        {
+            let panel = matches!(model.board_params(definition), Some(PartParams::Panel(_)));
+            self.freeform = Some(crate::freeform::HeldFreeform {
+                question: crate::freeform::FreeformQuestion { definition, panel },
+                action: crate::freeform::HeldAction::Flip(axis),
+            });
+            return false;
+        }
         let center = bounds.center();
         let factors = match axis {
             0 => DVec3::new(-1.0, 1.0, 1.0),
@@ -136,9 +149,27 @@ impl Editor {
         view: &Viewport,
         cursor: DVec2,
         mods: Modifiers,
+        count: u32,
     ) -> bool {
         if self.resizes(model) {
             return self.click_resize(model, view, cursor, mods);
+        }
+        if self.scale.stage() == ScaleStage::Pick
+            && let BodyId::Definition(definition) = self.body(model)
+            && model.is_parametric(definition)
+            && self.hovered_handle(model, view, cursor).is_some()
+        {
+            let panel = matches!(model.board_params(definition), Some(PartParams::Panel(_)));
+            self.freeform = Some(crate::freeform::HeldFreeform {
+                question: crate::freeform::FreeformQuestion { definition, panel },
+                action: crate::freeform::HeldAction::Click {
+                    view: *view,
+                    cursor,
+                    mods,
+                    count,
+                },
+            });
+            return false;
         }
         self.scale.set_about_center(mods.ctrl);
         self.scale.set_invert_uniform(mods.shift);

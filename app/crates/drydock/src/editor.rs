@@ -894,7 +894,7 @@ impl Editor {
             Tool::Panel => self.click_panel(model, view, cursor),
             Tool::Rotate => self.click_rotate(model, view, cursor),
             Tool::Move => self.click_move(model, view, cursor),
-            Tool::Scale => self.click_scale(model, view, cursor, mods),
+            Tool::Scale => self.click_scale(model, view, cursor, mods, count),
             Tool::Tape => self.click_tape(model, view, cursor),
             Tool::Erase => self.click_erase(model, view, cursor),
             Tool::Paint => self.click_paint(model, view, cursor, mods),
