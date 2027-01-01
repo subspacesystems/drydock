@@ -767,6 +767,11 @@ impl Model {
             || self
                 .stock_items()
                 .any(|(_, item)| item.material == Some(id))
+            || self.finish_values().any(|material| material == id)
+    }
+
+    fn finish_values(&self) -> impl Iterator<Item = MaterialId> + '_ {
+        self.definitions().filter_map(|(id, _)| self.finish(id))
     }
 
     /// Whether placing an instance of `definition` in `body` would close a cycle.
@@ -1105,6 +1110,7 @@ impl Model {
             .ok_or(ModelError::MissingDefinition(id))?;
         let mut clearing = ModelEdit::new();
         self.set_source(SourceTarget::Definition(id), None, &mut clearing)?;
+        self.set_finish(id, None, &mut clearing)?;
         let keys: Vec<String> = self.attrs(id).map(|(key, _)| key.to_string()).collect();
         for key in keys {
             self.remove_attr(id, &key, &mut clearing)?;
@@ -1381,6 +1387,7 @@ impl Model {
                     || self.attrs(*id).next().is_some()
                     || self.made_from(*id).is_some()
                     || self.stock_store().boards().contains_key(id)
+                    || self.finish(*id).is_some()
                 {
                     return Err(ModelError::DefinitionHasMeta(*id));
                 }

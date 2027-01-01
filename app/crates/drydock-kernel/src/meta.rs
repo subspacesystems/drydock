@@ -110,6 +110,11 @@ pub enum MetaRecord {
         from: Option<AttrValue>,
         to: Option<AttrValue>,
     },
+    SetFinish {
+        definition: DefinitionId,
+        from: Option<MaterialId>,
+        to: Option<MaterialId>,
+    },
 }
 
 impl MetaRecord {
@@ -132,6 +137,15 @@ impl MetaRecord {
                 from: to.clone(),
                 to: from.clone(),
             },
+            MetaRecord::SetFinish {
+                definition,
+                from,
+                to,
+            } => MetaRecord::SetFinish {
+                definition: *definition,
+                from: *to,
+                to: *from,
+            },
         }
     }
 }
@@ -143,12 +157,13 @@ impl MetaRecord {
 pub struct Meta {
     sources: BTreeMap<SourceTarget, Source>,
     attrs: BTreeMap<DefinitionId, BTreeMap<String, AttrValue>>,
+    finishes: BTreeMap<DefinitionId, MaterialId>,
 }
 
 impl Meta {
-    /// True when there are no sources and no attributes.
+    /// True when there are no sources, attributes or finishes.
     pub fn is_empty(&self) -> bool {
-        self.sources.is_empty() && self.attrs.is_empty()
+        self.sources.is_empty() && self.attrs.is_empty() && self.finishes.is_empty()
     }
 }
 
@@ -284,9 +299,7 @@ impl Model {
     /// The material new instances of `definition` are placed with (a library item's default
     /// finish). Behaviour: `docs/specs/m22-library-instance-material.md`.
     pub fn finish(&self, definition: DefinitionId) -> Option<MaterialId> {
-        // Skeleton: m22-library-instance-material.
-        let _ = definition;
-        None
+        self.meta().finishes.get(&definition).copied()
     }
 
     /// Set (`Some`) or remove (`None`) the finish of `definition` as one record in `log`.
@@ -298,8 +311,25 @@ impl Model {
         material: Option<MaterialId>,
         log: &mut ModelEdit,
     ) -> Result<(), ModelError> {
-        // Skeleton: m22-library-instance-material.
-        let _ = (definition, material, log);
+        if self.definition(definition).is_none() {
+            return Err(ModelError::MissingDefinition(definition));
+        }
+        if let Some(material) = material
+            && self.material(material).is_none()
+        {
+            return Err(ModelError::MissingMaterial(material));
+        }
+        let from = self.finish(definition);
+        if from == material {
+            return Ok(());
+        }
+        let record = ModelRecord::Meta(MetaRecord::SetFinish {
+            definition,
+            from,
+            to: material,
+        });
+        self.apply(&record)?;
+        log.records.push(record);
         Ok(())
     }
 
@@ -375,6 +405,33 @@ impl Model {
                                 meta.attrs.remove(definition);
                             }
                         }
+                    }
+                }
+                Ok(())
+            }
+            MetaRecord::SetFinish {
+                definition,
+                from,
+                to,
+            } => {
+                if self.definition(*definition).is_none() {
+                    return Err(ModelError::MissingDefinition(*definition));
+                }
+                if let Some(material) = to
+                    && self.material(*material).is_none()
+                {
+                    return Err(ModelError::MissingMaterial(*material));
+                }
+                let stored = self.finish(*definition);
+                if stored != *from {
+                    return Err(ModelError::Mismatch);
+                }
+                match to {
+                    Some(material) => {
+                        self.meta_mut().finishes.insert(*definition, *material);
+                    }
+                    None => {
+                        self.meta_mut().finishes.remove(definition);
                     }
                 }
                 Ok(())
