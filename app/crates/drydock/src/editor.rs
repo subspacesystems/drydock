@@ -316,6 +316,8 @@ pub struct Editor {
     tape: TapeTool,
     tape_point_guides: bool,
     scale_segments: Vec<(DVec3, DVec3)>,
+    /// The boards and panels of the scale in progress, as they would be (`board_scale::part_lines`).
+    scale_part_lines: Vec<(DVec3, DVec3)>,
     material: Option<MaterialId>,
     eyedropper_armed: bool,
     clipboard: Option<Clipboard>,
@@ -420,6 +422,7 @@ impl Editor {
             tape: TapeTool::new(),
             tape_point_guides: false,
             scale_segments: Vec::new(),
+            scale_part_lines: Vec::new(),
             material: None,
             eyedropper_armed: false,
             clipboard: None,
@@ -586,6 +589,7 @@ impl Editor {
         self.scale = ScaleTool::new();
         self.scale_hover = None;
         self.scale_segments.clear();
+        self.scale_part_lines.clear();
         self.resize = ResizeTool::new();
         self.resize_hover = None;
         self.resize_segments.clear();
@@ -1527,6 +1531,7 @@ impl Editor {
                     return Vec::new();
                 };
                 let mut segments = box_edges(bounds);
+                segments.extend(&self.scale_part_lines);
                 if let Some(matrix) = self.scale.matrix() {
                     for &(a, b) in &self.scale_segments {
                         segments.push((matrix.transform_point3(a), matrix.transform_point3(b)));
@@ -2164,13 +2169,17 @@ impl Editor {
     }
 
     fn collect_rotate_segments(&self, model: &Model) -> Vec<(DVec3, DVec3)> {
+        self.collect_segments(model, &self.selection)
+    }
+
+    fn collect_segments(&self, model: &Model, selection: &[Entity]) -> Vec<(DVec3, DVec3)> {
         let body = self.body(model);
         let Some(ctx) = model.body(body).map(|body| body.geometry()) else {
             return Vec::new();
         };
         let mut edges = BTreeSet::new();
         let mut instances = Vec::new();
-        for entity in &self.selection {
+        for entity in selection {
             match *entity {
                 Entity::Edge(id) => {
                     edges.insert(id);

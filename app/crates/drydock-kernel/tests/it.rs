@@ -28,6 +28,10 @@ mod t_board_resize_props;
 mod t_board_restock;
 #[path = "board_restock_props.rs"]
 mod t_board_restock_props;
+#[path = "board_scale.rs"]
+mod t_board_scale;
+#[path = "board_scale_props.rs"]
+mod t_board_scale_props;
 #[path = "click.rs"]
 mod t_click;
 #[path = "click_props.rs"]
