@@ -744,6 +744,8 @@ Inference while drawing and moving. An axis or locked direction meets edges and 
 | `m22-snap-parallel-kernel` | Kernel: parallel and perpendicular to a given reference edge, lockable and combined with other snaps; property tests | `m22-snap-lock-meets` |
 | `m22-snap-from-point-kernel` | Kernel: the axes through a given reference point, lockable and combined with other snaps; property tests | `m22-snap-lock-meets` |
 | `m22-snap-hover-tools` | Line and Move: hovering an edge or point makes it the reference, hints and guide lines, Shift lock on these; guide and README | `m22-snap-parallel-kernel`, `m22-snap-from-point-kernel` |
+| `m23-clearance-freeform` | Grow/Shrink by Clearance on a board or panel asks to make it freeform, as the other shape tools do, so its stored size never disagrees with its shape | |
+| `m23-volume-stretch` | Entity Info's Volume includes an instance's stretch | |
 
 **Done when:** all rows are merged, and in the real window each of the five behaviours is used to place a line or move an object, including a line parallel to another that ends on a third.
 
