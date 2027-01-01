@@ -748,12 +748,7 @@ impl CachedClient {
 
     pub fn categories(&self, kind: Option<&Kind>) -> Result<Answer<CategoryTree>, LibraryError> {
         let key = categories_key(kind);
-        let mut answer = self.short_lived(&key, |client| client.categories(kind))?;
-        answer
-            .value
-            .categories
-            .retain(|c| !(c.children.is_empty() && c.count < 2));
-        Ok(answer)
+        self.short_lived(&key, |client| client.categories(kind))
     }
 
     /// The item and its latest version. Without trusted keys the version is also stored as an
