@@ -755,14 +755,19 @@ fn lock_projects_endpoint_onto_line() {
 }
 
 #[test]
-fn lock_ignores_edges_faces_and_axes() {
+fn lock_runs_free_over_a_face_it_lies_in() {
     let mut ctx = Context::new();
     polygon(&mut ctx, &square(2.0, 2.0, 0.0, 10.0));
     let d = v(1.0, 1.0, 0.0);
-    let r = infer_ok(&ctx, &locked(5.0, 2.1, d));
+    let r = infer_ok(&ctx, &locked(6.0, 3.1, d));
     assert_eq!(r.snap, Snap::Along);
-    assert_close(r.point, v(3.55, 3.55, 0.0));
+    assert_close(r.point, v(4.55, 4.55, 0.0));
     assert_eq!(r.axis, None);
+    // Its edges end on the line, at the corner.
+    let e = edge(&ctx, v(2.0, 2.0, 0.0), v(12.0, 2.0, 0.0));
+    let r = infer_ok(&ctx, &locked(5.0, 2.1, d));
+    assert_eq!(r.snap, Snap::OnEdge(e));
+    assert_close(r.point, v(2.0, 2.0, 0.0));
 }
 
 #[test]

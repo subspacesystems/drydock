@@ -85,6 +85,7 @@ fn snap_kind(s: Snap) -> u8 {
         Snap::OnFace(_) => 5,
         Snap::Ground => 6,
         Snap::Along => 7,
+        Snap::Intersection(..) => 8,
     }
 }
 

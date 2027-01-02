@@ -328,7 +328,11 @@ struct Look {
     anchor: bool,
     /// Aim where an axis through the anchor crosses an edge, if one does.
     crossing: bool,
+    /// Aim where two edges cross, if any do.
+    intersection: bool,
     lock: Option<DVec3>,
+    /// Aim where the lock line meets an edge or a face, if it meets any.
+    meeting: bool,
     center: bool,
     /// Project straight down whatever the ray does: the kernel can't assume the two agree.
     skewed: bool,
@@ -368,12 +372,28 @@ fn look() -> impl Strategy<Value = Look> {
             Just((true, false)),
             Just((true, true))
         ],
-        prop::option::weighted(0.25, prop_oneof![Just(DVec3::X), any_dir]),
+        (
+            prop::option::weighted(0.4, prop_oneof![Just(DVec3::X), Just(DVec3::Z), any_dir]),
+            any::<bool>(),
+        ),
         prop::bool::weighted(0.3),
         prop::bool::weighted(0.1),
+        prop::bool::weighted(0.3),
     )
         .prop_map(
-            |(aims, off, dir, parallel, back, zoom, (anchor, crossing), lock, center, skewed)| {
+            |(
+                aims,
+                off,
+                dir,
+                parallel,
+                back,
+                zoom,
+                (anchor, crossing),
+                (lock, meeting),
+                center,
+                skewed,
+                intersection,
+            )| {
                 Look {
                     aims,
                     off,
@@ -383,7 +403,9 @@ fn look() -> impl Strategy<Value = Look> {
                     zoom,
                     anchor,
                     crossing,
+                    intersection,
                     lock,
+                    meeting,
                     center,
                     skewed,
                 }
@@ -401,6 +423,18 @@ impl Look {
             let crossings = scene.crossing_aims(other, AXES);
             if !crossings.is_empty() {
                 aim = *self.aims.0.get(&crossings);
+            }
+        }
+        if self.intersection {
+            let intersections = scene.intersection_aims();
+            if !intersections.is_empty() {
+                aim = *self.aims.0.get(&intersections);
+            }
+        }
+        if let (Some(lock), true) = (self.lock, self.meeting) {
+            let meetings = scene.lock_aims(other, lock);
+            if !meetings.is_empty() {
+                aim = *self.aims.0.get(&meetings);
             }
         }
         let forward = self.dir.normalize();

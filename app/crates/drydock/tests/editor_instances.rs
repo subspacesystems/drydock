@@ -180,6 +180,31 @@ fn a_line_started_on_an_instance_corner_starts_exactly_there() {
 }
 
 #[test]
+fn a_line_ends_where_a_drawn_line_crosses_an_edge_of_an_instance() {
+    let (mut model, _, mut editor, view) = world();
+    // Crosses the square's side x = 6 at y = 1, far from every end and middle.
+    model
+        .edit_geometry(BodyId::Root, &mut ModelEdit::new(), |ctx, edit| {
+            ctx.add_edge(v(3.0, 1.0, 0.0), v(7.5, 1.0, 0.0), edit)
+                .unwrap();
+        })
+        .unwrap();
+    editor.set_tool(Tool::Line);
+    let start = px(&view, v(2.0, 9.0, 0.0));
+    editor.pointer_move(&mut model, &view, start, NONE);
+    editor.click(&mut model, &view, start, NONE, 1);
+    let c = px(&view, v(6.0, 1.0, 0.0)) + DVec2::new(4.0, -3.0);
+    editor.pointer_move(&mut model, &view, c, NONE);
+    let hint = editor.hint().expect("a hint");
+    assert!(matches!(hint.snap, Snap::Intersection(..)), "{hint:?}");
+    editor.click(&mut model, &view, c, NONE, 1);
+    let ctx = model.root().geometry();
+    // The drawn line is split where the new one meets it.
+    assert_eq!(ctx.edge_count(), 3);
+    assert!(ctx.find_vertex(v(6.0, 1.0, 0.0), 1e-6).is_some());
+}
+
+#[test]
 fn the_rectangle_tool_snaps_to_an_instance_corner() {
     let (mut model, _, mut editor, view) = world();
     editor.set_tool(Tool::Rectangle);

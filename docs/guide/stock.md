@@ -58,7 +58,7 @@ The first time a geometry tool is used inside a board or panel, it asks "Make th
 
 ## Resizing with the Scale tool
 
-Select one board or panel and choose the Scale tool. Instead of the box, a board shows a handle at each end of its length, and a panel also shows a handle at each end of its width. Drag a handle to change the stored length or width; the other end stays where it is. While you drag, the end snaps to corners, midpoints and edges, and the measurement box shows how much longer or shorter the part will be and its new size.
+Select one board or panel and choose the Scale tool. Instead of the box, a board shows a handle at each end of its length, and a panel also shows a handle at each end of its width. Drag a handle to change the stored length or width; the other end stays where it is. While you drag, the end snaps to corners, midpoints, intersections and edges, and the measurement box shows how much longer or shorter the part will be and its new size.
 
 Type a length and press `Enter` to add or take off that amount instead of using the pointer; for example type `1.5` to add an inch and a half, or a negative number to go the other way. With `Ctrl` the part resizes about its centre, so both ends move and the amount you type is the total change. A panel can't be longer or wider than its sheet.
 

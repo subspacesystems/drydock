@@ -35,13 +35,14 @@ Candidates 1-5 must be in range. Then:
 7. **Ground**: the plane through `anchor` (or through the world origin without an anchor) with normal `axes[2]`. The ray must not be parallel to it (`|d̂ · axes[2]| >= 1e-12`) and must meet it at `t >= 0`; `p` = that point.
 
 ## `infer(ctx, probe)`
-Since `m22-snap-axis-edge`, the crossing of an axis with an edge comes between Center and OnEdge.
+Since `m22-snap-intersection`, the crossing of two edges comes after Center, also under a lock; since `m22-snap-axis-edge`, the crossing of an axis with an edge comes between that and OnEdge.
 
 Without an active lock: take the first category in the order above that has a candidate. Within a category, choose by smallest screen distance, then smallest depth, then lowest id. Categories 6 and 7 have at most one candidate each. `snap` names the category and id; `point` = the candidate's `p`. `None` when no category has a candidate.
 
 **Lock.** The lock is active when `anchor` is `Some` and `lock` is a finite non-zero vector; otherwise `lock` is ignored. Let `â` be the lock normalized and the lock line `anchor + s·â`.
-- Look for an Endpoint, Midpoint or Center candidate as above (categories 1-3 only, same order and tie rules). If one is found, `point` = its `p` projected onto the lock line (`anchor + ((p - anchor) · â)·â`) and `snap` = that candidate's snap.
+- Look for an Endpoint, Midpoint, Center or Intersection candidate as above (categories 1-3 and the point crossing, same order and tie rules). If one is found, `point` = its `p` projected onto the lock line (`anchor + ((p - anchor) · â)·â`) and `snap` = that candidate's snap.
 - Otherwise `snap` = `Along` and `point` = the point of the lock line closest to the ray's line; if the lock line is parallel to the ray (`|d̂ × â| < 1e-9`), `point` = `anchor`.
+- Since `m22-snap-lock-meets`, edges and faces count too: a locked line ends where it meets the edge or face pointed at, if it does.
 - An active lock always gives `Some`.
 
 **axis.** `Some(i)` when there is an anchor, `|point - anchor| > TOL` and `|u · axes[i]| >= 1 - 1e-9` for `u` = `(point - anchor)` normalized; the lowest such `i`. Otherwise `None`. (An `OnAxis(i)` result has `axis` = `Some(i)`.)

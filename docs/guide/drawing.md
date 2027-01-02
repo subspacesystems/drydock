@@ -4,7 +4,7 @@ Everything in Drydock begins with a flat shape. This page shows the four drawing
 
 ## Lines
 
-Press `L` for the Line tool. Click a start point, then click the next point, and each click continues the chain so you can draw several connected edges in a row. Press `Esc` to end the chain or to cancel the line you are drawing. As you move, the cursor snaps to useful places: endpoints, midpoints, centers, points on edges and faces, the ground, and along the red, green and blue axes. A hint beside the cursor names the snap, for example "Endpoint" or "On Red Axis", so you can trust what the next click will attach to. Where an axis from the last point crosses an edge, even an edge inside a component, the cursor also snaps to the crossing, and the hint then reads, for example, "On Edge on Blue Axis".
+Press `L` for the Line tool. Click a start point, then click the next point, and each click continues the chain so you can draw several connected edges in a row. Press `Esc` to end the chain or to cancel the line you are drawing. As you move, the cursor snaps to useful places: endpoints, midpoints, centers, intersections, points on edges and faces, the ground, and along the red, green and blue axes. Where two edges cross, also a line you drew and an edge inside a component, the cursor snaps to the crossing and the hint reads "Intersection". A hint beside the cursor names the snap, for example "Endpoint" or "On Red Axis", so you can trust what the next click will attach to. Where an axis from the last point crosses an edge, even an edge inside a component, the cursor also snaps to the crossing, and the hint then reads, for example, "On Edge on Blue Axis".
 
 ## Rectangles
 
@@ -24,7 +24,7 @@ While you are drawing, you can type a number instead of clicking. Add a unit suc
 
 ## Locking a direction
 
-The arrow keys lock a line to an axis: `Right` is red, `Left` is green, and `Up` or `Down` is blue. Press the same arrow again to release the lock. If you hold `Shift`, the line locks to the direction you are already showing. Locking keeps a line perfectly straight while you choose its length.
+The arrow keys lock a line to an axis: `Right` is red, `Left` is green, and `Up` or `Down` is blue. Press the same arrow again to release the lock. If you hold `Shift`, the line locks to the direction you are already showing. Locking keeps a line perfectly straight while you choose its length. While a direction is locked, pointing at an edge or a face, also inside a component, ends the line where it meets it, and the hint then reads, for example, "Locked: On Edge on Red Axis"; if they don't meet, the line follows the cursor.
 
 ## Locking the drawing plane
 
