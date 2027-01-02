@@ -112,8 +112,11 @@ pub fn hint_label(inference: &Inference, theme: Theme) -> HintLabel {
 /// Whether the viewport writes the label beside the marker. False for an Extrude that drags
 /// freely (`docs/specs/m23-extrude-snap.md`): `pushing` with nothing snapped.
 pub fn shows_label(inference: &Inference, pushing: bool) -> bool {
-    let _ = (inference, pushing);
-    true
+    !(pushing
+        && inference.snap == Snap::Along
+        && inference.axis.is_none()
+        && inference.relation.is_none()
+        && inference.from_point.is_none())
 }
 
 /// Whether the viewport draws a guide line from the anchor to the inferred point

@@ -32,7 +32,13 @@ impl Editor {
     /// In world coordinates, the marker on the moved face and the snapped point the distance
     /// comes from (`docs/specs/m23-extrude-snap.md`).
     pub fn pushpull_guide(&self) -> Option<[DVec3; 2]> {
-        None
+        if self.tool != Tool::PushPull {
+            return None;
+        }
+        let push = self.push.as_ref()?;
+        let snapped = push.guide?;
+        let marker = push.start + push.normal * push.distance;
+        (marker.distance(snapped) > TOL).then_some([self.to_world(marker), self.to_world(snapped)])
     }
 
     /// Push/Pull: the signed distance along the face's front normal that the next click
@@ -53,10 +59,8 @@ impl Editor {
         }
 
         let inf = self.infer_at(model, view, cursor);
-        let (snap, axis) = match inf {
-            Some(inf) => (inf.snap, inf.axis),
-            None => (Snap::Along, None),
-        };
+        let (origin, dir) = self.body_ray(view, cursor);
+        let mut snapped = None;
         let distance = {
             let push = self.push.as_ref().expect("pushing");
             match inf {
@@ -66,12 +70,26 @@ impl Editor {
                         Snap::Endpoint(_) | Snap::Midpoint(_) | Snap::Intersection(..)
                     ) =>
                 {
+                    snapped = Some(inf);
                     Some((inf.point - push.start).dot(push.normal))
                 }
-                _ => {
-                    let (origin, dir) = self.body_ray(view, cursor);
-                    closest_on_line(push.start, push.normal, origin, dir)
+                Some(inf) if matches!(inf.snap, Snap::OnEdge(_) | Snap::OnFace(_)) => {
+                    let parallel = match inf.snap {
+                        Snap::OnFace(_) => {
+                            infer::face_normal_in(model, &self.path, !self.hide_rest, origin, dir)
+                                .is_some_and(|normal| normal.cross(push.normal).length() < 1e-6)
+                        }
+                        _ => true,
+                    };
+                    let along = (inf.point - push.start).dot(push.normal);
+                    if parallel && along.abs() > TOL {
+                        snapped = Some(inf);
+                        Some(along)
+                    } else {
+                        closest_on_line(push.start, push.normal, origin, dir)
+                    }
                 }
+                _ => closest_on_line(push.start, push.normal, origin, dir),
             }
         };
         if let Some(distance) = distance
@@ -79,8 +97,15 @@ impl Editor {
         {
             push.distance = distance;
         }
+        if let Some(push) = self.push.as_mut() {
+            push.guide = snapped.map(|inf| inf.point);
+        }
 
         let push = self.push.as_ref().expect("pushing");
+        let (snap, axis) = match snapped {
+            Some(inf) => (inf.snap, inf.axis),
+            None => (Snap::Along, None),
+        };
         self.hint = Some(Inference {
             point: push.start + push.normal * push.distance,
             snap,
@@ -137,6 +162,7 @@ impl Editor {
             normal,
             distance: 0.0,
             loops,
+            guide: None,
         });
         self.hint = Some(Inference {
             point: start,

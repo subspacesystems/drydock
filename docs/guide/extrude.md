@@ -4,7 +4,7 @@ Extrude gives a flat face some thickness. It is the step that turns your drawing
 
 ## Pushing a face
 
-Press `P` for the Extrude tool. Click a face, then move the cursor along the direction you want to pull it out or push it in. A preview shows the new shape as you move, so you can see the result before you commit. Click again to finish. If you move the cursor over a corner elsewhere in the model, the height snaps to match that corner, which is a simple way to keep two parts level. A distance of zero does nothing, `Esc` abandons the push, and undo takes back a finished one. When you are learning, use the preview freely: nothing changes until the second click.
+Press `P` for the Extrude tool. Click a face, then move the cursor along the direction you want to pull it out or push it in. A preview shows the new shape as you move, so you can see the result before you commit. Click again to finish. The height matches a corner, midpoint, crossing, edge or parallel face under the cursor, anywhere in the model, and a dashed line shows what it matched. For example, point at the far edge of a wall to push a window exactly through its thickness. A distance of zero does nothing, `Esc` abandons the push, and undo takes back a finished one. When you are learning, use the preview freely: nothing changes until the second click.
 
 ## Typing a distance
 

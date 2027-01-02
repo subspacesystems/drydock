@@ -5,7 +5,7 @@
 //! (`docs/specs/m17-split-app-overlays.md`).
 
 use drydock::editor::Viewport as EditorViewport;
-use drydock::hints::{axis_color, hint_label, shows_guide};
+use drydock::hints::{axis_color, hint_label, shows_guide, shows_label};
 use drydock::icons::{self, Icon};
 use drydock::input::Tool;
 use drydock::look;
@@ -268,6 +268,16 @@ impl App {
                 let color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
                 painter.line_segment([from, to], egui::Stroke::new(1.5, color));
             }
+            if let Some([from, to]) = editor.pushpull_guide()
+                && let (Some(from), Some(to)) = (project(from), project(to))
+            {
+                painter.extend(egui::Shape::dashed_line(
+                    &[from, to],
+                    egui::Stroke::new(1.5, color),
+                    6.0,
+                    4.0,
+                ));
+            }
 
             let square = Rect::from_center_size(point, egui::vec2(8.0, 8.0));
             painter.rect_filled(square, 1.0, color);
@@ -278,25 +288,28 @@ impl App {
                 egui::StrokeKind::Outside,
             );
 
-            let mut text = label.text;
-            if editor.is_locked() {
-                text = format!("Locked: {text}");
+            let pushing = editor.tool() == Tool::PushPull && editor.pushpull_distance().is_some();
+            if shows_label(&hint, pushing) {
+                let mut text = label.text;
+                if editor.is_locked() {
+                    text = format!("Locked: {text}");
+                }
+                let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), color);
+                let padding = egui::vec2(5.0, 2.0);
+                let size = galley.size() + padding * 2.0;
+                let mut min = point + egui::vec2(14.0, 14.0);
+                min.x = min.x.min(rect.right() - size.x).max(rect.left());
+                min.y = min.y.min(rect.bottom() - size.y).max(rect.top());
+                let box_rect = Rect::from_min_size(min, size);
+                painter.rect_filled(box_rect, 3.0, Color32::from_rgb(30, 30, 30));
+                painter.rect_stroke(
+                    box_rect,
+                    3.0,
+                    egui::Stroke::new(1.0, color),
+                    egui::StrokeKind::Inside,
+                );
+                painter.galley(box_rect.min + padding, galley, color);
             }
-            let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), color);
-            let padding = egui::vec2(5.0, 2.0);
-            let size = galley.size() + padding * 2.0;
-            let mut min = point + egui::vec2(14.0, 14.0);
-            min.x = min.x.min(rect.right() - size.x).max(rect.left());
-            min.y = min.y.min(rect.bottom() - size.y).max(rect.top());
-            let box_rect = Rect::from_min_size(min, size);
-            painter.rect_filled(box_rect, 3.0, Color32::from_rgb(30, 30, 30));
-            painter.rect_stroke(
-                box_rect,
-                3.0,
-                egui::Stroke::new(1.0, color),
-                egui::StrokeKind::Inside,
-            );
-            painter.galley(box_rect.min + padding, galley, color);
         }
         if editor.eyedropper_armed()
             && let Some(pointer) = ui.ctx().input(|input| input.pointer.latest_pos())

@@ -225,6 +225,8 @@ struct PushState {
     normal: DVec3,
     distance: f64,
     loops: Vec<Vec<DVec3>>,
+    /// The snapped point the distance came from, in open body coordinates.
+    guide: Option<DVec3>,
 }
 
 #[derive(Clone, Copy)]

@@ -1808,8 +1808,14 @@ pub fn face_normal_in(
     origin: DVec3,
     dir: DVec3,
 ) -> Option<DVec3> {
-    let _ = (model, path, rest, origin, dir);
-    None
+    if let Some(flat) = cached_flat_in(model, path, rest) {
+        return flat_ray_face(&flat, origin, dir, false)
+            .and_then(|(face, _)| unit(face.plane.normal));
+    }
+    let body = path.body(model)?;
+    let ctx = model.body(body)?.geometry();
+    let (face, _) = ray_face(ctx, origin, dir)?;
+    unit(ctx.face_plane(face)?.normal)
 }
 
 /// Like [`pick_model`], for the body open at `path` (`docs/specs/m4-edit-path.md`). The probe
