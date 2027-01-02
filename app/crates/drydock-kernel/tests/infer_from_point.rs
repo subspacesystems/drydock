@@ -573,6 +573,42 @@ fn in_a_turned_component_the_axes_are_those_shown() {
     assert_eq!((r.snap, r.from_point), (Snap::Ground, None));
 }
 
+/// Turned -45 degrees about red, the component's green axis through a point looks like red in
+/// this view. The first axis is the answer, whichever of the two the cursor was aimed along.
+#[test]
+fn of_two_axes_that_look_the_same_the_first_is_the_answer() {
+    let turned = |angle: f64| {
+        DMat4::from_scale_rotation_translation(
+            DVec3::splat(0.3),
+            DQuat::from_rotation_x(angle),
+            DVec3::ZERO,
+        )
+    };
+    let ask_along_green = |angle: f64| {
+        let (model, path, axes) = opened(turned(angle));
+        let aim = axes[1] * -2.0;
+        let probe = Probe {
+            anchor: None,
+            axes,
+            ..iso(aim)
+        };
+        let r = infer_with_reference(&model, &path, true, &probe, &from(DVec3::ZERO)).unwrap();
+        assert!(off_screen(r.point, &probe) <= 0.011, "{r:?}");
+        assert_eq!(r.snap, Snap::Along);
+        (r, aim, axes)
+    };
+
+    let (r, aim, axes) = ask_along_green(-std::f64::consts::FRAC_PI_4);
+    assert_eq!(r.from_point, Some(0));
+    assert!(r.point.cross(axes[0]).length() < 1e-6, "{:?}", r.point);
+    assert!(r.point.distance(aim) > 1.0, "{:?}", r.point);
+
+    // Turned less, the two can be told apart.
+    let (r, aim, _) = ask_along_green(-0.2);
+    assert_eq!(r.from_point, Some(1));
+    assert_close(r.point, aim);
+}
+
 // -- nothing to go by --------------------------------------------------------------
 
 #[test]
@@ -614,6 +650,13 @@ fn open_at() -> impl Strategy<Value = DMat4> {
         .prop_map(|(s, r, t)| DMat4::from_scale_rotation_translation(s, r, t))
 }
 
+/// How far, in pixels, the line through `q` along `axis` passes from the cursor.
+fn line_off_screen(q: DVec3, axis: DVec3, probe: &Probe) -> f64 {
+    let across = probe.dir.cross(axis).cross(probe.dir);
+    let along = (probe.origin - q).dot(across) / axis.dot(across);
+    off_screen(q + axis * along, probe)
+}
+
 fn off_screen(p: DVec3, probe: &Probe) -> f64 {
     iso_project(p).unwrap().distance(probe.cursor)
 }
@@ -622,8 +665,8 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
 
     /// With the cursor on an axis through the point, in any open component, something is offered
-    /// that is at least as near as that, and it is that axis unless one through the anchor looks
-    /// the same there.
+    /// that is at least as near as that. It is that axis, unless another axis through the point
+    /// passes within 0.011 px of the cursor too, or one through the anchor looks the same there.
     #[test]
     fn the_axes_are_found(
         at in open_at(),
@@ -640,8 +683,15 @@ proptest! {
         prop_assert!(off_screen(got.point, &probe) <= 0.011, "{:?}", got);
         match got.snap {
             Snap::Along => {
-                prop_assert_eq!(got.from_point, Some(i));
-                prop_assert!(got.point.distance(aim) < 1e-6, "{:?}", got.point);
+                let Some(k) = got.from_point else {
+                    return Err(TestCaseError::fail(format!("no axis: {got:?}")));
+                };
+                let px = line_off_screen(q, axes[k], &probe);
+                prop_assert!(k == i || px <= 0.011, "axis {k} for {i}, {px} px away");
+                prop_assert!((got.point - q).cross(axes[k]).length() < 1e-6, "{:?}", got.point);
+                if k == i {
+                    prop_assert!(got.point.distance(aim) < 1e-6, "{:?}", got.point);
+                }
             }
             Snap::OnAxis(_) => prop_assert!(anchor.is_some()),
             other => prop_assert!(false, "{:?}", other),
