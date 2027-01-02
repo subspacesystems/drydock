@@ -222,7 +222,7 @@ fn moves_over_loose_geometry() {
 }
 
 /// Two components of three layers each, one shifted against the other so that every edge of one
-/// crosses edges of the other: over 40,000 crossings.
+/// crosses edges of the other: 21,600 crossings.
 fn crossed() -> Model {
     let mut model = with_copies(stack(false));
     let (id, mut second) = {

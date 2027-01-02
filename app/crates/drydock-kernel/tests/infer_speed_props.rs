@@ -3,7 +3,8 @@
 
 //! Inference answers exactly what the plain search in `infer_reference` answers
 //! (`docs/specs/m17-infer-speed.md`): same snap, same ids, same point to the last bit. And
-//! `ray_face_in` what `ray_face` answers on the open body (`docs/specs/m17-hover-face.md`).
+//! `ray_face_in` what `ray_face` answers on the open body (`docs/specs/m17-hover-face.md`). Half
+//! the questions are also asked with a reference edge (`docs/specs/m22-snap-parallel-kernel.md`).
 
 mod infer_reference;
 
@@ -336,6 +337,8 @@ struct Look {
     center: bool,
     /// Project straight down whatever the ray does: the kernel can't assume the two agree.
     skewed: bool,
+    /// Which edge is the reference, if any, and whether to aim at a line it gives.
+    reference: Option<(prop::sample::Index, bool)>,
 }
 
 fn look() -> impl Strategy<Value = Look> {
@@ -379,6 +382,10 @@ fn look() -> impl Strategy<Value = Look> {
         prop::bool::weighted(0.3),
         prop::bool::weighted(0.1),
         prop::bool::weighted(0.3),
+        prop::option::weighted(
+            0.6,
+            (any::<prop::sample::Index>(), prop::bool::weighted(0.7)),
+        ),
     )
         .prop_map(
             |(
@@ -393,6 +400,7 @@ fn look() -> impl Strategy<Value = Look> {
                 center,
                 skewed,
                 intersection,
+                reference,
             )| {
                 Look {
                     aims,
@@ -408,14 +416,21 @@ fn look() -> impl Strategy<Value = Look> {
                     meeting,
                     center,
                     skewed,
+                    reference,
                 }
             },
         )
 }
 
 impl Look {
-    /// Calls `check` with the probe, aimed at one of `aims` or at a crossing in `scene`.
-    fn with_probe<R>(&self, scene: &Scene, aims: &[DVec3], check: impl FnOnce(&Probe) -> R) -> R {
+    /// Calls `check` with the probe, aimed at one of `aims` or at a crossing in `scene`, and the
+    /// reference.
+    fn with_probe<R>(
+        &self,
+        scene: &Scene,
+        aims: &[DVec3],
+        check: impl FnOnce(&Probe, &Reference) -> R,
+    ) -> R {
         let fallback = [DVec3::ZERO];
         let aims = if aims.is_empty() { &fallback } else { aims };
         let (mut aim, other) = (*self.aims.0.get(aims), *self.aims.1.get(aims));
@@ -435,6 +450,15 @@ impl Look {
             let meetings = scene.lock_aims(other, lock);
             if !meetings.is_empty() {
                 aim = *self.aims.0.get(&meetings);
+            }
+        }
+        let edges = scene.edge_ends();
+        let mut edge = None;
+        if let Some((index, at_line)) = self.reference.filter(|_| !edges.is_empty()) {
+            let ends = *index.get(&edges);
+            edge = Some(ends);
+            if at_line {
+                aim = *self.aims.0.get(&scene.line_aims(other, ends, DVec3::Z));
             }
         }
         let forward = self.dir.normalize();
@@ -474,7 +498,7 @@ impl Look {
             centers: if self.center { &[other] } else { &[] },
             lock: self.lock,
         };
-        check(&probe)
+        check(&probe, &Reference { edge })
     }
 }
 
@@ -490,9 +514,18 @@ fn agree_at(
     let aims = scene.aims();
     let own = model.body(path.body(model).unwrap()).unwrap().geometry();
     for look in looks {
-        look.with_probe(&scene, &aims, |probe| {
+        look.with_probe(&scene, &aims, |probe, reference| {
+            if let Some(edge) = reference.edge {
+                let got = infer_with_reference(model, path, rest, probe, reference);
+                let want = scene.infer_with_edge(probe, edge);
+                prop_assert_eq!(got, want, "reference {:?} {:?} {}", edge, path, rest);
+            }
+            let got = edge_under(model, path, rest, probe);
+            prop_assert_eq!(got, scene.edge_under(probe), "edge {:?} {}", path, rest);
             let got = infer_in(model, path, rest, probe);
             prop_assert_eq!(got, scene.infer(probe), "infer {:?} {}", path, rest);
+            let none = infer_with_reference(model, path, rest, probe, &Reference::default());
+            prop_assert_eq!(none, got, "no reference {:?} {}", path, rest);
             let got = pick_in(model, path, rest, probe);
             prop_assert_eq!(got, scene.pick(probe), "pick {:?} {}", path, rest);
             let got = ray_face_in(model, path, rest, probe.origin, probe.dir);
@@ -516,7 +549,7 @@ fn agree(model: &Model, looks: &[Look]) -> Result<(), TestCaseError> {
     let scene = Scene::of_context(ctx);
     let aims = scene.aims();
     for look in looks {
-        look.with_probe(&scene, &aims, |probe| {
+        look.with_probe(&scene, &aims, |probe, _| {
             prop_assert_eq!(
                 infer(ctx, probe),
                 scene.infer(probe),

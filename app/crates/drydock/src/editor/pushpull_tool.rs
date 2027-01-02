@@ -79,6 +79,7 @@ impl Editor {
             point: push.start + push.normal * push.distance,
             snap,
             axis,
+            relation: None,
         });
     }
 
@@ -134,6 +135,7 @@ impl Editor {
             point: start,
             snap: Snap::OnFace(face),
             axis: None,
+            relation: None,
         });
         false
     }

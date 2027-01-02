@@ -14,6 +14,7 @@ fn inf(snap: Snap, axis: Option<usize>) -> Inference {
         point: DVec3::ZERO,
         snap,
         axis,
+        relation: None,
     }
 }
 

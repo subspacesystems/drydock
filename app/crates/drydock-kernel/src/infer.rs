@@ -68,8 +68,24 @@ pub enum Snap {
     OnFace(FaceId),
     /// On the ground plane, or the horizontal plane through the anchor.
     Ground,
-    /// On the lock line, nothing else snapped.
+    /// On the lock line, or on a line that [`Reference::edge`] gives (`Inference::relation` says
+    /// which), nothing else snapped.
     Along,
+}
+
+/// How a direction from the anchor lies to the reference edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Relation {
+    Parallel,
+    Perpendicular,
+}
+
+/// What the user pointed at before, to take directions from. Only for the question it is passed
+/// with: nothing keeps it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Reference {
+    /// The ends of an edge, from [`edge_under`], in the open body's coordinates.
+    pub edge: Option<[DVec3; 2]>,
 }
 
 /// The point a tool should use, and the hint to draw for it.
@@ -80,6 +96,9 @@ pub struct Inference {
     /// Index into `Probe::axes` when `point - anchor` runs along that axis, including a
     /// crossing where an axis from the anchor meets an edge.
     pub axis: Option<usize>,
+    /// How `point - anchor` lies to the reference edge, when it runs along a line that edge
+    /// gives and not along an axis.
+    pub relation: Option<Relation>,
 }
 
 /// The nearest face the ray from `origin` along `dir` passes through, and the distance to
@@ -278,7 +297,12 @@ fn inference(probe: &Probe, snap: Snap, point: DVec3) -> Inference {
         Snap::OnAxis(i) => Some(i),
         _ => axis_for(probe, point),
     };
-    Inference { point, snap, axis }
+    Inference {
+        point,
+        snap,
+        axis,
+        relation: None,
+    }
 }
 
 fn axis_for(probe: &Probe, point: DVec3) -> Option<usize> {
@@ -1597,6 +1621,31 @@ pub fn material_in(
 /// inverted.
 pub fn infer_in(model: &Model, path: &EditPath, rest: bool, probe: &Probe) -> Option<Inference> {
     infer_at(model, path, rest, probe)
+}
+
+/// Like [`infer_in`], with the lines through the anchor parallel and perpendicular to
+/// `reference.edge` to snap to as well.
+///
+/// Behaviour: `docs/specs/m22-snap-parallel-kernel.md`.
+pub fn infer_with_reference(
+    model: &Model,
+    path: &EditPath,
+    rest: bool,
+    probe: &Probe,
+    reference: &Reference,
+) -> Option<Inference> {
+    let _ = reference;
+    infer_at(model, path, rest, probe)
+}
+
+/// The ends of the visible edge under the cursor, in the open body's coordinates: an edge of the
+/// open body, of a component at any depth in it or, with `rest`, of the rest of the model. For
+/// [`Reference::edge`].
+///
+/// Behaviour: `docs/specs/m22-snap-parallel-kernel.md`.
+pub fn edge_under(model: &Model, path: &EditPath, rest: bool, probe: &Probe) -> Option<[DVec3; 2]> {
+    let _ = (model, path, rest, probe);
+    None
 }
 
 /// The open body and its world transform, unless the path doesn't resolve or the transform

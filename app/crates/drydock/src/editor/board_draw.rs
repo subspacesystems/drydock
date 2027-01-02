@@ -199,6 +199,7 @@ impl Editor {
                     point,
                     snap: Snap::Along,
                     axis: None,
+                    relation: None,
                 }
             }
             None => return false,

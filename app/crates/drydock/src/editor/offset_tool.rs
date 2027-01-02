@@ -109,7 +109,12 @@ impl Editor {
             offset.distance = distance;
             offset.segments = segments;
         }
-        self.hint = Some(Inference { point, snap, axis });
+        self.hint = Some(Inference {
+            point,
+            snap,
+            axis,
+            relation: None,
+        });
         let differs = previous.is_none_or(|previous| (distance - previous).abs() > TOL);
         if differs && (previews || distance.abs() <= TOL) {
             self.message = None;
@@ -172,6 +177,7 @@ impl Editor {
             point: hit,
             snap: Snap::OnFace(face),
             axis: None,
+            relation: None,
         });
         false
     }
