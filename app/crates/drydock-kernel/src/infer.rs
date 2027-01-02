@@ -1211,9 +1211,19 @@ fn flat_lock_meeting_best(
     d: DVec3,
     anchor: DVec3,
     a: DVec3,
+    others: &[DVec3],
 ) -> Option<Hit> {
-    if let Some(hit) = flat_line_edge_best(flat, source, probe, d, anchor, a) {
-        return Some(hit);
+    let mut near = flat_line_edge_best(flat, source, probe, d, anchor, a);
+    for &p in others {
+        let Some(hit) = flat_along_point_best(flat, source, probe, d, Snap::Along, p) else {
+            continue;
+        };
+        if near.as_ref().is_none_or(|n| hit.screen < n.screen - 0.01) {
+            near = Some(hit);
+        }
+    }
+    if near.is_some() {
+        return near;
     }
 
     let mut faces = Vec::new();
@@ -1315,13 +1325,16 @@ fn flat_lock_meeting(
     d: DVec3,
     anchor: DVec3,
     a: DVec3,
+    others: &[DVec3],
 ) -> (Snap, DVec3) {
     let to_viewer = d.cross(a).length() < 1e-9;
     let along = match line_param(anchor, a, probe.origin, d) {
         Some(s) if !to_viewer => anchor + a * s,
         _ => anchor,
     };
-    if !to_viewer && let Some(hit) = flat_lock_meeting_best(flat, source, probe, d, anchor, a) {
+    if !to_viewer
+        && let Some(hit) = flat_lock_meeting_best(flat, source, probe, d, anchor, a, others)
+    {
         return (hit.snap, hit.point);
     }
     if let Some((snap, point)) = flat_lock_edge_best(flat, source, probe, d, anchor, a) {
@@ -1339,8 +1352,10 @@ fn flat_lock_meeting(
 }
 
 struct RefFrame {
-    edge: [DVec3; 2],
+    edge: Option<[DVec3; 2]>,
     world: DMat3,
+    point: Option<DVec3>,
+    point_lock: Option<usize>,
 }
 
 struct ActiveReference {
@@ -1348,6 +1363,33 @@ struct ActiveReference {
     world: DMat3,
     run: DVec3,
     anchor: DVec3,
+}
+
+fn flat_along_point_best(
+    flat: &Flat,
+    source: &Source,
+    probe: &Probe,
+    d: DVec3,
+    snap: Snap,
+    point: DVec3,
+) -> Option<Hit> {
+    let dep = depth(probe, point, d);
+    if dep.is_nan() || dep <= 0.0 {
+        return None;
+    }
+    let screen = in_range(probe, point)?;
+    let hit = Hit {
+        snap,
+        point,
+        screen,
+        depth: dep,
+        owner: Owner::Root,
+        context: 0,
+        id: 0,
+        other: (0, 0),
+        axis: None,
+    };
+    first_visible(flat, source, probe, d, vec![hit])
 }
 
 fn flat_on_line_best(
@@ -1429,6 +1471,43 @@ fn along_axis_or_nowhere(result: &Inference, anchor: DVec3) -> bool {
     result.axis.is_some() || (result.point - anchor).length() <= TOL
 }
 
+fn on_line(p: DVec3, o: DVec3, u: DVec3) -> bool {
+    (p - o).cross(u).length() <= TOL && (p - o).length() > TOL
+}
+
+fn line_meeting(o: DVec3, u: DVec3, o2: DVec3, u2: DVec3) -> Option<DVec3> {
+    let p = o + u * line_param(o, u, o2, u2)?;
+    ((p - o).length() > TOL && on_line(p, o2, u2)).then_some(p)
+}
+
+fn lines_through_point(probe: &Probe, q: DVec3) -> Vec<(usize, DVec3)> {
+    probe
+        .axes
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|&(_, a)| {
+            let off = probe.anchor.map(|anchor| (q - anchor).cross(a).length());
+            !off.is_some_and(|off| off <= TOL)
+        })
+        .collect()
+}
+
+fn line_relation(probe: &Probe, lines: &[(Relation, DVec3)], plain: Inference) -> Inference {
+    let away = plain.point - probe.anchor.unwrap_or(plain.point);
+    if plain.axis.is_some() || away.length() <= TOL {
+        return plain;
+    }
+    let u = unit(away);
+    let line = lines
+        .iter()
+        .find(|(_, a)| u.is_some_and(|u| same_line(u, *a)));
+    Inference {
+        relation: line.map(|l| l.0),
+        ..plain
+    }
+}
+
 fn finish_plain(mut result: Inference, anchor: DVec3, lines: &[(Relation, DVec3)]) -> Inference {
     if !along_axis_or_nowhere(&result, anchor)
         && let Some(u) = unit(result.point - anchor)
@@ -1459,6 +1538,238 @@ fn apply_lock_relation(
         None
     };
     Some(Inference { relation, ..result })
+}
+
+fn flat_anchored_crossing(
+    flat: &Flat,
+    source: &Source,
+    probe: &Probe,
+    d: DVec3,
+    lines: &[(Relation, DVec3)],
+) -> Option<(Inference, f64)> {
+    let anchor = probe.anchor?;
+    let axis_hit = flat_crossing_best(flat, source, probe, d);
+    let mut best = axis_hit.map(|hit| {
+        let mut result = inference(probe, hit.snap, hit.point);
+        if let Some(axis) = hit.axis {
+            result.axis = Some(axis);
+        }
+        (result, hit.screen)
+    });
+    for &(relation, a) in lines {
+        if d.cross(a).length() < 1e-9 {
+            continue;
+        }
+        let Some(hit) = flat_line_edge_best(flat, source, probe, d, anchor, a) else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|(_, s)| hit.screen < s - 0.01) {
+            best = Some((
+                Inference {
+                    point: hit.point,
+                    snap: hit.snap,
+                    axis: None,
+                    relation: Some(relation),
+                    from_point: None,
+                },
+                hit.screen,
+            ));
+        }
+    }
+    best
+}
+
+fn flat_anchored_line(
+    flat: &Flat,
+    source: &Source,
+    probe: &Probe,
+    d: DVec3,
+    lines: &[(Relation, DVec3)],
+) -> Option<(Inference, f64)> {
+    let anchor = probe.anchor?;
+    let axis_hit = flat_on_axis_best(flat, source, probe, d);
+    let mut best = axis_hit.map(|hit| (inference(probe, hit.snap, hit.point), hit.screen));
+    for &(relation, a) in lines {
+        if d.cross(a).length() < 1e-9 {
+            continue;
+        }
+        let Some(hit) = flat_on_line_best(flat, source, probe, d, anchor, a) else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|(_, s)| hit.screen < s - 0.01) {
+            best = Some((
+                Inference {
+                    point: hit.point,
+                    snap: Snap::Along,
+                    axis: None,
+                    relation: Some(relation),
+                    from_point: None,
+                },
+                hit.screen,
+            ));
+        }
+    }
+    best
+}
+
+fn infer_flat_point(
+    flat: &Flat,
+    source: &Source,
+    probe: &Probe,
+    d: DVec3,
+    active: Option<&ActiveReference>,
+    q: DVec3,
+    point_lock: Option<usize>,
+) -> Option<Inference> {
+    let from = lines_through_point(probe, q);
+    let named = |result: Inference| {
+        let line = from.iter().find(|(_, a)| on_line(result.point, q, *a));
+        Inference {
+            from_point: line.map(|l| l.0),
+            ..result
+        }
+    };
+    let point = flat_point_categories(flat, source, probe, d);
+
+    if let (Some(anchor), Some(a)) = (probe.anchor, probe.lock.and_then(unit)) {
+        let result = if let Some(hit) = point {
+            let point = anchor + a * ((hit.point - anchor).dot(a));
+            inference(probe, hit.snap, point)
+        } else {
+            let others: Vec<DVec3> = from
+                .iter()
+                .filter_map(|&(_, b)| line_meeting(anchor, a, q, b))
+                .collect();
+            let (snap, point) = flat_lock_meeting(flat, source, probe, d, anchor, a, &others);
+            inference(probe, snap, point)
+        };
+        return apply_lock_relation(probe, active, result).map(named);
+    }
+
+    let lines = match active {
+        Some(active) => reference_lines(flat, probe, d, active.edge, active.world, active.anchor),
+        None => Vec::new(),
+    };
+    let through_anchor: Vec<(Snap, Option<Relation>, DVec3)> = if probe.anchor.is_some() {
+        let axes = probe
+            .axes
+            .iter()
+            .enumerate()
+            .map(|(j, &u)| (Snap::OnAxis(j), None, u));
+        let edge_lines = lines.iter().map(|&(r, u)| (Snap::Along, Some(r), u));
+        axes.chain(edge_lines).collect()
+    } else {
+        Vec::new()
+    };
+    let anchor = probe.anchor.unwrap_or(DVec3::ZERO);
+
+    let held = point_lock.and_then(|i| unit(*probe.axes.get(i)?));
+    if let Some(a) = held {
+        let (snap, point) = match point {
+            Some(hit) => (hit.snap, q + a * (hit.point - q).dot(a)),
+            None => {
+                let others: Vec<DVec3> = through_anchor
+                    .iter()
+                    .filter_map(|l| line_meeting(q, a, anchor, l.2))
+                    .collect();
+                flat_lock_meeting(flat, source, probe, d, q, a, &others)
+            }
+        };
+        let result = line_relation(probe, &lines, inference(probe, snap, point));
+        return Some(named(result));
+    }
+
+    if let Some(hit) = point {
+        let result = line_relation(probe, &lines, inference(probe, hit.snap, hit.point));
+        return Some(named(result));
+    }
+
+    let mut near = flat_anchored_crossing(flat, source, probe, d, &lines);
+    let clearly = |near: &Option<(Inference, f64)>, hit: &Hit| {
+        near.as_ref().is_none_or(|(_, s)| hit.screen < s - 0.01)
+    };
+    for &(snap, relation, u) in &through_anchor {
+        if d.cross(u).length() < 1e-9 {
+            continue;
+        }
+        for &(_, a) in &from {
+            let Some(p) = line_meeting(anchor, u, q, a) else {
+                continue;
+            };
+            let Some(hit) = flat_along_point_best(flat, source, probe, d, snap, p) else {
+                continue;
+            };
+            if clearly(&near, &hit) {
+                let axis = match snap {
+                    Snap::OnAxis(j) => Some(j),
+                    _ => None,
+                };
+                near = Some((
+                    Inference {
+                        point: p,
+                        snap,
+                        axis,
+                        relation,
+                        from_point: None,
+                    },
+                    hit.screen,
+                ));
+            }
+        }
+    }
+    let seen = |a: DVec3| d.cross(a).length() >= 1e-9;
+    for &(_, a) in from.iter().filter(|l| seen(l.1)) {
+        let Some(hit) = flat_line_edge_best(flat, source, probe, d, q, a) else {
+            continue;
+        };
+        if clearly(&near, &hit) {
+            let crossing = inference(probe, hit.snap, hit.point);
+            near = Some((line_relation(probe, &lines, crossing), hit.screen));
+        }
+    }
+    let mut edge_hit = None;
+    if near.is_none() {
+        match flat_on_edge_best(flat, source, probe, d) {
+            Some(hit) => edge_hit = Some(hit),
+            None => {
+                near = flat_anchored_line(flat, source, probe, d, &lines);
+                for &(_, a) in from.iter().filter(|l| seen(l.1)) {
+                    let Some(s) = line_param(q, a, probe.origin, d) else {
+                        continue;
+                    };
+                    let p = q + a * s;
+                    if !on_line(p, q, a) {
+                        continue;
+                    }
+                    let Some(hit) = flat_along_point_best(flat, source, probe, d, Snap::Along, p)
+                    else {
+                        continue;
+                    };
+                    if clearly(&near, &hit) {
+                        let on_line = inference(probe, Snap::Along, p);
+                        near = Some((line_relation(probe, &lines, on_line), hit.screen));
+                    }
+                }
+            }
+        }
+    }
+    if let Some((result, _)) = near {
+        return Some(named(result));
+    }
+    if let Some(hit) = edge_hit {
+        let result = line_relation(probe, &lines, inference(probe, hit.snap, hit.point));
+        return Some(named(result));
+    }
+    if let Some((face, t)) = flat_ray_face(flat, probe.origin, d, false) {
+        let point = probe.origin + d * t;
+        let result = inference(probe, Snap::OnFace(face.id), point);
+        return Some(named(line_relation(probe, &lines, result)));
+    }
+    if let Some(point) = ground_point(probe, d) {
+        let result = inference(probe, Snap::Ground, point);
+        return Some(named(line_relation(probe, &lines, result)));
+    }
+    None
 }
 
 fn infer_flat_reference(
@@ -1493,6 +1804,7 @@ fn infer_flat_reference(
                 snap: hit.snap,
                 axis: None,
                 relation: Some(relation),
+                from_point: None,
             });
         }
     }
@@ -1529,6 +1841,7 @@ fn infer_flat_reference(
                 snap: Snap::Along,
                 axis: None,
                 relation: Some(relation),
+                from_point: None,
             });
         }
     }
@@ -1561,22 +1874,29 @@ fn infer_flat(
     reference: Option<&RefFrame>,
 ) -> Option<Inference> {
     let active = reference.and_then(|frame| {
+        let edge = frame.edge?;
         let anchor = probe.anchor?;
-        let run = unit(frame.world * (frame.edge[1] - frame.edge[0]))?;
+        let run = unit(frame.world * (edge[1] - edge[0]))?;
         Some(ActiveReference {
-            edge: frame.edge,
+            edge,
             world: frame.world,
             run,
             anchor,
         })
     });
 
+    if let Some(frame) = reference
+        && let Some(q) = frame.point
+    {
+        return infer_flat_point(flat, source, probe, d, active.as_ref(), q, frame.point_lock);
+    }
+
     if let (Some(anchor), Some(a)) = (probe.anchor, probe.lock.and_then(unit)) {
         let result = if let Some(hit) = flat_point_categories(flat, source, probe, d) {
             let point = anchor + a * ((hit.point - anchor).dot(a));
             inference(probe, hit.snap, point)
         } else {
-            let (snap, point) = flat_lock_meeting(flat, source, probe, d, anchor, a);
+            let (snap, point) = flat_lock_meeting(flat, source, probe, d, anchor, a, &[]);
             inference(probe, snap, point)
         };
         return apply_lock_relation(probe, active.as_ref(), result);
@@ -1643,9 +1963,15 @@ fn infer_at(
     let d = valid_probe(probe)?;
     let flat = cached_flat_in(model, path, rest)?;
     let frame = reference.and_then(|reference| {
-        reference.edge.map(|edge| RefFrame {
-            edge,
+        let point = reference.point.filter(|q| q.is_finite());
+        if reference.edge.is_none() && point.is_none() {
+            return None;
+        }
+        Some(RefFrame {
+            edge: reference.edge,
             world: DMat3::from_mat4(transform),
+            point,
+            point_lock: reference.point_lock,
         })
     });
     infer_flat(&flat, &Source::Model(model), probe, d, frame.as_ref())
