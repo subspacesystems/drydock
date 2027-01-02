@@ -44,7 +44,8 @@ pub struct Probe<'a> {
     pub axes: [DVec3; 3],
     /// Extra points that snap as centers (arc and circle centers known to the tool).
     pub centers: &'a [DVec3],
-    /// Direction lock: the result stays on the line through `anchor` along this direction.
+    /// Direction lock: the result stays on the line through `anchor` along this direction, and
+    /// ends where that line meets the edge or face pointed at.
     pub lock: Option<DVec3>,
 }
 
@@ -58,10 +59,12 @@ pub enum Snap {
     /// Where two edges cross between their ends. They need not be in the same body; the first is
     /// the open body's own, when one of them is.
     Intersection(EdgeId, EdgeId),
-    /// On an edge, under the cursor or where an axis from the anchor crosses it.
+    /// On an edge, under the cursor, where an axis from the anchor crosses it, or where the
+    /// lock line crosses it.
     OnEdge(EdgeId),
     /// Index into `Probe::axes`.
     OnAxis(usize),
+    /// On a face, under the cursor or where the lock line passes through it.
     OnFace(FaceId),
     /// On the ground plane, or the horizontal plane through the anchor.
     Ground,
@@ -725,6 +728,17 @@ fn flat_face_t(face: &FlatFace, origin: DVec3, d: DVec3) -> Option<f64> {
     polygon_ray_t(face.plane, &face.outer, &face.inner, origin, d)
 }
 
+/// Where the line through `anchor` along `a`, both ways, passes through `face`.
+fn flat_face_meeting(face: &FlatFace, anchor: DVec3, a: DVec3) -> Option<DVec3> {
+    if face.plane.signed_distance(anchor).abs() <= TOL {
+        return None;
+    }
+    if let Some(t) = flat_face_t(face, anchor, a) {
+        return Some(anchor + a * t);
+    }
+    flat_face_t(face, anchor, -a).map(|t| anchor - a * t)
+}
+
 enum Source<'a> {
     Model(&'a Model),
     Bare(&'a Context),
@@ -851,9 +865,8 @@ fn touching_faces(flat: &Flat, source: &Source, hit: &Hit) -> BTreeSet<(u64, Fac
             }
             faces
         }
-        Snap::Center(_) | Snap::OnAxis(_) | Snap::OnFace(_) | Snap::Ground | Snap::Along => {
-            BTreeSet::new()
-        }
+        Snap::OnFace(face) => BTreeSet::from([(hit.context, face)]),
+        Snap::Center(_) | Snap::OnAxis(_) | Snap::Ground | Snap::Along => BTreeSet::new(),
     }
 }
 
@@ -1043,7 +1056,7 @@ fn flat_crossing_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> 
     first_visible(flat, source, probe, d, candidates)
 }
 
-fn flat_on_edge_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Hit> {
+fn flat_on_edge_candidates(flat: &Flat, probe: &Probe, d: DVec3) -> Vec<Hit> {
     let mut candidates = Vec::new();
     for edge in &flat.edges {
         let Some(p) = segment_point_nearest_ray(edge.a, edge.b, probe.origin, d) else {
@@ -1068,6 +1081,11 @@ fn flat_on_edge_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> O
             axis: None,
         });
     }
+    candidates
+}
+
+fn flat_on_edge_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Hit> {
+    let candidates = flat_on_edge_candidates(flat, probe, d);
     first_visible(flat, source, probe, d, candidates)
 }
 
@@ -1111,17 +1129,174 @@ fn flat_point_categories(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) 
         .or_else(|| flat_intersection_best(flat, source, probe, d))
 }
 
+/// The best meeting of the lock line near the cursor: a crossing with an edge, or, when no
+/// edge answers, a point where the line passes through a face.
+fn flat_lock_meeting_best(
+    flat: &Flat,
+    source: &Source,
+    probe: &Probe,
+    d: DVec3,
+    anchor: DVec3,
+    a: DVec3,
+) -> Option<Hit> {
+    let mut edges = Vec::new();
+    for edge in &flat.edges {
+        let Some(p) = axis_crossing(edge.a, edge.b, anchor, a) else {
+            continue;
+        };
+        let dep = depth(probe, p, d);
+        if dep.is_nan() || dep <= 0.0 {
+            continue;
+        }
+        let Some(screen) = in_range(probe, p) else {
+            continue;
+        };
+        edges.push(Hit {
+            snap: Snap::OnEdge(edge.id),
+            point: p,
+            screen,
+            depth: dep,
+            owner: flat.owner(edge.context),
+            context: edge.context,
+            id: edge.id.0,
+            other: (0, 0),
+            axis: None,
+        });
+    }
+    if let Some(hit) = first_visible(flat, source, probe, d, edges) {
+        return Some(hit);
+    }
+
+    let mut faces = Vec::new();
+    let mut visit = |index: usize| {
+        let face = &flat.faces[index];
+        if let Some(p) = flat_face_meeting(face, anchor, a) {
+            let dep = depth(probe, p, d);
+            if !dep.is_nan()
+                && dep > 0.0
+                && let Some(screen) = in_range(probe, p)
+            {
+                faces.push(Hit {
+                    snap: Snap::OnFace(face.id),
+                    point: p,
+                    screen,
+                    depth: dep,
+                    owner: flat.owner(face.context),
+                    context: face.context,
+                    id: face.id.0,
+                    other: (0, 0),
+                    axis: None,
+                });
+            }
+        }
+    };
+    flat.tree.along_ray(anchor, a, f64::INFINITY, |index| {
+        visit(index);
+        ControlFlow::Continue(f64::INFINITY)
+    });
+    flat.tree.along_ray(anchor, -a, f64::INFINITY, |index| {
+        visit(index);
+        ControlFlow::Continue(f64::INFINITY)
+    });
+    first_visible(flat, source, probe, d, faces)
+}
+
+/// The crossing of the lock line with the edge the cursor points at, however far away it is.
+fn flat_lock_edge_best(
+    flat: &Flat,
+    source: &Source,
+    probe: &Probe,
+    d: DVec3,
+    anchor: DVec3,
+    a: DVec3,
+) -> Option<(Snap, DVec3)> {
+    let mut crossings = Vec::new();
+    for edge in &flat.edges {
+        if let Some(point) = axis_crossing(edge.a, edge.b, anchor, a) {
+            crossings.push((edge.context, edge.id.0, point));
+        }
+    }
+    let find = |context: u64, id: u64| {
+        crossings
+            .iter()
+            .find(|(c, i, _)| *c == context && *i == id)
+            .map(|(_, _, p)| *p)
+    };
+    let candidates: Vec<Hit> = flat_on_edge_candidates(flat, probe, d)
+        .into_iter()
+        .filter(|hit| find(hit.context, hit.id).is_some())
+        .collect();
+    let hit = first_visible(flat, source, probe, d, candidates)?;
+    Some((hit.snap, find(hit.context, hit.id)?))
+}
+
+fn flat_lock_along_visible(
+    flat: &Flat,
+    source: &Source,
+    probe: &Probe,
+    d: DVec3,
+    along: DVec3,
+) -> bool {
+    let dep = depth(probe, along, d);
+    if dep.is_nan() || dep <= 0.0 {
+        return false;
+    }
+    let Some(screen) = in_range(probe, along) else {
+        return false;
+    };
+    let hit = Hit {
+        snap: Snap::Along,
+        point: along,
+        screen,
+        depth: dep,
+        owner: Owner::Root,
+        context: 0,
+        id: 0,
+        other: (0, 0),
+        axis: None,
+    };
+    first_visible(flat, source, probe, d, vec![hit]).is_some()
+}
+
+/// What a locked direction meets: the snap and point of a line through `anchor` along `a`.
+fn flat_lock_meeting(
+    flat: &Flat,
+    source: &Source,
+    probe: &Probe,
+    d: DVec3,
+    anchor: DVec3,
+    a: DVec3,
+) -> (Snap, DVec3) {
+    let to_viewer = d.cross(a).length() < 1e-9;
+    let along = match line_param(anchor, a, probe.origin, d) {
+        Some(s) if !to_viewer => anchor + a * s,
+        _ => anchor,
+    };
+    if !to_viewer && let Some(hit) = flat_lock_meeting_best(flat, source, probe, d, anchor, a) {
+        return (hit.snap, hit.point);
+    }
+    if let Some((snap, point)) = flat_lock_edge_best(flat, source, probe, d, anchor, a) {
+        return (snap, point);
+    }
+    if !to_viewer && flat_lock_along_visible(flat, source, probe, d, along) {
+        return (Snap::Along, along);
+    }
+    if let Some((face, _)) = flat_ray_face(flat, probe.origin, d, false)
+        && let Some(point) = flat_face_meeting(face, anchor, a)
+    {
+        return (Snap::OnFace(face.id), point);
+    }
+    (Snap::Along, along)
+}
+
 fn infer_flat(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Inference> {
     if let (Some(anchor), Some(a)) = (probe.anchor, probe.lock.and_then(unit)) {
         if let Some(hit) = flat_point_categories(flat, source, probe, d) {
             let point = anchor + a * ((hit.point - anchor).dot(a));
             return Some(inference(probe, hit.snap, point));
         }
-        let point = match line_param(anchor, a, probe.origin, d) {
-            Some(s) if d.cross(a).length() >= 1e-9 => anchor + a * s,
-            _ => anchor,
-        };
-        return Some(inference(probe, Snap::Along, point));
+        let (snap, point) = flat_lock_meeting(flat, source, probe, d, anchor, a);
+        return Some(inference(probe, snap, point));
     }
 
     if let Some(hit) = flat_point_categories(flat, source, probe, d)

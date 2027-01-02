@@ -42,6 +42,7 @@ Without an active lock: take the first category in the order above that has a ca
 **Lock.** The lock is active when `anchor` is `Some` and `lock` is a finite non-zero vector; otherwise `lock` is ignored. Let `â` be the lock normalized and the lock line `anchor + s·â`.
 - Look for an Endpoint, Midpoint, Center or Intersection candidate as above (categories 1-3 and the point crossing, same order and tie rules). If one is found, `point` = its `p` projected onto the lock line (`anchor + ((p - anchor) · â)·â`) and `snap` = that candidate's snap.
 - Otherwise `snap` = `Along` and `point` = the point of the lock line closest to the ray's line; if the lock line is parallel to the ray (`|d̂ × â| < 1e-9`), `point` = `anchor`.
+- Since `m22-snap-lock-meets`, edges and faces count too: a locked line ends where it meets the edge or face pointed at, if it does.
 - An active lock always gives `Some`.
 
 **axis.** `Some(i)` when there is an anchor, `|point - anchor| > TOL` and `|u · axes[i]| >= 1 - 1e-9` for `u` = `(point - anchor)` normalized; the lowest such `i`. Otherwise `None`. (An `OnAxis(i)` result has `axis` = `Some(i)`.)

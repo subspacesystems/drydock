@@ -4,8 +4,9 @@
 //! What inference must answer, worked out the plain way: every candidate and every face, no
 //! cache, no tree. `infer.rs` agreed with it before `docs/specs/m17-infer-speed.md` and must
 //! still agree. Don't speed it up or change it to fit the kernel. Where an axis crosses an edge
-//! was added to both with `docs/specs/m22-snap-axis-edge.md`, and where two edges cross with
-//! `docs/specs/m22-snap-intersection.md`.
+//! was added to both with `docs/specs/m22-snap-axis-edge.md`, where two edges cross with
+//! `docs/specs/m22-snap-intersection.md`, and what a locked direction meets with
+//! `docs/specs/m22-snap-lock-meets.md`.
 
 use std::cell::OnceCell;
 
@@ -158,6 +159,16 @@ fn edge_crossing(a: [DVec3; 2], b: [DVec3; 2]) -> Option<DVec3> {
     };
     let between = |t: f64| t > 0.0 && t < 1.0;
     (between(ta) && between(tb)).then(|| a[0] + (a[1] - a[0]) * ta)
+}
+
+/// Where the line through `anchor` along `a`, both ways, passes through the polygon. None when
+/// the anchor is in the polygon's plane: the line leaves it there or runs in it.
+fn face_meeting(f: &Polygon, anchor: DVec3, a: DVec3) -> Option<DVec3> {
+    if f.plane.signed_distance(anchor).abs() <= LINEAR_TOL {
+        return None;
+    }
+    let ahead = ray_polygon(f, anchor, a).map(|t| anchor + a * t);
+    ahead.or_else(|| ray_polygon(f, anchor, -a).map(|t| anchor - a * t))
 }
 
 fn inference(probe: &Probe, snap: Snap, point: DVec3) -> Option<Inference> {
@@ -387,12 +398,17 @@ impl<'a> Scene<'a> {
         self.intersections().iter().map(|c| c.point).collect()
     }
 
-    fn edge_snap(&self, probe: &Probe, d: DVec3) -> Option<Hit> {
-        let points = self.edges().filter_map(|(place, id, a, b, faces)| {
-            let p = segment_point(a, b, probe.origin, d)?;
+    /// The point of every edge nearest to the ray.
+    fn on_edges(&self, probe: &Probe, d: DVec3) -> impl Iterator<Item = Candidate> {
+        let origin = probe.origin;
+        self.edges().filter_map(move |(place, id, a, b, faces)| {
+            let p = segment_point(a, b, origin, d)?;
             Some(Candidate::new(Snap::OnEdge(id), p, place, id.0, faces))
-        });
-        self.best(probe, d, points)
+        })
+    }
+
+    fn edge_snap(&self, probe: &Probe, d: DVec3) -> Option<Hit> {
+        self.best(probe, d, self.on_edges(probe, d))
     }
 
     /// Every crossing of an axis through `anchor` with an edge, and the axis it is on.
@@ -459,6 +475,69 @@ impl<'a> Scene<'a> {
             .map(|(f, t)| (f.rank.2, t))
     }
 
+    /// Every place where the line through `anchor` along `a` crosses an edge.
+    fn edge_meetings(&self, anchor: DVec3, a: DVec3) -> Vec<Candidate> {
+        let edges = self.edges().filter_map(|(place, id, from, to, faces)| {
+            let p = axis_crossing(from, to, anchor, a)?;
+            Some(Candidate::new(Snap::OnEdge(id), p, place, id.0, faces))
+        });
+        edges.collect()
+    }
+
+    /// Every place where the line through `anchor` along `a` passes through a face.
+    fn face_meetings(&self, anchor: DVec3, a: DVec3) -> Vec<Candidate> {
+        let faces = self.polygons.iter().filter_map(|f| {
+            let p = face_meeting(f, anchor, a)?;
+            let (_, place, id) = f.rank;
+            Some(Candidate::new(Snap::OnFace(id), p, place, id.0, vec![id]))
+        });
+        faces.collect()
+    }
+
+    /// Where a line through `anchor` along `a` meets edges and faces: more points worth aiming
+    /// at.
+    pub fn lock_aims(&self, anchor: DVec3, a: DVec3) -> Vec<DVec3> {
+        let a = unit(a).expect("a direction");
+        let (edges, faces) = (self.edge_meetings(anchor, a), self.face_meetings(anchor, a));
+        edges.iter().chain(&faces).map(|c| c.point).collect()
+    }
+
+    /// Under a lock with no point in reach: what the line through `anchor` along `a` meets.
+    fn lock_meeting(&self, probe: &Probe, d: DVec3, anchor: DVec3, a: DVec3) -> (Snap, DVec3) {
+        let to_viewer = d.cross(a).length() < 1e-9;
+        let along = match line_param(anchor, a, probe.origin, d) {
+            Some(s) if !to_viewer => anchor + a * s,
+            _ => anchor,
+        };
+        let edges = self.edge_meetings(anchor, a);
+        if !to_viewer {
+            let near = self
+                .best(probe, d, edges.iter().cloned())
+                .or_else(|| self.best(probe, d, self.face_meetings(anchor, a).into_iter()));
+            if let Some(hit) = near {
+                return (hit.snap, hit.point);
+            }
+        }
+        let met = |place: usize, id: u64| edges.iter().find(|m| (m.place, m.id) == (place, id));
+        let crossed = self
+            .on_edges(probe, d)
+            .filter(|c| met(c.place, c.id).is_some());
+        if let Some(hit) = self.best(probe, d, crossed) {
+            let crossing = met(hit.rank.3, hit.rank.4).expect("kept above");
+            return (hit.snap, crossing.point);
+        }
+        let on_line = Candidate::new(Snap::Along, along, 0, 0, Vec::new());
+        if !to_viewer && self.best(probe, d, std::iter::once(on_line)).is_some() {
+            return (Snap::Along, along);
+        }
+        if let Some((f, _)) = self.first_face(probe.origin, d)
+            && let Some(p) = face_meeting(f, anchor, a)
+        {
+            return (Snap::OnFace(f.rank.2), p);
+        }
+        (Snap::Along, along)
+    }
+
     pub fn infer(&self, probe: &Probe) -> Option<Inference> {
         if !probe.origin.is_finite() || !probe.cursor.is_finite() {
             return None;
@@ -469,11 +548,8 @@ impl<'a> Scene<'a> {
                 let point = anchor + a * ((hit.point - anchor).dot(a));
                 return inference(probe, hit.snap, point);
             }
-            let point = match line_param(anchor, a, probe.origin, d) {
-                Some(s) if d.cross(a).length() >= 1e-9 => anchor + a * s,
-                _ => anchor,
-            };
-            return inference(probe, Snap::Along, point);
+            let (snap, point) = self.lock_meeting(probe, d, anchor, a);
+            return inference(probe, snap, point);
         }
         let point = self.point_snap(probe, d);
         if point.is_none()
