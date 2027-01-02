@@ -750,8 +750,39 @@ Inference while drawing and moving. An axis or locked direction meets edges and 
 | `m23-clearance-freeform` | Grow/Shrink by Clearance on a board or panel asks to make it freeform, as the other shape tools do, so its stored size never disagrees with its shape | |
 | `m23-volume-stretch` | Entity Info's Volume includes an instance's stretch | |
 | `m23-open-component-axes` | Inside an open component, the axis hints, the arrow and Shift locks and From Point follow the axes drawn there, which turn with the component | |
+| `m23-extrude-snap` | Extrude stops level with the edge, point or face the hint names, measured along the push; nothing is named that isn't used (#104) | |
+| `m23-extrude-meet-face` | Kernel: an extrude that ends exactly on a facing surface joins it when they share edges or corners too (a door header pulled from one jamb to the other, a whole jamb pulled across); property tests (#104) | |
+| `m23-extrude-open-side` | Kernel: an extrude pushed in beside a face's edge opens that side (a notch at the top of a wall, a full-height doorway cut through it); property tests (#104) | `m23-extrude-meet-face` |
+| `m23-erase-joins-faces` | Kernel: erasing an edge between two coplanar faces joins them, also with another face on that edge or with one of them facing backwards (#104) | |
+| `m23-extrude-paint` | Kernel: the new faces of an extrude get the pushed face's materials and texture placement, front and back (#104) | `m23-extrude-open-side` |
+| `m23-inside-corner-edges` | Edges at inside corners are drawn as clearly as those at outside corners (#104) | |
+| `m23-selection-fill` | The selection's fill stays on the selected faces when they are seen edge-on or reach behind the camera (#104) | |
+| `m23-pan-depth` | Pan follows the surface under the cursor, so it never stops working after zooming in over empty space (#104) | |
+| `m23-from-point-dashed` | The From Point guide line is dashed (#104) | `m23-selection-fill` |
+| `m23-axes-remembered` | View > Axes is remembered between runs (#104) | |
 
-**Done when:** all rows are merged, and in the real window each of the five behaviours is used to place a line or move an object, including a line parallel to another that ends on a third.
+**Done when:** all rows are merged, and in the real window each of the five behaviours is used to place a line or move an object, including a line parallel to another that ends on a third. The fixes from #104 are also checked there, in a model of a room with a window and a doorway: the window is pushed to exactly the wall's thickness by snapping, the header is pulled from jamb to jamb, its seams are erased and the faces join, a painted door slab is extruded with its texture, and inside corners, selection, pan and the Axes setting behave.
+
+## M24: Right-click menu, file toolbar and face tools
+
+From #104. Starts when Tyrel lifts the limit to M24; the patent check comes first.
+
+- **Right-click menu:** in the 3D view, acts on what is under the cursor or on the selection. Edit commands (Cut, Copy, Paste, Erase, Make Component, Make Group, Explode), Flip Face, and the texture position handles straight in the view.
+- **Flip Face:** turns the selected faces over, so a face drawn backwards shows its front.
+- **File toolbar:** New, Open, Save, Undo and Redo as buttons, shown by default, and available when customizing toolbars.
+- **Extrude as a new part:** tapping Ctrl (Option on a Mac) while extruding keeps the edges between the original and what is extruded, instead of stretching the sides. It works like the copy switch in Move.
+
+| Task | What | After |
+|---|---|---|
+| `m24-context-menu` | Right-click menu in the 3D view with the Edit commands that fit what is clicked; guide and README | |
+| `m24-flip-face-kernel` | Kernel: turn faces over, each side keeping its paint and texture placement on the side it is seen from; property tests | |
+| `m24-flip-face` | Flip Face in the Edit and right-click menus; guide | `m24-flip-face-kernel`, `m24-context-menu` |
+| `m24-context-texture` | Texture position from the right-click menu, straight to the handles in the view; guide | `m24-context-menu` |
+| `m24-toolbar-commands` | Toolbars can hold commands as well as tools; a File toolbar (New, Open, Save, Undo, Redo) shown by default, also for saved layouts; icons; guide and README | |
+| `m24-extrude-keep-kernel` | Kernel: extrude that always makes new sides and keeps the starting edges; property tests | |
+| `m24-extrude-keep` | Extrude: a tap of Ctrl (Option on a Mac) switches it on and off, shown in the status bar; guide and README | `m24-extrude-keep-kernel` |
+
+**Done when:** all rows are merged, and in the real window each menu entry does its job on an edge, a face and a component; a backwards face is flipped; a model is opened and saved from the toolbar on a first start and with an older saved layout; and a box is extruded with and without the Ctrl tap.
 
 ## Future (unscheduled)
 
