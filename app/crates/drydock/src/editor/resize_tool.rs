@@ -243,7 +243,7 @@ impl Editor {
         if let Some(inf) = self.infer_with(model, view, cursor, None, None)
             && matches!(
                 inf.snap,
-                Snap::Endpoint(_) | Snap::Midpoint(_) | Snap::OnEdge(_)
+                Snap::Endpoint(_) | Snap::Midpoint(_) | Snap::Intersection(..) | Snap::OnEdge(_)
             )
         {
             self.hint = Some(inf);

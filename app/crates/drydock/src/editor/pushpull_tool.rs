@@ -54,7 +54,12 @@ impl Editor {
         let distance = {
             let push = self.push.as_ref().expect("pushing");
             match inf {
-                Some(inf) if matches!(inf.snap, Snap::Endpoint(_) | Snap::Midpoint(_)) => {
+                Some(inf)
+                    if matches!(
+                        inf.snap,
+                        Snap::Endpoint(_) | Snap::Midpoint(_) | Snap::Intersection(..)
+                    ) =>
+                {
                     Some((inf.point - push.start).dot(push.normal))
                 }
                 _ => {
