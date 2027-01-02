@@ -23,7 +23,7 @@ use eframe::egui::{self, TextWrapMode};
 use glam::{DMat4, DVec3};
 
 use crate::helpers::{field_escape, name_field};
-use crate::solid_ui::{can_repair, status_rows_numbered};
+use crate::solid_ui::{can_repair, placed_volume, status_rows_numbered};
 
 /// What the selection is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -492,8 +492,7 @@ impl EntityInfoPanel {
     /// Remember where the open body of `path` is placed, for the rows that measure an
     /// instance as placed (`docs/specs/m23-volume-stretch.md`).
     pub fn set_context(&mut self, model: &Model, path: &EditPath) {
-        // Skeleton (m23-volume-stretch): not done yet.
-        let _ = (model, path);
+        self.context = path.transform(model).unwrap_or(DMat4::IDENTITY);
     }
 }
 
@@ -611,7 +610,15 @@ pub fn entity_info_panel(
     }
 
     let solid = panel.solid.get(model, body, selection).cloned();
-    if let Some(status) = solid {
+    if let Some(mut status) = solid {
+        let placement = model
+            .body(body)
+            .and_then(|b| b.instance(status.instance))
+            .map(|instance| panel.context * instance.transform)
+            .unwrap_or(panel.context);
+        if let Some(volume) = status.report.volume {
+            status.report.volume = Some(placed_volume(volume, placement));
+        }
         for (label, value, numeric) in status_rows_numbered(&status, format) {
             if numeric {
                 number_row(ui, &label, &value);

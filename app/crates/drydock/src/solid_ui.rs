@@ -41,9 +41,7 @@ pub fn solid_status(model: &Model, body: BodyId, selection: &[Entity]) -> Option
 
 /// `volume` (in a definition's own coordinates) as placed by `placement`.
 pub fn placed_volume(volume: f64, placement: DMat4) -> f64 {
-    // Skeleton (m23-volume-stretch): ignores the placement.
-    let _ = placement;
-    volume
+    volume * placement.determinant().abs()
 }
 
 /// Whether Repair has anything to work on: the report is not `is_clean`.
