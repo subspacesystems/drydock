@@ -151,7 +151,12 @@ proptest! {
         prop_assert!(off.length() < 1e-9, "off the lock line by {}", off.length());
         prop_assert!(matches!(
             r.snap,
-            Snap::Endpoint(_) | Snap::Midpoint(_) | Snap::Center(_) | Snap::Along
+            Snap::Endpoint(_)
+                | Snap::Midpoint(_)
+                | Snap::Intersection(..)
+                | Snap::OnEdge(_)
+                | Snap::OnFace(_)
+                | Snap::Along
         ));
     }
 

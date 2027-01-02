@@ -264,7 +264,7 @@ fn points_still_win() {
 }
 
 #[test]
-fn only_with_an_anchor_and_without_a_lock() {
+fn only_with_an_anchor_and_under_a_lock_only_on_its_line() {
     let (ctx, e) = one(v(20.0, -2.0, 0.0), v(20.0, 8.0, 0.0));
     let no_anchor = Probe {
         anchor: None,
@@ -275,12 +275,12 @@ fn only_with_an_anchor_and_without_a_lock() {
     assert_close(r.point, v(20.0, 0.1, 0.0));
 
     let locked = Probe {
-        lock: Some(DVec3::X),
+        lock: Some(DVec3::Y),
         ..top(20.1, 0.1)
     };
     let r = ask(&ctx, &locked);
     assert_eq!(r.snap, Snap::Along);
-    assert_close(r.point, v(20.1, 0.0, 0.0));
+    assert_close(r.point, v(0.0, 0.1, 0.0));
     // A zero lock is no lock.
     let unlocked = Probe {
         lock: Some(DVec3::ZERO),
