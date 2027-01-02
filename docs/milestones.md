@@ -739,11 +739,13 @@ Inference while drawing and moving. An axis or locked direction meets edges and 
 | Task | What | After |
 |---|---|---|
 | `m22-snap-axis-edge` | Kernel: where an inference axis from the anchor crosses an edge (loose or in a component) is a snap with the normal radius, ahead of plain on-edge; property tests | |
-| `m22-snap-intersection` | Kernel: intersection snap where two edges cross, including a loose edge and one inside a component; label; property tests | |
-| `m22-snap-lock-meets` | A locked direction meets edges and faces as well as points; Shift locks in Move as it does in Line | `m22-snap-axis-edge` |
+| `m22-snap-intersection` | Kernel: intersection snap where two edges cross, including a loose edge and one inside a component; label; property tests | `m22-snap-axis-edge` |
+| `m22-snap-lock-meets` | Kernel: a locked direction meets edges and faces as well as points; property tests | `m22-snap-axis-edge` |
+| `m22-snap-move-lock` | Move: Shift and the arrow keys lock a direction as they do in Line | `m22-snap-lock-meets` |
 | `m22-snap-parallel-kernel` | Kernel: parallel and perpendicular to a given reference edge, lockable and combined with other snaps; property tests | `m22-snap-lock-meets` |
 | `m22-snap-from-point-kernel` | Kernel: the axes through a given reference point, lockable and combined with other snaps; property tests | `m22-snap-lock-meets` |
-| `m22-snap-hover-tools` | Line and Move: hovering an edge or point makes it the reference, hints and guide lines, Shift lock on these; guide and README | `m22-snap-parallel-kernel`, `m22-snap-from-point-kernel` |
+| `m22-snap-hover-tools` | Line and Move: hovering an edge makes it the reference for parallel and perpendicular; hint, guide line, Shift lock | `m22-snap-parallel-kernel`, `m22-snap-move-lock` |
+| `m22-snap-hover-point` | Line and Move: hovering a point offers the axes from it; hint, guide line, Shift lock; guide and README for all of M23 | `m22-snap-from-point-kernel`, `m22-snap-hover-tools` |
 | `m23-clearance-freeform` | Grow/Shrink by Clearance on a board or panel asks to make it freeform, as the other shape tools do, so its stored size never disagrees with its shape | |
 | `m23-volume-stretch` | Entity Info's Volume includes an instance's stretch | |
 
