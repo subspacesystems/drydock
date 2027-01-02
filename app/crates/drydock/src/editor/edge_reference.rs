@@ -25,10 +25,14 @@ impl Editor {
     }
 
     /// The reference edge to pass to inference: only Line and Move have one, while anchored.
+    // `Reference` may carry more than the edge.
+    #[allow(clippy::needless_update)]
     pub(super) fn active_reference(&self) -> Option<infer::Reference> {
         self.edge_reference_anchor()?;
-        self.edge_reference
-            .map(|edge| infer::Reference { edge: Some(edge) })
+        self.edge_reference.map(|edge| infer::Reference {
+            edge: Some(edge),
+            ..Default::default()
+        })
     }
 
     /// Drop the reference when the anchor moved to a new point or went away.

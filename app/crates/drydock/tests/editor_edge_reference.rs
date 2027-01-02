@@ -457,12 +457,14 @@ fn other_tools_are_not_given_a_reference() {
 }
 
 fn inference(snap: Snap, axis: Option<usize>, relation: Option<Relation>) -> Inference {
-    Inference {
-        point: DVec3::ZERO,
-        snap,
-        axis,
-        relation,
-    }
+    // Built from a real answer, so that it compiles whatever fields `Inference` has.
+    let mut w = World::new(Tool::Line);
+    w.hover(v(-7.0, 6.0));
+    let mut inference = w.hint();
+    inference.snap = snap;
+    inference.axis = axis;
+    inference.relation = relation;
+    inference
 }
 
 #[test]
