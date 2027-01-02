@@ -754,7 +754,7 @@ Inference while drawing and moving. An axis or locked direction meets edges and 
 | `m23-extrude-snap` | Extrude stops level with the edge, point or face the hint names, measured along the push; nothing is named that isn't used (#104) | |
 | `m23-extrude-meet-face` | Kernel: an extrude that ends exactly on a facing surface joins it when they share edges or corners too (a door header pulled from one jamb to the other, a whole jamb pulled across); property tests (#104) | |
 | `m23-extrude-open-side` | Kernel: an extrude pushed in beside a face's edge opens that side (a notch at the top of a wall, a full-height doorway cut through it); property tests (#104) | `m23-extrude-meet-face` |
-| `m23-erase-joins-faces` | Kernel: erasing an edge between two coplanar faces joins them, also with another face on that edge or with one of them facing backwards (#104) | |
+| `m23-erase-joins-faces` | Kernel: erasing an edge between two coplanar faces joins them, also with another face on that edge or with one of them facing backwards (#104) | `m23-extrude-meet-face` |
 | `m23-extrude-paint` | Kernel: the new faces of an extrude get the pushed face's materials and texture placement, front and back (#104) | `m23-extrude-open-side` |
 | `m23-inside-corner-edges` | Edges at inside corners are drawn as clearly as those at outside corners (#104) | |
 | `m23-selection-fill` | The selection's fill stays on the selected faces when they are seen edge-on or reach behind the camera (#104) | |
