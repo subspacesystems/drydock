@@ -5,7 +5,7 @@
 //! (`docs/specs/m17-split-app-overlays.md`).
 
 use drydock::editor::Viewport as EditorViewport;
-use drydock::hints::{hint_label, shows_guide};
+use drydock::hints::{axis_color, hint_label, shows_guide};
 use drydock::icons::{self, Icon};
 use drydock::input::Tool;
 use drydock::look;
@@ -260,6 +260,14 @@ impl App {
                     painter.line_segment([anchor, point], egui::Stroke::new(1.5, color));
                 }
             }
+            if let Some(axis) = hint.from_point
+                && let Some([from, to]) = editor.from_point_guide()
+                && let (Some(from), Some(to)) = (project(from), project(to))
+            {
+                let rgb = axis_color(theme, axis);
+                let color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                painter.line_segment([from, to], egui::Stroke::new(1.5, color));
+            }
 
             let square = Rect::from_center_size(point, egui::vec2(8.0, 8.0));
             painter.rect_filled(square, 1.0, color);
@@ -271,7 +279,7 @@ impl App {
             );
 
             let mut text = label.text;
-            if editor.lock().is_some() {
+            if editor.is_locked() {
                 text = format!("Locked: {text}");
             }
             let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), color);

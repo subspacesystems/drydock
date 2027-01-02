@@ -227,6 +227,7 @@ impl Editor {
         self.selection.clear();
         self.freeform = None;
         self.clear_edge_reference();
+        self.clear_point_reference();
         true
     }
 
@@ -244,6 +245,7 @@ impl Editor {
         self.selection.clear();
         self.freeform = None;
         self.clear_edge_reference();
+        self.clear_point_reference();
     }
 
     /// Whether the rest of the model is ignored (not snapped to, not picked) while an

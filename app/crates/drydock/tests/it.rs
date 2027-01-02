@@ -168,6 +168,8 @@ mod t_editor_offset;
 mod t_editor_offset_message;
 #[path = "editor_paint.rs"]
 mod t_editor_paint;
+#[path = "editor_point_reference.rs"]
+mod t_editor_point_reference;
 #[path = "editor_props.rs"]
 mod t_editor_props;
 #[path = "editor_pushpull.rs"]
@@ -454,6 +456,8 @@ mod t_picker_flow;
 mod t_picker_requests;
 #[path = "pkg_docs.rs"]
 mod t_pkg_docs;
+#[path = "point_reference_guide.rs"]
+mod t_point_reference_guide;
 #[path = "popup_dismissed_flag.rs"]
 mod t_popup_dismissed_flag;
 #[path = "popup_order.rs"]

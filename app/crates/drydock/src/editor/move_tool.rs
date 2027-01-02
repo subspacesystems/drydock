@@ -114,6 +114,7 @@ impl Editor {
                         self.message = None;
                         self.arrow_lock = None;
                         self.shift_lock = None;
+                        self.clear_point_lock();
                         self.drop_edge_reference_if_anchor_changed(before_anchor);
                         return self.undo.undo_count() != before;
                     }
@@ -141,6 +142,7 @@ impl Editor {
                 self.message = None;
                 self.arrow_lock = None;
                 self.shift_lock = None;
+                self.clear_point_lock();
                 if was_from {
                     self.move_segments = self.collect_rotate_segments(model);
                 }
@@ -190,6 +192,7 @@ impl Editor {
                     self.message = None;
                     self.arrow_lock = None;
                     self.shift_lock = None;
+                    self.clear_point_lock();
                     self.drop_edge_reference_if_anchor_changed(before_anchor);
                     return self.undo.undo_count() != before;
                 }
@@ -216,6 +219,7 @@ impl Editor {
                 self.message = None;
                 self.arrow_lock = None;
                 self.shift_lock = None;
+                self.clear_point_lock();
             }
             Err(error) => self.message = Some(move_error_message(&error).to_string()),
         }
@@ -231,6 +235,7 @@ impl Editor {
 
     pub(super) fn idle_move(&mut self) {
         self.clear_edge_reference();
+        self.clear_point_reference();
         let mut model = Model::new();
         let mut undo = UndoStack::new();
         let mut target = Target {

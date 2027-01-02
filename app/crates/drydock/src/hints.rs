@@ -65,32 +65,47 @@ fn relation_name(relation: Relation) -> &'static str {
 
 /// The label for an inference.
 pub fn hint_label(inference: &Inference, theme: Theme) -> HintLabel {
-    if let Some(relation) = inference.relation {
+    let base = if let Some(relation) = inference.relation {
         let relation = relation_name(relation);
         let text = if inference.snap == Snap::Along {
             relation.to_owned()
         } else {
             format!("{}, {relation}", snap_name(inference.snap))
         };
-        return HintLabel {
+        HintLabel {
             text,
             color: [140, 90, 230],
-        };
-    }
-    let snap = snap_name(inference.snap);
-    match inference.axis {
-        None => HintLabel {
-            text: snap,
-            color: snap_color(inference.snap),
-        },
-        Some(axis) if inference.snap == Snap::OnAxis(axis) => HintLabel {
-            text: snap,
+        }
+    } else {
+        let snap = snap_name(inference.snap);
+        match inference.axis {
+            None => HintLabel {
+                text: snap,
+                color: snap_color(inference.snap),
+            },
+            Some(axis) if inference.snap == Snap::OnAxis(axis) => HintLabel {
+                text: snap,
+                color: axis_color(theme, axis),
+            },
+            Some(axis) => HintLabel {
+                text: format!("{snap} on {} Axis", axis_name(axis)),
+                color: axis_color(theme, axis),
+            },
+        }
+    };
+    let Some(axis) = inference.from_point else {
+        return base;
+    };
+    if inference.snap == Snap::Along && inference.axis.is_none() && inference.relation.is_none() {
+        HintLabel {
+            text: "From Point".to_owned(),
             color: axis_color(theme, axis),
-        },
-        Some(axis) => HintLabel {
-            text: format!("{snap} on {} Axis", axis_name(axis)),
-            color: axis_color(theme, axis),
-        },
+        }
+    } else {
+        HintLabel {
+            text: format!("{}, From Point", base.text),
+            color: base.color,
+        }
     }
 }
 
