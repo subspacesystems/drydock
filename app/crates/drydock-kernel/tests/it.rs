@@ -124,6 +124,8 @@ mod t_infer;
 mod t_infer_axis_edge;
 #[path = "infer_cache.rs"]
 mod t_infer_cache;
+#[path = "infer_intersection.rs"]
+mod t_infer_intersection;
 #[path = "infer_material.rs"]
 mod t_infer_material;
 #[path = "infer_model.rs"]

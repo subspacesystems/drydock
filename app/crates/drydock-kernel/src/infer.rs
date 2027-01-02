@@ -53,6 +53,9 @@ pub struct Probe<'a> {
 pub enum Snap {
     Endpoint(VertexId),
     Midpoint(EdgeId),
+    /// Where two edges cross between their ends. They need not be in the same body; the first is
+    /// the open body's own, when one of them is.
+    Intersection(EdgeId, EdgeId),
     /// Index into `Probe::centers`.
     Center(usize),
     OnEdge(EdgeId),

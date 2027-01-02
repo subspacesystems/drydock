@@ -220,3 +220,38 @@ fn moves_over_loose_geometry() {
     });
     assert_eq!(kinds, [400, 100]);
 }
+
+/// Two components of three layers each, one shifted against the other so that every edge of one
+/// crosses edges of the other: over 40,000 crossings.
+fn crossed() -> Model {
+    let mut model = with_copies(stack(false));
+    let (id, mut second) = {
+        let (id, instance) = model.root().instances().last().unwrap();
+        (id, instance.clone())
+    };
+    second.transform = DMat4::from_translation(DVec3::new(0.3, 0.3, 0.0));
+    model
+        .set_instance(BodyId::Root, id, second, &mut ModelEdit::new())
+        .unwrap();
+    model
+}
+
+/// Moving over thousands of crossing edges: the pairs are neither tried one by one nor looked for
+/// again on every move (`docs/specs/m22-snap-intersection.md`).
+#[test]
+fn moves_over_thousands_of_crossings() {
+    let model = crossed();
+    within_a_minute(move || {
+        for i in 0..200 {
+            let x = f64::from(i % 50);
+            let y = f64::from(i / 50);
+            // A red edge of the shifted copy crosses a green one of the other at (x, y + 0.3).
+            let hit = down(x + 1.05, y + 1.27, 100.0, |probe| {
+                infer_in(&model, &EditPath::root(), true, probe)
+            });
+            let hit = hit.unwrap();
+            assert!(matches!(hit.snap, Snap::Intersection(..)), "{hit:?}");
+            assert!(hit.point.distance(DVec3::new(x + 1.0, y + 1.3, 2.0)) < 1e-9);
+        }
+    });
+}
