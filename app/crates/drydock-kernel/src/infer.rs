@@ -1796,6 +1796,22 @@ pub fn ray_face_in(
     ray_face(ctx, origin, dir)
 }
 
+/// The unit normal, in the open body's coordinates, of the face the ray meets first: the face
+/// [`infer_in`] names with [`Snap::OnFace`] when the probe has no anchor, whether it belongs to
+/// the open body, to a component in it or, with `rest`, to the rest of the model.
+///
+/// Behaviour: `docs/specs/m23-extrude-snap.md`.
+pub fn face_normal_in(
+    model: &Model,
+    path: &EditPath,
+    rest: bool,
+    origin: DVec3,
+    dir: DVec3,
+) -> Option<DVec3> {
+    let _ = (model, path, rest, origin, dir);
+    None
+}
+
 /// Like [`pick_model`], for the body open at `path` (`docs/specs/m4-edit-path.md`). The probe
 /// is in the open body's coordinates. The open body's edges and faces are reported as
 /// themselves and geometry inside its instances as the instance of the open body that holds

@@ -29,6 +29,12 @@ impl Editor {
         }
     }
 
+    /// In world coordinates, the marker on the moved face and the snapped point the distance
+    /// comes from (`docs/specs/m23-extrude-snap.md`).
+    pub fn pushpull_guide(&self) -> Option<[DVec3; 2]> {
+        None
+    }
+
     /// Push/Pull: the signed distance along the face's front normal that the next click
     /// would use; `None` while no push is in progress or for other tools.
     pub fn pushpull_distance(&self) -> Option<f64> {

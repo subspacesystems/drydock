@@ -174,6 +174,8 @@ mod t_editor_paint;
 mod t_editor_point_reference;
 #[path = "editor_props.rs"]
 mod t_editor_props;
+#[path = "editor_push_snap.rs"]
+mod t_editor_push_snap;
 #[path = "editor_pushpull.rs"]
 mod t_editor_pushpull;
 #[path = "editor_resize.rs"]
