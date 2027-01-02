@@ -20,7 +20,7 @@ View > Overhangs tints faces that hang over empty space more than the angle (45 
 
 ## Fit check and clearance
 
-Select two groups or components and choose Make > Fit Check; faces of either part closer to the other than the clearance turn yellow and the status bar counts them (as triangles). The Clearance box (in mm, 0.2 to start) in the status bar changes the distance and updates the check; any edit to the model ends the check. Make > Grow by Clearance and Make > Shrink by Clearance make each selected flat-faced solid bigger or smaller on every face by that distance, in one undo step, so a printed part fits its mate.
+Select two groups or components and choose Make > Fit Check; faces of either part closer to the other than the clearance turn yellow and the status bar counts them (as triangles). The Clearance box (in mm, 0.2 to start) in the status bar changes the distance and updates the check; any edit to the model ends the check. Make > Grow by Clearance and Make > Shrink by Clearance make each selected flat-faced solid bigger or smaller on every face by that distance, in one undo step, so a printed part fits its mate. A board or panel must be made freeform first, and Drydock asks before changing one.
 
 ## 3D text
 

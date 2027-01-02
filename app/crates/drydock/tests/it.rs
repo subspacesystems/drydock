@@ -44,6 +44,8 @@ mod t_chrome;
 mod t_chrome_components;
 #[path = "chrome_edit_view.rs"]
 mod t_chrome_edit_view;
+#[path = "clearance_freeform.rs"]
+mod t_clearance_freeform;
 #[path = "clearance_offset.rs"]
 mod t_clearance_offset;
 #[path = "clearance_offset_ui.rs"]
@@ -576,6 +578,8 @@ mod t_viewstate_pivot;
 mod t_viewstate_through;
 #[path = "viewstate_zoom.rs"]
 mod t_viewstate_zoom;
+#[path = "volume_stretch.rs"]
+mod t_volume_stretch;
 #[path = "wayland_dialog_buttons.rs"]
 mod t_wayland_dialog_buttons;
 #[path = "win_exe.rs"]
