@@ -746,6 +746,7 @@ Inference while drawing and moving. An axis or locked direction meets edges and 
 | `m22-snap-from-point-kernel` | Kernel: the axes through a given reference point, lockable and combined with other snaps; property tests | `m22-snap-lock-meets` |
 | `m22-snap-hover-tools` | Line and Move: hovering an edge makes it the reference for parallel and perpendicular; hint, guide line, Shift lock | `m22-snap-parallel-kernel`, `m22-snap-move-lock` |
 | `m22-snap-hover-point` | Line and Move: hovering a point offers the axes from it; hint, guide line, Shift lock; guide and README for all of M23 | `m22-snap-from-point-kernel`, `m22-snap-hover-tools` |
+| `m23-snap-from-point-tie` | CI fix (run 53264450732), kernel: where two axes through the reference point look the same on screen, the first one is the answer; the property test `the_axes_are_found` allows for it and a fixed case covers it | |
 | `m23-clearance-freeform` | Grow/Shrink by Clearance on a board or panel asks to make it freeform, as the other shape tools do, so its stored size never disagrees with its shape | |
 | `m23-volume-stretch` | Entity Info's Volume includes an instance's stretch | |
 
