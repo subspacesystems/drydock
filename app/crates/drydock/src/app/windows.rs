@@ -354,12 +354,23 @@ impl App {
 
     fn freeform_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         let mut freeform_changed = false;
+        let mut note = None;
         if let (Some(editor), Some(document)) = (&mut self.editor, &mut self.model)
             && let Some(question) = editor.freeform_question()
             && let Some(make_freeform) = freeform::freeform_dialog(ctx, &question)
             && let Some(model) = document.kernel.as_mut()
         {
             freeform_changed = editor.answer_freeform(model, make_freeform);
+            if let Some(outcome) = editor.take_offset_outcome() {
+                note = Some((
+                    outcome.message(),
+                    editor.selection().to_vec(),
+                    editor.undo_stack().state(),
+                ));
+            }
+        }
+        if let Some(note) = note {
+            self.repair_note = Some(note);
         }
         if freeform_changed {
             self.refresh_document(ctx, frame);
