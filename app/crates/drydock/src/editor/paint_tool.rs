@@ -133,7 +133,6 @@ impl Editor {
         let projector = view.projector();
         let project = |p: DVec3| projector.project(self.to_world(p));
         let centers: [DVec3; 0] = [];
-        let axes = self.body_axes();
         let probe = Probe {
             cursor,
             origin,
@@ -142,7 +141,7 @@ impl Editor {
             project: &project,
             radius: SNAP_RADIUS_PX,
             anchor: None,
-            axes,
+            axes: AXES,
             centers: &centers,
             lock: None,
         };

@@ -476,10 +476,6 @@ impl Editor {
         self.world().inverse().transform_vector3(dir)
     }
 
-    fn body_axes(&self) -> [DVec3; 3] {
-        AXES.map(|axis| unit_or(self.dir_to_body(axis), axis))
-    }
-
     /// The cursor ray in the open body's coordinates.
     fn body_ray(&self, view: &Viewport, cursor: DVec2) -> (DVec3, DVec3) {
         let (origin, dir) = view.ray(cursor);
@@ -559,7 +555,6 @@ impl Editor {
         let projector = view.projector();
         let project = |p: DVec3| projector.project(self.to_world(p));
         let centers: [DVec3; 0] = [];
-        let axes = self.body_axes();
         let probe = Probe {
             cursor,
             origin,
@@ -568,7 +563,7 @@ impl Editor {
             project: &project,
             radius: SNAP_RADIUS_PX,
             anchor,
-            axes,
+            axes: AXES,
             centers: &centers,
             lock,
         };
@@ -580,7 +575,6 @@ impl Editor {
         let projector = view.projector();
         let project = |p: DVec3| projector.project(self.to_world(p));
         let centers: [DVec3; 0] = [];
-        let axes = self.body_axes();
         let probe = Probe {
             cursor,
             origin,
@@ -589,7 +583,7 @@ impl Editor {
             project: &project,
             radius: SNAP_RADIUS_PX,
             anchor: self.inference_anchor(),
-            axes,
+            axes: AXES,
             centers: &centers,
             lock: self.lock_body(),
         };
@@ -1510,7 +1504,7 @@ impl Editor {
             return None;
         }
         if let Some(i) = self.arrow_lock {
-            return self.body_axes().get(i).copied();
+            return AXES.get(i).copied();
         }
         self.shift_lock
     }
@@ -2442,7 +2436,7 @@ impl Editor {
         }
         let lock = match hint.axis {
             Some(i) => {
-                let Some(axis) = self.body_axes().get(i).copied() else {
+                let Some(axis) = AXES.get(i).copied() else {
                     return;
                 };
                 axis
