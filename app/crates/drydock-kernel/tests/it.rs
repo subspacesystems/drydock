@@ -132,6 +132,8 @@ mod t_infer_lock_meets;
 mod t_infer_material;
 #[path = "infer_model.rs"]
 mod t_infer_model;
+#[path = "infer_parallel.rs"]
+mod t_infer_parallel;
 #[path = "infer_props.rs"]
 mod t_infer_props;
 #[path = "infer_speed.rs"]
