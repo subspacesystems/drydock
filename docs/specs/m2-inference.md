@@ -35,7 +35,7 @@ Candidates 1-5 must be in range. Then:
 7. **Ground**: the plane through `anchor` (or through the world origin without an anchor) with normal `axes[2]`. The ray must not be parallel to it (`|d̂ · axes[2]| >= 1e-12`) and must meet it at `t >= 0`; `p` = that point.
 
 ## `infer(ctx, probe)`
-Since `m22-snap-intersection`, the crossing of two edges comes after Center, also under a lock; since `m22-snap-axis-edge`, the crossing of an axis with an edge comes between that and OnEdge.
+Since `m22-snap-intersection`, the crossing of two edges comes after Center, also under a lock; since `m22-snap-axis-edge`, the crossing of an axis with an edge comes between that and OnEdge. Since `m22-snap-parallel-kernel`, `infer_with_reference` adds the lines through the anchor parallel and perpendicular to a reference edge.
 
 Without an active lock: take the first category in the order above that has a candidate. Within a category, choose by smallest screen distance, then smallest depth, then lowest id. Categories 6 and 7 have at most one candidate each. `snap` names the category and id; `point` = the candidate's `p`. `None` when no category has a candidate.
 

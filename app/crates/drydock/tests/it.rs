@@ -160,6 +160,8 @@ mod t_editor_materials;
 mod t_editor_move;
 #[path = "editor_move_copy.rs"]
 mod t_editor_move_copy;
+#[path = "editor_move_lock.rs"]
+mod t_editor_move_lock;
 #[path = "editor_offset.rs"]
 mod t_editor_offset;
 #[path = "editor_offset_message.rs"]

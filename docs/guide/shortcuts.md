@@ -71,7 +71,7 @@ These are the menu shortcuts for files and for changing what you have selected.
 Hold these keys while you use a tool; follow the link for the full story.
 
 - [Select](selecting.md): `Shift` adds, `Ctrl` toggles, `Alt` removes.
-- [Move](modify.md): `Ctrl` toggles copy.
+- [Move](modify.md): `Ctrl` toggles copy; arrow keys lock to an axis, `Shift` locks the current direction.
 - [Scale](modify.md): `Ctrl` scales about center, `Shift` uniform.
 - [Tape Measure](measuring.md): `Ctrl` puts a guide point.
 - [Paint Bucket](materials.md): `Alt` picks a material.

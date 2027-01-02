@@ -724,6 +724,7 @@ impl Editor {
             return;
         }
         if self.tool == Tool::Move {
+            self.update_shift_lock(mods);
             self.move_move(model, view, cursor);
             return;
         }
@@ -1225,7 +1226,9 @@ impl Editor {
                     } else {
                         self.plane_lock = Some(i);
                     }
-                } else if matches!(self.tool, Tool::Line | Tool::Board) && i < AXES.len() {
+                } else if matches!(self.tool, Tool::Line | Tool::Board | Tool::Move)
+                    && i < AXES.len()
+                {
                     if self.arrow_lock == Some(i) {
                         self.arrow_lock = None;
                     } else {
@@ -1432,7 +1435,7 @@ impl Editor {
             return None;
         }
         if let Some(i) = self.arrow_lock {
-            return AXES.get(i).copied();
+            return self.body_axes().get(i).copied();
         }
         self.shift_lock
     }
@@ -2143,6 +2146,7 @@ impl Editor {
     fn inference_anchor(&self) -> Option<DVec3> {
         match self.tool {
             Tool::Board => self.board.start.map(|(start, _)| start),
+            Tool::Move => self.translate.from(),
             _ => self.line.anchor(),
         }
     }
@@ -2319,7 +2323,7 @@ impl Editor {
     }
 
     fn infer_move_at(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Inference> {
-        self.infer_with(model, view, cursor, self.translate.from(), None)
+        self.infer_with(model, view, cursor, self.translate.from(), self.lock_body())
     }
 
     fn infer_shape_at(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Inference> {
@@ -2345,7 +2349,7 @@ impl Editor {
         }
         let lock = match hint.axis {
             Some(i) => {
-                let Some(axis) = AXES.get(i).copied() else {
+                let Some(axis) = self.body_axes().get(i).copied() else {
                     return;
                 };
                 axis

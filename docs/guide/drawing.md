@@ -24,7 +24,7 @@ While you are drawing, you can type a number instead of clicking. Add a unit suc
 
 ## Locking a direction
 
-The arrow keys lock a line to an axis: `Right` is red, `Left` is green, and `Up` or `Down` is blue. Press the same arrow again to release the lock. If you hold `Shift`, the line locks to the direction you are already showing. Locking keeps a line perfectly straight while you choose its length. While a direction is locked, pointing at an edge or a face, also inside a component, ends the line where it meets it, and the hint then reads, for example, "Locked: On Edge on Red Axis"; if they don't meet, the line follows the cursor.
+The arrow keys lock a line to an axis: `Right` is red, `Left` is green, and `Up` or `Down` is blue. Press the same arrow again to release the lock. If you hold `Shift`, the line locks to the direction you are already showing. Locking keeps a line perfectly straight while you choose its length. While a direction is locked, pointing at an edge or a face, also inside a component, ends the line where it meets it, and the hint then reads, for example, "Locked: On Edge on Red Axis"; if they don't meet, the line follows the cursor. Move locks the same way: the arrow keys lock an axis and `Shift` holds the direction you are showing, measured from the point you picked the object up by. A typed distance then goes along the locked direction.
 
 ## Locking the drawing plane
 

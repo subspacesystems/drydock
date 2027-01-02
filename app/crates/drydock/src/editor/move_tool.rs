@@ -110,6 +110,8 @@ impl Editor {
                         self.translate = MoveTool::new();
                         self.move_segments.clear();
                         self.message = None;
+                        self.arrow_lock = None;
+                        self.shift_lock = None;
                         return self.undo.undo_count() != before;
                     }
                     Err(_) => {
@@ -134,6 +136,8 @@ impl Editor {
         match result {
             Ok(()) => {
                 self.message = None;
+                self.arrow_lock = None;
+                self.shift_lock = None;
                 if was_from {
                     self.move_segments = self.collect_rotate_segments(model);
                 }
@@ -179,6 +183,8 @@ impl Editor {
                     self.translate = MoveTool::new();
                     self.move_segments.clear();
                     self.message = None;
+                    self.arrow_lock = None;
+                    self.shift_lock = None;
                     return self.undo.undo_count() != before;
                 }
                 Err(_) => {
@@ -200,7 +206,11 @@ impl Editor {
                 .handle(Input::Typed(text), &self.selection, &mut target)
         };
         match result {
-            Ok(()) => self.message = None,
+            Ok(()) => {
+                self.message = None;
+                self.arrow_lock = None;
+                self.shift_lock = None;
+            }
             Err(error) => self.message = Some(move_error_message(&error).to_string()),
         }
         let after_offset = self.translate.last_offset(&self.undo);
