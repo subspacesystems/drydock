@@ -140,6 +140,8 @@ mod t_editor_content_behaviour;
 mod t_editor_content_layout;
 #[path = "editor_copy_paste.rs"]
 mod t_editor_copy_paste;
+#[path = "editor_edge_reference.rs"]
+mod t_editor_edge_reference;
 #[path = "editor_edit_context.rs"]
 mod t_editor_edit_context;
 #[path = "editor_erase.rs"]

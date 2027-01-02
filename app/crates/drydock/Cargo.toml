@@ -100,6 +100,9 @@ name = "dialog_window"
 name = "files_window_x11"
 
 [[test]]
+name = "edge_reference_x11"
+
+[[test]]
 name = "floating_panels"
 
 [[test]]
