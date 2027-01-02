@@ -103,14 +103,21 @@ impl Context {
         }
 
         let start = log.records.len();
-        let result = self.add_edge_inner(a, b, log);
+        let result = self
+            .add_chain(a, b, log)
+            .and_then(|mut chain| {
+                self.build_faces(&mut chain, log)?;
+                Ok(chain)
+            });
         if result.is_err() {
             self.rollback_to(log, start);
         }
         result
     }
 
-    fn add_edge_inner(
+    /// Everything `add_edge` does before it builds faces: the finished `EdgeChain`, with no
+    /// faces made of its own. `docs/specs/m23-extrude-meet-face.md`.
+    pub(crate) fn add_chain(
         &mut self,
         a: DVec3,
         b: DVec3,
@@ -206,7 +213,6 @@ impl Context {
             edges: chain_edges,
             faces: Vec::new(),
         };
-        self.build_faces(&mut chain, log)?;
         Ok(chain)
     }
 
@@ -622,7 +628,7 @@ impl Context {
         Ok(())
     }
 
-    fn replace_face(
+    pub(crate) fn replace_face(
         &mut self,
         f: FaceId,
         old: Face,
@@ -638,7 +644,7 @@ impl Context {
         Ok(())
     }
 
-    fn rollback_to(&mut self, log: &mut Edit, start: usize) {
+    pub(crate) fn rollback_to(&mut self, log: &mut Edit, start: usize) {
         for record in log.records[start..].iter().rev() {
             let _ = self.apply(&record.inverse());
         }
