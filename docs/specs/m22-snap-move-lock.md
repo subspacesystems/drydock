@@ -31,10 +31,9 @@ applies. No kernel change, no new label code: the `Locked: ` label and the guide
 
 ## Locked axes inside a component
 
-`hint.axis` names one of `body_axes()` (the world's axes seen from the open body), but an
-arrow lock (`lock_body`) and a Shift axis lock (`update_shift_lock`) take `AXES[i]`, the open
-body's own axis. In a turned component, Right then locks a direction that is not red. Use
-`body_axes()[i]` in both places. This fixes Line and Board too.
+Hints, arrow locks and Shift axis locks all use the same axes. Inside an open component those
+are the component's own, as drawn: see `m23-open-component-axes.md`, which replaces what this
+section first said (that they were the world's).
 
 ## Guide
 

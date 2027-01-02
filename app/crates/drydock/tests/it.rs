@@ -130,6 +130,8 @@ mod t_edit_overlays;
 mod t_editor;
 #[path = "editor_arc3.rs"]
 mod t_editor_arc3;
+#[path = "editor_component_axes.rs"]
+mod t_editor_component_axes;
 #[path = "editor_components.rs"]
 mod t_editor_components;
 #[path = "editor_components_place.rs"]

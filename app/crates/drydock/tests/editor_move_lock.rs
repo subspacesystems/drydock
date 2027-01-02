@@ -359,16 +359,18 @@ fn cancel_releases_the_lock() {
 fn in_a_rotated_component_an_arrow_locks_the_axis_shown() {
     for tool in [Tool::Move, Tool::Line] {
         let (mut w, _) = World::rotated(tool);
-        for (i, axis) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().enumerate() {
+        // The component's own red runs along the world's green, its green against red.
+        for (i, axis) in [DVec3::Y, DVec3::X, DVec3::Z].into_iter().enumerate() {
             w.key(EditKey::Lock(i));
-            assert_close(w.editor.lock().expect("locked"), axis);
+            let lock = w.editor.lock().expect("locked");
+            assert!(lock.cross(axis).length() < 1e-6, "{tool:?}: {lock:?}");
             w.key(EditKey::Lock(i));
         }
-        // From the edge's end, red stays red.
+        // From the edge's end, the component's red stays red.
         w.click(v(1.0, 0.0, 0.0));
         w.key(EditKey::Lock(0));
         w.move_to(v(4.0, 2.0, 0.0));
-        assert_close(w.hint(), v(4.0, 0.0, 0.0));
+        assert_close(w.hint(), v(1.0, 2.0, 0.0));
     }
 }
 
@@ -378,7 +380,7 @@ fn in_a_rotated_component_shift_holds_the_axis_shown() {
         let (mut w, _) = World::rotated(tool);
         w.click(v(1.0, 0.0, 0.0));
         w.move_to(v(5.0, 0.0, 0.0));
-        assert_eq!(w.editor.hint().expect("hint").axis, Some(0), "{tool:?}");
+        assert_eq!(w.editor.hint().expect("hint").axis, Some(1), "{tool:?}");
         w.move_with(v(5.0, 2.0, 0.0), SHIFT);
         let lock = w.editor.lock().expect("locked");
         assert!(lock.cross(DVec3::X).length() < 1e-6, "{tool:?}: {lock:?}");
