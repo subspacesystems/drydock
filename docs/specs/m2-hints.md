@@ -10,10 +10,12 @@ Tyrel's report: while drawing there is no sign of an axis lock or of what the cu
   - `axis == None`: text is `snap_name(snap)`, color `snap_color(snap)`.
   - `axis == Some(a)` and the snap is `OnAxis(a)`: text is `snap_name(snap)`, color `axis_color(a)`.
   - `axis == Some(a)` otherwise (the point lies on the axis through the anchor while snapped to something else): text is `"<snap_name> on <Red|Green|Blue|?> Axis"`, e.g. `Endpoint on Red Axis`, color `axis_color(a)`.
+  - `relation == Some(Parallel)`: text is `Parallel to Edge` when the snap is `Along`, otherwise `"<snap_name>, Parallel to Edge"` (e.g. `On Edge, Parallel to Edge`); color `[140, 90, 230]`.
+  - `relation == Some(Perpendicular)`: text is `Perpendicular to Edge` when the snap is `Along`, otherwise `"<snap_name>, Perpendicular to Edge"` (e.g. `On Edge, Perpendicular to Edge`); color `[140, 90, 230]`.
 
 ## Window (not unit tested; `modeler/src/app.rs`)
 - Replace `hint_color` by `hints::snap_color` / `hint_label`.
 - In the overlay: draw the marker square in the label's color, and the label text in a small rounded box offset about (14, 14) px from the marker (keep it inside the viewport rect).
-- When the hint has an axis, also draw a thin line (1.5 px, the axis color) from the tool's anchor to the hint point. If the editor doesn't expose the anchor, take the first point of `editor.preview()`; draw nothing if there is none.
+- When the hint has an axis or a relation (`hints::shows_guide`), also draw a thin line (1.5 px, the label color) from the tool's anchor to the hint point. If the editor doesn't expose the anchor, take the first point of `editor.preview()`; draw nothing if there is none.
 - While a direction lock is active (`editor.lock()` is `Some`), the label shows the lock: prefix the text with `Locked: `.
 - Touch only `hints.rs`, `app.rs`. Check with `harness/bin/gui-session` (Line tool: move along red/green/blue, over an endpoint) and read the screenshots.

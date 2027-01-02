@@ -13,6 +13,7 @@
 mod board_draw;
 mod clipboard_ops;
 mod component_ops;
+mod edge_reference;
 mod import_ops;
 mod library_ops;
 mod move_tool;
@@ -287,6 +288,7 @@ pub struct Editor {
     hint: Option<Inference>,
     arrow_lock: Option<usize>,
     shift_lock: Option<DVec3>,
+    edge_reference: Option<[DVec3; 2]>,
     plane_lock: Option<usize>,
     message: Option<String>,
     line: LineTool,
@@ -395,6 +397,7 @@ impl Editor {
             hint: None,
             arrow_lock: None,
             shift_lock: None,
+            edge_reference: None,
             plane_lock: None,
             message: None,
             line: LineTool::new(),
@@ -505,6 +508,7 @@ impl Editor {
         self.recompute_transforms(model);
         if shortened {
             self.selection.clear();
+            self.clear_edge_reference();
         }
     }
 
@@ -516,6 +520,34 @@ impl Editor {
         anchor: Option<DVec3>,
         lock: Option<DVec3>,
     ) -> Option<Inference> {
+        self.infer_with_reference(model, view, cursor, anchor, lock, None)
+    }
+
+    fn infer_with_reference(
+        &self,
+        model: &Model,
+        view: &Viewport,
+        cursor: DVec2,
+        anchor: Option<DVec3>,
+        lock: Option<DVec3>,
+        reference: Option<infer::Reference>,
+    ) -> Option<Inference> {
+        self.with_probe(view, cursor, anchor, lock, |probe| match reference {
+            Some(reference) => {
+                infer::infer_with_reference(model, &self.path, !self.hide_rest, probe, &reference)
+            }
+            None => infer::infer_in(model, &self.path, !self.hide_rest, probe),
+        })
+    }
+
+    fn with_probe<R>(
+        &self,
+        view: &Viewport,
+        cursor: DVec2,
+        anchor: Option<DVec3>,
+        lock: Option<DVec3>,
+        f: impl FnOnce(&Probe<'_>) -> R,
+    ) -> R {
         let (origin, dir) = self.body_ray(view, cursor);
         let projector = view.projector();
         let project = |p: DVec3| projector.project(self.to_world(p));
@@ -533,7 +565,7 @@ impl Editor {
             centers: &centers,
             lock,
         };
-        infer::infer_in(model, &self.path, !self.hide_rest, &probe)
+        f(&probe)
     }
 
     fn pick_with(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Entity> {
@@ -575,6 +607,7 @@ impl Editor {
         self.typed.clear();
         self.arrow_lock = None;
         self.shift_lock = None;
+        self.clear_edge_reference();
         self.plane_lock = None;
         self.hint = None;
         self.message = None;
@@ -766,6 +799,7 @@ impl Editor {
         let inf = self.infer_at(model, view, cursor);
         match inf {
             Some(inf) => {
+                self.update_edge_reference(model, view, cursor, &inf);
                 self.hint = Some(inf);
                 let unit = model.length_format().input_unit();
                 let body = self.body(model);
@@ -830,6 +864,7 @@ impl Editor {
         }
         match self.tool {
             Tool::Line => {
+                let before_anchor = self.line.anchor();
                 let before = self.undo.undo_count();
                 let Some(inf) = self.infer_at(model, view, cursor) else {
                     return false;
@@ -854,6 +889,7 @@ impl Editor {
                     }
                     Err(error) => self.message = Some(error_message(&error).to_string()),
                 }
+                self.drop_edge_reference_if_anchor_changed(before_anchor);
                 let changed = self.undo.undo_count() != before;
                 if changed {
                     self.prune(model);
@@ -996,6 +1032,9 @@ impl Editor {
     /// An editor key. True when the model changed.
     pub fn key(&mut self, key: EditKey, model: &mut Model) -> bool {
         self.refresh_path(model);
+        if key == EditKey::Cancel {
+            self.clear_edge_reference();
+        }
         if key == EditKey::Cancel && self.eyedropper_armed {
             self.eyedropper_armed = false;
             return false;
@@ -1116,6 +1155,9 @@ impl Editor {
                     return false;
                 }
                 let before = self.undo.undo_count();
+                let before_anchor = (self.tool == Tool::Line)
+                    .then(|| self.line.anchor())
+                    .flatten();
                 let result = if self.tool == Tool::Line {
                     let unit = model.length_format().input_unit();
                     let body = self.body(model);
@@ -1138,6 +1180,9 @@ impl Editor {
                         }
                     }
                     Err(error) => self.message = Some(error_message(&error).to_string()),
+                }
+                if self.tool == Tool::Line {
+                    self.drop_edge_reference_if_anchor_changed(before_anchor);
                 }
                 let changed = self.undo.undo_count() != before;
                 if changed {
@@ -2335,7 +2380,15 @@ impl Editor {
     }
 
     fn infer_move_at(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Inference> {
-        self.infer_with(model, view, cursor, self.translate.from(), self.lock_body())
+        let reference = self.active_reference();
+        self.infer_with_reference(
+            model,
+            view,
+            cursor,
+            self.translate.from(),
+            self.lock_body(),
+            reference,
+        )
     }
 
     fn infer_shape_at(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Inference> {
@@ -2379,12 +2432,14 @@ impl Editor {
     }
 
     fn infer_at(&self, model: &Model, view: &Viewport, cursor: DVec2) -> Option<Inference> {
-        self.infer_with(
+        let reference = self.active_reference();
+        self.infer_with_reference(
             model,
             view,
             cursor,
             self.inference_anchor(),
             self.lock_body(),
+            reference,
         )
     }
 
