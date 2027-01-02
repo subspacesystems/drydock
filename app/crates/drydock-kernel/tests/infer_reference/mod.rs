@@ -3,7 +3,8 @@
 
 //! What inference must answer, worked out the plain way: every candidate and every face, no
 //! cache, no tree. `infer.rs` agreed with it before `docs/specs/m17-infer-speed.md` and must
-//! still agree. Don't speed it up or change it to fit the kernel.
+//! still agree. Don't speed it up or change it to fit the kernel. Where an axis crosses an edge
+//! was added to both with `docs/specs/m22-snap-axis-edge.md`.
 
 use drydock_kernel::editpath::EditPath;
 use drydock_kernel::geom::{self, Containment, LINEAR_TOL, Plane};
@@ -95,6 +96,27 @@ fn segment_point(a: DVec3, b: DVec3, origin: DVec3, d: DVec3) -> Option<DVec3> {
         return Some(if nearer { a } else { b });
     }
     Some(a + u * line_param(a, u, origin, d)?.clamp(0.0, 1.0))
+}
+
+/// Where the axis line through `anchor` crosses the edge `a`-`b`: the point of the axis, if the
+/// two come within the tolerance of each other. None for an edge that runs along the axis and
+/// for a crossing at the anchor itself.
+fn axis_crossing(a: DVec3, b: DVec3, anchor: DVec3, axis: DVec3) -> Option<DVec3> {
+    let across = |p: DVec3| {
+        let q = p - anchor;
+        q - axis * q.dot(axis)
+    };
+    let (from_a, from_b) = (across(a), across(b));
+    if from_a.length() <= LINEAR_TOL && from_b.length() <= LINEAR_TOL {
+        return None;
+    }
+    let run = from_b - from_a;
+    let s = (-from_a.dot(run) / run.dot(run)).clamp(0.0, 1.0);
+    if !s.is_finite() || (from_a + run * s).length() > LINEAR_TOL {
+        return None;
+    }
+    let along = (a + (b - a) * s - anchor).dot(axis);
+    (along.abs() > LINEAR_TOL).then(|| anchor + axis * along)
 }
 
 fn inference(probe: &Probe, snap: Snap, point: DVec3) -> Option<Inference> {
@@ -308,6 +330,45 @@ impl<'a> Scene<'a> {
         self.best(probe, d, points)
     }
 
+    /// Every crossing of an axis through `anchor` with an edge, and the axis it is on.
+    fn crossings(
+        &self,
+        anchor: DVec3,
+        axes: [DVec3; 3],
+    ) -> impl Iterator<Item = (usize, Snap, DVec3, usize, u64, Vec<FaceId>)> {
+        self.edges().flat_map(move |(place, id, a, b, faces)| {
+            (0..3).filter_map(move |i| {
+                let p = axis_crossing(a, b, anchor, axes[i])?;
+                Some((i, Snap::OnEdge(id), p, place, id.0, faces.clone()))
+            })
+        })
+    }
+
+    /// Where the axes through `anchor` cross edges: more points worth aiming at.
+    pub fn crossing_aims(&self, anchor: DVec3, axes: [DVec3; 3]) -> Vec<DVec3> {
+        self.crossings(anchor, axes).map(|c| c.2).collect()
+    }
+
+    /// The best crossing of an axis with an edge. The lowest axis wins a tie on one edge.
+    fn crossing_snap(&self, probe: &Probe, d: DVec3) -> Option<Inference> {
+        let anchor = probe.anchor?;
+        let on_axis = |i: usize| {
+            let points = self
+                .crossings(anchor, probe.axes)
+                .filter(move |c| c.0 == i && d.cross(probe.axes[i]).length() >= 1e-9)
+                .map(|(_, snap, p, place, id, faces)| (snap, p, place, id, faces));
+            Some((i, self.best(probe, d, points)?))
+        };
+        let (i, hit) = (0..3)
+            .filter_map(on_axis)
+            .min_by(|(_, a), (_, b)| a.rank.partial_cmp(&b.rank).expect("no NaN"))?;
+        Some(Inference {
+            point: hit.point,
+            snap: hit.snap,
+            axis: Some(i),
+        })
+    }
+
     fn axis_snap(&self, probe: &Probe, d: DVec3) -> Option<Hit> {
         let anchor = probe.anchor?;
         let points = probe.axes.iter().enumerate().filter_map(|(i, &axis)| {
@@ -348,8 +409,13 @@ impl<'a> Scene<'a> {
             };
             return inference(probe, Snap::Along, point);
         }
-        let hit = self
-            .point_snap(probe, d)
+        let point = self.point_snap(probe, d);
+        if point.is_none()
+            && let Some(crossing) = self.crossing_snap(probe, d)
+        {
+            return Some(crossing);
+        }
+        let hit = point
             .or_else(|| self.edge_snap(probe, d))
             .or_else(|| self.axis_snap(probe, d));
         if let Some(hit) = hit {

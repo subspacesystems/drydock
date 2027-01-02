@@ -120,6 +120,8 @@ mod t_import_component_tolerant;
 mod t_import_library_item;
 #[path = "infer.rs"]
 mod t_infer;
+#[path = "infer_axis_edge.rs"]
+mod t_infer_axis_edge;
 #[path = "infer_cache.rs"]
 mod t_infer_cache;
 #[path = "infer_material.rs"]

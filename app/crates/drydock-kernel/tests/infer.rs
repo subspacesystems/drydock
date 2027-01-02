@@ -567,10 +567,11 @@ fn edge_and_midpoint_beat_axis() {
     add(&mut ctx, v(30.0, -5.0, 0.0), v(30.0, 5.0, 0.0));
     let a = edge(&ctx, v(20.0, -2.0, 0.0), v(20.0, 8.0, 0.0));
     let b = edge(&ctx, v(30.0, -5.0, 0.0), v(30.0, 5.0, 0.0));
-    // Cursor near the red axis where it crosses edge `a`: the edge wins.
-    let r = infer_ok(&ctx, &anchored(20.2, 0.1));
+    // Near both the red axis and edge `a`, out of reach of where they cross: the edge wins.
+    let r = infer_ok(&ctx, &anchored(20.4, 0.4));
     assert_eq!(r.snap, Snap::OnEdge(a));
-    assert_close(r.point, v(20.0, 0.1, 0.0));
+    assert_close(r.point, v(20.0, 0.4, 0.0));
+    assert_eq!(r.axis, None);
     // The midpoint of `b` sits on the red axis.
     let r = infer_ok(&ctx, &anchored(30.0, 0.2));
     assert_eq!(r.snap, Snap::Midpoint(b));

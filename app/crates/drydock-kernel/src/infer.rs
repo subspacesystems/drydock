@@ -55,6 +55,7 @@ pub enum Snap {
     Midpoint(EdgeId),
     /// Index into `Probe::centers`.
     Center(usize),
+    /// On an edge, under the cursor or where an axis from the anchor crosses it.
     OnEdge(EdgeId),
     /// Index into `Probe::axes`.
     OnAxis(usize),
@@ -70,7 +71,8 @@ pub enum Snap {
 pub struct Inference {
     pub point: DVec3,
     pub snap: Snap,
-    /// Index into `Probe::axes` when `point - anchor` runs along that axis.
+    /// Index into `Probe::axes` when `point - anchor` runs along that axis, including a
+    /// crossing where an axis from the anchor meets an edge.
     pub axis: Option<usize>,
 }
 
@@ -228,6 +230,7 @@ struct Hit {
     owner: Owner,
     context: u64,
     id: u64,
+    axis: Option<usize>,
 }
 
 fn better(a: &Hit, b: &Hit) -> bool {
@@ -787,7 +790,7 @@ fn hit_order(a: &Hit, b: &Hit) -> Ordering {
     } else if better(b, a) {
         Ordering::Greater
     } else {
-        Ordering::Equal
+        a.axis.cmp(&b.axis)
     }
 }
 
@@ -827,6 +830,7 @@ fn flat_endpoint_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> 
             owner: flat.owner(vertex.context),
             context: vertex.context,
             id: vertex.id.0,
+            axis: None,
         });
     }
     first_visible(flat, source, probe, d, candidates)
@@ -851,6 +855,7 @@ fn flat_midpoint_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> 
             owner: flat.owner(edge.context),
             context: edge.context,
             id: edge.id.0,
+            axis: None,
         });
     }
     first_visible(flat, source, probe, d, candidates)
@@ -874,7 +879,63 @@ fn flat_center_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Op
             owner: Owner::Root,
             context: 0,
             id: i as u64,
+            axis: None,
         });
+    }
+    first_visible(flat, source, probe, d, candidates)
+}
+
+/// Where the axis line through `anchor` crosses the edge `a`-`b`: the point of the axis, if
+/// the two come within `TOL` of each other. None for an edge that runs along the axis and for a
+/// crossing at the anchor itself.
+fn axis_crossing(a: DVec3, b: DVec3, anchor: DVec3, axis: DVec3) -> Option<DVec3> {
+    let across = |p: DVec3| {
+        let q = p - anchor;
+        q - axis * q.dot(axis)
+    };
+    let ra = across(a);
+    let rb = across(b);
+    if ra.length() <= TOL && rb.length() <= TOL {
+        return None;
+    }
+    let run = rb - ra;
+    let s = (-(ra.dot(run)) / run.dot(run)).clamp(0.0, 1.0);
+    if !s.is_finite() || (ra + run * s).length() > TOL {
+        return None;
+    }
+    let along = (a + (b - a) * s - anchor).dot(axis);
+    (along.abs() > TOL).then(|| anchor + axis * along)
+}
+
+fn flat_crossing_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Hit> {
+    let anchor = probe.anchor?;
+    let mut candidates = Vec::new();
+    for edge in &flat.edges {
+        for (i, &axis) in probe.axes.iter().enumerate() {
+            if d.cross(axis).length() < 1e-9 {
+                continue;
+            }
+            let Some(p) = axis_crossing(edge.a, edge.b, anchor, axis) else {
+                continue;
+            };
+            let dep = depth(probe, p, d);
+            if dep.is_nan() || dep <= 0.0 {
+                continue;
+            }
+            let Some(screen) = in_range(probe, p) else {
+                continue;
+            };
+            candidates.push(Hit {
+                snap: Snap::OnEdge(edge.id),
+                point: p,
+                screen,
+                depth: dep,
+                owner: flat.owner(edge.context),
+                context: edge.context,
+                id: edge.id.0,
+                axis: Some(i),
+            });
+        }
     }
     first_visible(flat, source, probe, d, candidates)
 }
@@ -900,6 +961,7 @@ fn flat_on_edge_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> O
             owner: flat.owner(edge.context),
             context: edge.context,
             id: edge.id.0,
+            axis: None,
         });
     }
     first_visible(flat, source, probe, d, candidates)
@@ -931,6 +993,7 @@ fn flat_on_axis_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> O
             owner: Owner::Root,
             context: 0,
             id: i as u64,
+            axis: None,
         });
     }
     first_visible(flat, source, probe, d, candidates)
@@ -956,10 +1019,15 @@ fn infer_flat(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<I
     }
 
     if let Some(hit) = flat_point_categories(flat, source, probe, d)
+        .or_else(|| flat_crossing_best(flat, source, probe, d))
         .or_else(|| flat_on_edge_best(flat, source, probe, d))
         .or_else(|| flat_on_axis_best(flat, source, probe, d))
     {
-        return Some(inference(probe, hit.snap, hit.point));
+        let mut result = inference(probe, hit.snap, hit.point);
+        if let Some(axis) = hit.axis {
+            result.axis = Some(axis);
+        }
+        return Some(result);
     }
 
     if let Some((face, t)) = flat_ray_face(flat, probe.origin, d, false) {
