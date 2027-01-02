@@ -68,8 +68,8 @@ pub enum Snap {
     OnFace(FaceId),
     /// On the ground plane, or the horizontal plane through the anchor.
     Ground,
-    /// On the lock line, or on a line that [`Reference::edge`] gives (`Inference::relation` says
-    /// which), nothing else snapped.
+    /// On the lock line, or on a line that a [`Reference`] gives (`Inference::relation` and
+    /// `Inference::from_point` say which), nothing else snapped.
     Along,
 }
 
@@ -86,6 +86,13 @@ pub enum Relation {
 pub struct Reference {
     /// The ends of an edge, from [`edge_under`], in the open body's coordinates.
     pub edge: Option<[DVec3; 2]>,
+    /// A point whose axis lines are offered, in the open body's coordinates. Any point will do:
+    /// the `Inference::point` of an earlier answer, say, on a corner deep in a component.
+    pub point: Option<DVec3>,
+    /// Index into `Probe::axes`: the result stays on the line through `point` along that axis,
+    /// as `Probe::lock` keeps it on a line through the anchor. Needs no anchor. An active
+    /// `Probe::lock` goes first.
+    pub point_lock: Option<usize>,
 }
 
 /// The point a tool should use, and the hint to draw for it.
@@ -99,6 +106,9 @@ pub struct Inference {
     /// How `point - anchor` lies to the reference edge, when it runs along a line that edge
     /// gives and not along an axis.
     pub relation: Option<Relation>,
+    /// Index into `Probe::axes` when the point is on the line through [`Reference::point`] along
+    /// that axis, and the anchor is not on that line.
+    pub from_point: Option<usize>,
 }
 
 /// The nearest face the ray from `origin` along `dir` passes through, and the distance to
@@ -302,6 +312,7 @@ fn inference(probe: &Probe, snap: Snap, point: DVec3) -> Inference {
         snap,
         axis,
         relation: None,
+        from_point: None,
     }
 }
 
@@ -1623,10 +1634,11 @@ pub fn infer_in(model: &Model, path: &EditPath, rest: bool, probe: &Probe) -> Op
     infer_at(model, path, rest, probe)
 }
 
-/// Like [`infer_in`], with the lines through the anchor parallel and perpendicular to
-/// `reference.edge` to snap to as well.
+/// Like [`infer_in`], with more lines to snap to: through the anchor, parallel and perpendicular
+/// to `reference.edge`, and through `reference.point`, along the axes.
 ///
-/// Behaviour: `docs/specs/m22-snap-parallel-kernel.md`.
+/// Behaviour: `docs/specs/m22-snap-parallel-kernel.md` and
+/// `docs/specs/m22-snap-from-point-kernel.md`.
 pub fn infer_with_reference(
     model: &Model,
     path: &EditPath,

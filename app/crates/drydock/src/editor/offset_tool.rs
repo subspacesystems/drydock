@@ -114,6 +114,7 @@ impl Editor {
             snap,
             axis,
             relation: None,
+            from_point: None,
         });
         let differs = previous.is_none_or(|previous| (distance - previous).abs() > TOL);
         if differs && (previews || distance.abs() <= TOL) {
@@ -178,6 +179,7 @@ impl Editor {
             snap: Snap::OnFace(face),
             axis: None,
             relation: None,
+            from_point: None,
         });
         false
     }

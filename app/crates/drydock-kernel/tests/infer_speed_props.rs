@@ -4,7 +4,8 @@
 //! Inference answers exactly what the plain search in `infer_reference` answers
 //! (`docs/specs/m17-infer-speed.md`): same snap, same ids, same point to the last bit. And
 //! `ray_face_in` what `ray_face` answers on the open body (`docs/specs/m17-hover-face.md`). Half
-//! the questions are also asked with a reference edge (`docs/specs/m22-snap-parallel-kernel.md`).
+//! the questions are also asked with a reference edge (`docs/specs/m22-snap-parallel-kernel.md`),
+//! and half with a reference point (`docs/specs/m22-snap-from-point-kernel.md`).
 
 mod infer_reference;
 
@@ -339,6 +340,43 @@ struct Look {
     skewed: bool,
     /// Which edge is the reference, if any, and whether to aim at a line it gives.
     reference: Option<(prop::sample::Index, bool)>,
+    point: Option<FromPoint>,
+}
+
+/// A reference point.
+#[derive(Clone, Debug)]
+struct FromPoint {
+    /// One of the aims, moved by `off`: some on corners, some in the air.
+    at: prop::sample::Index,
+    off: DVec3,
+    /// Move the anchor to the same height, so that the axes through both meet.
+    level: bool,
+    lock: Option<usize>,
+    /// Aim at a line through the point, or at where one crosses an edge or a line through the
+    /// anchor.
+    aimed: bool,
+}
+
+fn from_point() -> impl Strategy<Value = FromPoint> {
+    let off = prop_oneof![
+        3 => Just(DVec3::ZERO),
+        1 => (-2.0f64..2.0, -2.0f64..2.0, -2.0f64..2.0).prop_map(DVec3::from),
+    ];
+    (
+        any::<prop::sample::Index>(),
+        off,
+        any::<bool>(),
+        // 3 is no axis: ignored.
+        prop::option::weighted(0.3, 0usize..4),
+        prop::bool::weighted(0.8),
+    )
+        .prop_map(|(at, off, level, lock, aimed)| FromPoint {
+            at,
+            off,
+            level,
+            lock,
+            aimed,
+        })
 }
 
 fn look() -> impl Strategy<Value = Look> {
@@ -382,9 +420,12 @@ fn look() -> impl Strategy<Value = Look> {
         prop::bool::weighted(0.3),
         prop::bool::weighted(0.1),
         prop::bool::weighted(0.3),
-        prop::option::weighted(
-            0.6,
-            (any::<prop::sample::Index>(), prop::bool::weighted(0.7)),
+        (
+            prop::option::weighted(
+                0.6,
+                (any::<prop::sample::Index>(), prop::bool::weighted(0.7)),
+            ),
+            prop::option::of(from_point()),
         ),
     )
         .prop_map(
@@ -400,7 +441,7 @@ fn look() -> impl Strategy<Value = Look> {
                 center,
                 skewed,
                 intersection,
-                reference,
+                (reference, point),
             )| {
                 Look {
                     aims,
@@ -417,6 +458,7 @@ fn look() -> impl Strategy<Value = Look> {
                     center,
                     skewed,
                     reference,
+                    point,
                 }
             },
         )
@@ -433,7 +475,7 @@ impl Look {
     ) -> R {
         let fallback = [DVec3::ZERO];
         let aims = if aims.is_empty() { &fallback } else { aims };
-        let (mut aim, other) = (*self.aims.0.get(aims), *self.aims.1.get(aims));
+        let (mut aim, mut other) = (*self.aims.0.get(aims), *self.aims.1.get(aims));
         if self.crossing {
             let crossings = scene.crossing_aims(other, AXES);
             if !crossings.is_empty() {
@@ -452,6 +494,10 @@ impl Look {
                 aim = *self.aims.0.get(&meetings);
             }
         }
+        let point = self.point.as_ref().map(|p| *p.at.get(aims) + p.off);
+        if let (Some(q), Some(FromPoint { level: true, .. })) = (point, &self.point) {
+            other.z = q.z;
+        }
         let edges = scene.edge_ends();
         let mut edge = None;
         if let Some((index, at_line)) = self.reference.filter(|_| !edges.is_empty()) {
@@ -459,6 +505,24 @@ impl Look {
             edge = Some(ends);
             if at_line {
                 aim = *self.aims.0.get(&scene.line_aims(other, ends, DVec3::Z));
+            }
+        }
+        if let (Some(q), Some(FromPoint { aimed: true, .. })) = (point, &self.point) {
+            let probe = Probe {
+                cursor: DVec2::ZERO,
+                origin: aim - self.dir,
+                dir: self.dir,
+                parallel: true,
+                project: &|_| None,
+                radius: 10.0,
+                anchor: self.anchor.then_some(other),
+                axes: AXES,
+                centers: &[],
+                lock: self.lock,
+            };
+            let points = scene.point_aims(&probe, q, edge);
+            if !points.is_empty() {
+                aim = *self.aims.0.get(&points);
             }
         }
         let forward = self.dir.normalize();
@@ -498,7 +562,12 @@ impl Look {
             centers: if self.center { &[other] } else { &[] },
             lock: self.lock,
         };
-        check(&probe, &Reference { edge })
+        let reference = Reference {
+            edge,
+            point,
+            point_lock: self.point.as_ref().and_then(|p| p.lock),
+        };
+        check(&probe, &reference)
     }
 }
 
@@ -516,9 +585,18 @@ fn agree_at(
     for look in looks {
         look.with_probe(&scene, &aims, |probe, reference| {
             if let Some(edge) = reference.edge {
-                let got = infer_with_reference(model, path, rest, probe, reference);
+                let alone = Reference {
+                    edge: Some(edge),
+                    ..Reference::default()
+                };
+                let got = infer_with_reference(model, path, rest, probe, &alone);
                 let want = scene.infer_with_edge(probe, edge);
                 prop_assert_eq!(got, want, "reference {:?} {:?} {}", edge, path, rest);
+            }
+            if reference.point.is_some() {
+                let got = infer_with_reference(model, path, rest, probe, reference);
+                let want = scene.infer_with_reference(probe, reference);
+                prop_assert_eq!(got, want, "{:?} {:?} {}", reference, path, rest);
             }
             let got = edge_under(model, path, rest, probe);
             prop_assert_eq!(got, scene.edge_under(probe), "edge {:?} {}", path, rest);
@@ -564,11 +642,36 @@ fn agree(model: &Model, looks: &[Look]) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+// The same test four times over, so that its 64 cases, which are slow, run side by side.
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
+    #![proptest_config(ProptestConfig::with_cases(16))]
 
     #[test]
     fn answers_are_those_of_the_plain_search(
+        build in build(),
+        looks in prop::collection::vec(look(), 8),
+    ) {
+        agree(&build.model(), &looks)?;
+    }
+
+    #[test]
+    fn answers_are_those_of_the_plain_search_2(
+        build in build(),
+        looks in prop::collection::vec(look(), 8),
+    ) {
+        agree(&build.model(), &looks)?;
+    }
+
+    #[test]
+    fn answers_are_those_of_the_plain_search_3(
+        build in build(),
+        looks in prop::collection::vec(look(), 8),
+    ) {
+        agree(&build.model(), &looks)?;
+    }
+
+    #[test]
+    fn answers_are_those_of_the_plain_search_4(
         build in build(),
         looks in prop::collection::vec(look(), 8),
     ) {

@@ -124,6 +124,8 @@ mod t_infer;
 mod t_infer_axis_edge;
 #[path = "infer_cache.rs"]
 mod t_infer_cache;
+#[path = "infer_from_point.rs"]
+mod t_infer_from_point;
 #[path = "infer_intersection.rs"]
 mod t_infer_intersection;
 #[path = "infer_lock_meets.rs"]

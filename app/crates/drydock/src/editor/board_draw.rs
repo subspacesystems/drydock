@@ -200,6 +200,7 @@ impl Editor {
                     snap: Snap::Along,
                     axis: None,
                     relation: None,
+                    from_point: None,
                 }
             }
             None => return false,

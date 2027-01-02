@@ -125,7 +125,10 @@ fn place(m: &mut Model, body: BodyId, definition: DefinitionId, transform: DMat4
 }
 
 fn beside(edge: [DVec3; 2]) -> Reference {
-    Reference { edge: Some(edge) }
+    Reference {
+        edge: Some(edge),
+        ..Reference::default()
+    }
 }
 
 fn ask(model: &Model, probe: &Probe, edge: [DVec3; 2]) -> Inference {

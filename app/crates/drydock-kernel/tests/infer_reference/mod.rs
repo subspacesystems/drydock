@@ -6,14 +6,15 @@
 //! still agree. Don't speed it up or change it to fit the kernel. Where an axis crosses an edge
 //! was added to both with `docs/specs/m22-snap-axis-edge.md`, where two edges cross with
 //! `docs/specs/m22-snap-intersection.md`, what a locked direction meets with
-//! `docs/specs/m22-snap-lock-meets.md`, and the lines a reference edge gives with
-//! `docs/specs/m22-snap-parallel-kernel.md`.
+//! `docs/specs/m22-snap-lock-meets.md`, the lines a reference edge gives with
+//! `docs/specs/m22-snap-parallel-kernel.md`, and the axes through a reference point with
+//! `docs/specs/m22-snap-from-point-kernel.md`.
 
 use std::cell::OnceCell;
 
 use drydock_kernel::editpath::EditPath;
 use drydock_kernel::geom::{self, Containment, LINEAR_TOL, Plane, SegmentHit};
-use drydock_kernel::infer::{Inference, Probe, Relation, Snap};
+use drydock_kernel::infer::{Inference, Probe, Reference, Relation, Snap};
 use drydock_kernel::model::{BodyId, DefinitionId, InstanceId, Model};
 use drydock_kernel::select::Entity;
 use drydock_kernel::topology::{Context, EdgeId, FaceId};
@@ -193,12 +194,41 @@ fn inference(probe: &Probe, snap: Snap, point: DVec3) -> Option<Inference> {
         snap,
         axis,
         relation: None,
+        from_point: None,
     })
+}
+
+/// Whether `p` is on the line through `o` along the unit vector `u`, and not at `o`.
+fn on_line(p: DVec3, o: DVec3, u: DVec3) -> bool {
+    (p - o).cross(u).length() <= LINEAR_TOL && (p - o).length() > LINEAR_TOL
+}
+
+/// Where the line through `o` along `u` meets the one through `o2` along `u2`: the point of the
+/// first. None at either of the points they are given by.
+fn line_meeting(o: DVec3, u: DVec3, o2: DVec3, u2: DVec3) -> Option<DVec3> {
+    let p = o + u * line_param(o, u, o2, u2)?;
+    ((p - o).length() > LINEAR_TOL && on_line(p, o2, u2)).then_some(p)
 }
 
 /// The same line, to the tolerance that also names an axis.
 fn same_line(u: DVec3, v: DVec3) -> bool {
     u.dot(v).abs() >= 1.0 - 1e-9
+}
+
+/// Names the first of `lines` that the answer runs along, if it is along no axis.
+fn line_relation(probe: &Probe, lines: &[(Relation, DVec3)], plain: Inference) -> Inference {
+    let away = plain.point - probe.anchor.unwrap_or(plain.point);
+    if plain.axis.is_some() || away.length() <= LINEAR_TOL {
+        return plain;
+    }
+    let u = unit(away);
+    let line = lines
+        .iter()
+        .find(|(_, a)| u.is_some_and(|u| same_line(u, *a)));
+    Inference {
+        relation: line.map(|l| l.0),
+        ..plain
+    }
 }
 
 impl<'a> Scene<'a> {
@@ -465,6 +495,7 @@ impl<'a> Scene<'a> {
             snap: hit.snap,
             axis: Some(i),
             relation: None,
+            from_point: None,
         };
         Some((crossing, hit.rank.0))
     }
@@ -521,7 +552,15 @@ impl<'a> Scene<'a> {
     }
 
     /// Under a lock with no point in reach: what the line through `anchor` along `a` meets.
-    fn lock_meeting(&self, probe: &Probe, d: DVec3, anchor: DVec3, a: DVec3) -> (Snap, DVec3) {
+    /// `others` are points of the line where it meets other lines.
+    fn lock_meeting(
+        &self,
+        probe: &Probe,
+        d: DVec3,
+        anchor: DVec3,
+        a: DVec3,
+        others: &[DVec3],
+    ) -> (Snap, DVec3) {
         let to_viewer = d.cross(a).length() < 1e-9;
         let along = match line_param(anchor, a, probe.origin, d) {
             Some(s) if !to_viewer => anchor + a * s,
@@ -529,9 +568,12 @@ impl<'a> Scene<'a> {
         };
         let edges = self.edge_meetings(anchor, a);
         if !to_viewer {
-            let near = self
-                .best(probe, d, edges.iter().cloned())
-                .or_else(|| self.best(probe, d, self.face_meetings(anchor, a).into_iter()));
+            let mut near = self.best(probe, d, edges.iter().cloned());
+            for &p in others {
+                self.take_if_clearly_nearer(&mut near, probe, d, Snap::Along, p);
+            }
+            let near =
+                near.or_else(|| self.best(probe, d, self.face_meetings(anchor, a).into_iter()));
             if let Some(hit) = near {
                 return (hit.snap, hit.point);
             }
@@ -554,6 +596,24 @@ impl<'a> Scene<'a> {
             return (Snap::OnFace(f.rank.2), p);
         }
         (Snap::Along, along)
+    }
+
+    /// Replaces `near` by the point `p` of a line when that is nearer to the cursor by more than a
+    /// hundredth of a pixel.
+    fn take_if_clearly_nearer(
+        &self,
+        near: &mut Option<Hit>,
+        probe: &Probe,
+        d: DVec3,
+        snap: Snap,
+        p: DVec3,
+    ) {
+        let c = Candidate::new(snap, p, 0, 0, Vec::new());
+        if let Some(hit) = self.best(probe, d, std::iter::once(c))
+            && near.as_ref().is_none_or(|n| hit.rank.0 < n.rank.0 - 0.01)
+        {
+            *near = Some(hit);
+        }
     }
 
     /// The direction of a reference edge in the world.
@@ -641,71 +701,270 @@ impl<'a> Scene<'a> {
     /// The answer with a reference edge.
     pub fn infer_with_edge(&self, probe: &Probe, edge: [DVec3; 2]) -> Option<Inference> {
         let plain = self.infer(probe);
-        let (Some(anchor), Some(r), Some(d)) = (probe.anchor, self.run(edge), unit(probe.dir))
+        let (Some(_), Some(_), Some(d)) = (probe.anchor, self.run(edge), unit(probe.dir)) else {
+            return plain;
+        };
+        if let Some(a) = probe.lock.and_then(unit) {
+            return Some(self.lock_relation(probe, edge, a, plain?));
+        }
+        let lines = self.lines(probe, d, edge);
+        if self.point_snap(probe, d).is_none() {
+            let crossing = self.anchored_crossing(probe, d, &lines);
+            if crossing.is_some() {
+                return crossing.map(|c| c.0);
+            }
+            if self.edge_snap(probe, d).is_none() {
+                let on_line = self.anchored_line(probe, d, &lines);
+                if on_line.is_some() {
+                    return on_line.map(|l| l.0);
+                }
+            }
+        }
+        Some(line_relation(probe, &lines, plain?))
+    }
+
+    /// Says how the locked direction `a` lies to the edge.
+    fn lock_relation(
+        &self,
+        probe: &Probe,
+        edge: [DVec3; 2],
+        a: DVec3,
+        plain: Inference,
+    ) -> Inference {
+        let (Some(anchor), Some(r), Some(a)) = (probe.anchor, self.run(edge), unit(self.world * a))
         else {
             return plain;
         };
-        let along_axis_or_nowhere =
-            |i: &Inference| i.axis.is_some() || (i.point - anchor).length() <= LINEAR_TOL;
-        if let Some(a) = probe.lock.and_then(unit) {
-            let c = unit(self.world * a)?.dot(r);
-            let plain = plain?;
-            let relation = match () {
-                _ if along_axis_or_nowhere(&plain) => None,
-                _ if c.abs() >= 1.0 - 1e-9 => Some(Relation::Parallel),
-                _ if c * c <= 2e-9 => Some(Relation::Perpendicular),
-                _ => None,
-            };
-            return Some(Inference { relation, ..plain });
-        }
-        let lines = self.lines(probe, d, edge);
-        // The axes come first, then each line that is nearer by more than a hundredth of a pixel.
-        let nearest = |axis: Option<f64>, find: &dyn Fn(DVec3) -> Option<Hit>| {
-            let mut screen = axis;
-            let mut best = None;
-            for &(relation, a) in lines.iter().filter(|(_, a)| d.cross(*a).length() >= 1e-9) {
-                if let Some(hit) = find(a)
-                    && screen.is_none_or(|s| hit.rank.0 < s - 0.01)
-                {
-                    screen = Some(hit.rank.0);
-                    best = Some(Inference {
-                        point: hit.point,
-                        snap: hit.snap,
-                        axis: None,
-                        relation: Some(relation),
-                    });
-                }
-            }
-            best
+        let c = a.dot(r);
+        let relation = match () {
+            _ if plain.axis.is_some() => None,
+            _ if (plain.point - anchor).length() <= LINEAR_TOL => None,
+            _ if c.abs() >= 1.0 - 1e-9 => Some(Relation::Parallel),
+            _ if c * c <= 2e-9 => Some(Relation::Perpendicular),
+            _ => None,
         };
-        if self.point_snap(probe, d).is_none() {
-            let axis = self.crossing_snap(probe, d).map(|(_, screen)| screen);
-            let crossing = nearest(axis, &|a| {
-                self.best(probe, d, self.edge_meetings(anchor, a).into_iter())
-            });
-            if crossing.is_some() {
-                return crossing;
+        Inference { relation, ..plain }
+    }
+
+    /// The axes come first, then each line that is nearer by more than a hundredth of a pixel.
+    /// With the distance on screen.
+    fn nearest_line(
+        &self,
+        axis: Option<(Inference, f64)>,
+        d: DVec3,
+        lines: &[(Relation, DVec3)],
+        find: impl Fn(DVec3) -> Option<Hit>,
+    ) -> Option<(Inference, f64)> {
+        let mut best = axis;
+        for &(relation, a) in lines.iter().filter(|(_, a)| d.cross(*a).length() >= 1e-9) {
+            if let Some(hit) = find(a)
+                && best.is_none_or(|(_, s)| hit.rank.0 < s - 0.01)
+            {
+                let on_line = Inference {
+                    point: hit.point,
+                    snap: hit.snap,
+                    axis: None,
+                    relation: Some(relation),
+                    from_point: None,
+                };
+                best = Some((on_line, hit.rank.0));
             }
-            if axis.is_none() && self.edge_snap(probe, d).is_none() {
-                let axis = self.axis_snap(probe, d).map(|hit| hit.rank.0);
-                let on_line = nearest(axis, &|a| {
-                    let p = anchor + a * line_param(anchor, a, probe.origin, d)?;
-                    let c = Candidate::new(Snap::Along, p, 0, 0, Vec::new());
-                    self.best(probe, d, std::iter::once(c))
-                });
-                if on_line.is_some() {
-                    return on_line;
+        }
+        best
+    }
+
+    /// Where an axis or one of `lines` through the anchor crosses an edge.
+    fn anchored_crossing(
+        &self,
+        probe: &Probe,
+        d: DVec3,
+        lines: &[(Relation, DVec3)],
+    ) -> Option<(Inference, f64)> {
+        let anchor = probe.anchor?;
+        self.nearest_line(self.crossing_snap(probe, d), d, lines, |a| {
+            self.best(probe, d, self.edge_meetings(anchor, a).into_iter())
+        })
+    }
+
+    /// On an axis or one of `lines` through the anchor.
+    fn anchored_line(
+        &self,
+        probe: &Probe,
+        d: DVec3,
+        lines: &[(Relation, DVec3)],
+    ) -> Option<(Inference, f64)> {
+        let anchor = probe.anchor?;
+        let axis = self
+            .axis_snap(probe, d)
+            .and_then(|hit| Some((inference(probe, hit.snap, hit.point)?, hit.rank.0)));
+        self.nearest_line(axis, d, lines, |a| {
+            let p = anchor + a * line_param(anchor, a, probe.origin, d)?;
+            let c = Candidate::new(Snap::Along, p, 0, 0, Vec::new());
+            self.best(probe, d, std::iter::once(c))
+        })
+    }
+
+    /// The axes through the reference point that are not also axes through the anchor.
+    fn lines_through_point(&self, probe: &Probe, q: DVec3) -> Vec<(usize, DVec3)> {
+        let same = |a: DVec3| {
+            let off = probe.anchor.map(|anchor| (q - anchor).cross(a).length());
+            off.is_some_and(|off| off <= LINEAR_TOL)
+        };
+        let axes = probe.axes.into_iter().enumerate();
+        axes.filter(|&(_, a)| !same(a)).collect()
+    }
+
+    /// On the axes through a reference point, where those cross edges, and where they meet the
+    /// axes, the lock line and the lines of a reference edge through the anchor: more points
+    /// worth aiming at.
+    pub fn point_aims(&self, probe: &Probe, q: DVec3, edge: Option<[DVec3; 2]>) -> Vec<DVec3> {
+        let mut out = Vec::new();
+        let mut through_anchor = Vec::from(probe.axes);
+        through_anchor.extend(probe.lock.and_then(unit));
+        if let Some(edge) = edge {
+            let lines = self.lines(probe, DVec3::NEG_Z, edge);
+            through_anchor.extend(lines.iter().map(|l| l.1));
+        }
+        for (_, a) in self.lines_through_point(probe, q) {
+            if let Some(anchor) = probe.anchor {
+                let meets = |&u: &DVec3| line_meeting(anchor, u, q, a);
+                let meetings: Vec<_> = through_anchor.iter().filter_map(meets).collect();
+                // Few among many edges, so more than once.
+                for _ in 0..4 {
+                    out.extend(&meetings);
+                }
+            }
+            out.extend([q + a * 1.3, q - a * 2.1]);
+            out.extend(self.edge_meetings(q, a).iter().map(|c| c.point));
+        }
+        out
+    }
+
+    /// The answer with a reference edge, a reference point, both or neither.
+    pub fn infer_with_reference(&self, probe: &Probe, reference: &Reference) -> Option<Inference> {
+        let plain = match reference.edge {
+            Some(edge) => self.infer_with_edge(probe, edge),
+            None => self.infer(probe),
+        };
+        let Some(q) = reference.point.filter(|q| q.is_finite()) else {
+            return plain;
+        };
+        if !probe.origin.is_finite() || !probe.cursor.is_finite() {
+            return None;
+        }
+        let d = unit(probe.dir)?;
+        let from = self.lines_through_point(probe, q);
+        let named = |i: Inference| {
+            let line = from.iter().find(|(_, a)| on_line(i.point, q, *a));
+            let from_point = line.map(|l| l.0);
+            Some(Inference { from_point, ..i })
+        };
+        let edge = reference.edge.filter(|&e| self.run(e).is_some());
+        let point = self.point_snap(probe, d);
+
+        if let (Some(anchor), Some(a)) = (probe.anchor, probe.lock.and_then(unit)) {
+            if point.is_some() {
+                return named(plain?);
+            }
+            let meets = |&(_, b): &(usize, DVec3)| line_meeting(anchor, a, q, b);
+            let others: Vec<_> = from.iter().filter_map(meets).collect();
+            let (snap, point) = self.lock_meeting(probe, d, anchor, a, &others);
+            let locked = inference(probe, snap, point)?;
+            return named(match edge {
+                Some(edge) => self.lock_relation(probe, edge, a, locked),
+                None => locked,
+            });
+        }
+
+        let lines = match edge {
+            Some(edge) => self.lines(probe, d, edge),
+            None => Vec::new(),
+        };
+        // Everything through the anchor: what it snaps to, and the direction.
+        let axes = probe.axes.iter().enumerate();
+        let through_anchor: Vec<(Snap, Option<Relation>, DVec3)> = axes
+            .map(|(j, &u)| (Snap::OnAxis(j), None, u))
+            .chain(lines.iter().map(|&(r, u)| (Snap::Along, Some(r), u)))
+            .filter(|_| probe.anchor.is_some())
+            .collect();
+        let anchor = probe.anchor.unwrap_or(DVec3::ZERO);
+
+        let held = reference.point_lock.and_then(|i| unit(*probe.axes.get(i)?));
+        if let Some(a) = held {
+            let (snap, point) = match point {
+                Some(hit) => (hit.snap, q + a * (hit.point - q).dot(a)),
+                None => {
+                    let meets = |l: &(_, _, DVec3)| line_meeting(q, a, anchor, l.2);
+                    let others: Vec<_> = through_anchor.iter().filter_map(meets).collect();
+                    self.lock_meeting(probe, d, q, a, &others)
+                }
+            };
+            return named(line_relation(probe, &lines, inference(probe, snap, point)?));
+        }
+
+        if point.is_some() {
+            return named(plain?);
+        }
+        let mut near = self.anchored_crossing(probe, d, &lines);
+        let clearly = |near: &Option<(Inference, f64)>, hit: &Hit| {
+            near.as_ref().is_none_or(|n| hit.rank.0 < n.1 - 0.01)
+        };
+        for &(snap, relation, u) in &through_anchor {
+            if d.cross(u).length() < 1e-9 {
+                continue;
+            }
+            for &(_, a) in &from {
+                let Some(p) = line_meeting(anchor, u, q, a) else {
+                    continue;
+                };
+                let c = Candidate::new(snap, p, 0, 0, Vec::new());
+                if let Some(hit) = self.best(probe, d, std::iter::once(c))
+                    && clearly(&near, &hit)
+                {
+                    let axis = match snap {
+                        Snap::OnAxis(j) => Some(j),
+                        _ => None,
+                    };
+                    let meeting = Inference {
+                        point: p,
+                        snap,
+                        axis,
+                        relation,
+                        from_point: None,
+                    };
+                    near = Some((meeting, hit.rank.0));
                 }
             }
         }
-        let plain = plain?;
-        let u = unit(plain.point - anchor).filter(|_| !along_axis_or_nowhere(&plain));
-        let line = lines
-            .iter()
-            .find(|(_, a)| u.is_some_and(|u| same_line(u, *a)));
-        Some(Inference {
-            relation: line.map(|l| l.0),
-            ..plain
+        let seen = |a: DVec3| d.cross(a).length() >= 1e-9;
+        for &(_, a) in from.iter().filter(|l| seen(l.1)) {
+            if let Some(hit) = self.best(probe, d, self.edge_meetings(q, a).into_iter())
+                && clearly(&near, &hit)
+            {
+                let crossing = inference(probe, hit.snap, hit.point)?;
+                near = Some((line_relation(probe, &lines, crossing), hit.rank.0));
+            }
+        }
+        if near.is_none() && self.edge_snap(probe, d).is_none() {
+            near = self.anchored_line(probe, d, &lines);
+            for &(_, a) in from.iter().filter(|l| seen(l.1)) {
+                let Some(s) = line_param(q, a, probe.origin, d) else {
+                    continue;
+                };
+                let p = q + a * s;
+                let c = Candidate::new(Snap::Along, p, 0, 0, Vec::new());
+                if on_line(p, q, a)
+                    && let Some(hit) = self.best(probe, d, std::iter::once(c))
+                    && clearly(&near, &hit)
+                {
+                    let on_line = inference(probe, Snap::Along, p)?;
+                    near = Some((line_relation(probe, &lines, on_line), hit.rank.0));
+                }
+            }
+        }
+        named(match near {
+            Some((i, _)) => i,
+            None => plain?,
         })
     }
 
@@ -719,7 +978,7 @@ impl<'a> Scene<'a> {
                 let point = anchor + a * ((hit.point - anchor).dot(a));
                 return inference(probe, hit.snap, point);
             }
-            let (snap, point) = self.lock_meeting(probe, d, anchor, a);
+            let (snap, point) = self.lock_meeting(probe, d, anchor, a, &[]);
             return inference(probe, snap, point);
         }
         let point = self.point_snap(probe, d);
