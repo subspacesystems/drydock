@@ -116,19 +116,21 @@ fn the_merge_is_one_undo_step() {
 }
 
 #[test]
-fn pushing_the_rectangle_in_stays_refused() {
-    // The pocket would open through the front wall: its front side faces the opposite way to
-    // the wall, so nothing merges and the sides overlap the wall. Not handled yet.
+fn pushing_the_rectangle_in_opens_the_front() {
+    // The pocket's front side faces the opposite way to the wall: both go where they overlap
+    // (`docs/specs/m23-extrude-open-side.md`).
     let mut model = Model::new();
     let faces = cube_with_notch_rect(&mut model);
-    let before = model.clone();
-    let mut undo = UndoStack::new();
-    assert!(matches!(
-        run(&mut model, &mut undo, faces[6], -0.5),
-        Err(PushPullError::Overlap(..))
-    ));
-    assert_eq!(model, before);
-    assert_eq!(undo.undo_count(), 0);
+    let r = run(&mut model, &mut UndoStack::new(), faces[6], -0.5).unwrap();
+    let c = ctx(&model);
+    assert!(c.validate().is_empty(), "{:?}", c.validate());
+    assert!(c.face_overlaps().is_empty());
+    assert!(closed(c));
+    assert!((volume(c) - 0.875).abs() < 1e-9);
+    // The cube's six, the pocket's floor and its three other sides.
+    assert_eq!(c.face_count(), 10);
+    assert_eq!(face_points(c, faces[2]).len(), 8);
+    assert!(r.sides.contains(&faces[2]));
 }
 
 #[test]

@@ -180,6 +180,10 @@ mod t_pushpull_meet;
 mod t_pushpull_meet_props;
 #[path = "pushpull_merge.rs"]
 mod t_pushpull_merge;
+#[path = "pushpull_open.rs"]
+mod t_pushpull_open;
+#[path = "pushpull_open_props.rs"]
+mod t_pushpull_open_props;
 #[path = "pushpull_props.rs"]
 mod t_pushpull_props;
 #[path = "ray_face_in.rs"]
