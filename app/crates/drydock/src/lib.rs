@@ -40,10 +40,7 @@ pub mod globe;
 pub mod gpu_setup;
 pub mod guide_help;
 pub mod helpers;
-/// Inference feedback text and colors for the viewport (`docs/specs/m2-hints.md`).
-pub mod hints {
-    include!("hints_with_point.rs");
-}
+pub mod hints;
 pub mod icons;
 pub mod input;
 pub mod library_hint;
