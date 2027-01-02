@@ -15,6 +15,7 @@ fn inf(snap: Snap, axis: Option<usize>) -> Inference {
         snap,
         axis,
         relation: None,
+        from_point: None,
     }
 }
 

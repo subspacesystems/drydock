@@ -255,3 +255,34 @@ fn moves_over_thousands_of_crossings() {
         }
     });
 }
+
+/// Moving with a reference edge and point: a few more looks at every edge, not at every pair, and
+/// no second copy of the model (`docs/specs/m22-snap-from-point-kernel.md`).
+#[test]
+fn moves_with_a_reference() {
+    let model = with_copies(stack(false));
+    let reference = Reference {
+        edge: Some([DVec3::ZERO, DVec3::new(4.0, 3.0, 0.0)]),
+        point: Some(DVec3::new(20.3, 7.5, 2.0)),
+        point_lock: None,
+    };
+    within_a_minute(move || {
+        for i in 0..200 {
+            // Along the green axis from the point, 25 pixels from the nearest edges.
+            let y = 20.25 + 0.5 * f64::from(i % 40);
+            let hit = down(20.32, y, 100.0, |probe| {
+                let probe = Probe {
+                    anchor: Some(DVec3::new(3.1, 2.7, 2.0)),
+                    ..*probe
+                };
+                infer_with_reference(&model, &EditPath::root(), true, &probe, &reference)
+            });
+            let hit = hit.unwrap();
+            assert_eq!(
+                (hit.snap, hit.from_point),
+                (Snap::Along, Some(1)),
+                "{hit:?}"
+            );
+        }
+    });
+}
