@@ -51,6 +51,7 @@ impl Editor {
             self.hint = None;
             return;
         };
+        self.update_edge_reference(model, view, cursor, &inf);
         self.hint = Some(inf);
         let unit = model.length_format().input_unit();
         let body = self.body(model);
@@ -67,6 +68,7 @@ impl Editor {
 
     pub(super) fn click_move(&mut self, model: &mut Model, view: &Viewport, cursor: DVec2) -> bool {
         let before = self.undo.undo_count();
+        let before_anchor = self.translate.from();
         let was_from = self.translate.stage() == MoveStage::From;
         if was_from && self.selection.is_empty() {
             let Some(entity) = self.pick_at(model, view, cursor) else {
@@ -112,6 +114,7 @@ impl Editor {
                         self.message = None;
                         self.arrow_lock = None;
                         self.shift_lock = None;
+                        self.drop_edge_reference_if_anchor_changed(before_anchor);
                         return self.undo.undo_count() != before;
                     }
                     Err(_) => {
@@ -144,6 +147,7 @@ impl Editor {
             }
             Err(error) => self.message = Some(move_error_message(&error).to_string()),
         }
+        self.drop_edge_reference_if_anchor_changed(before_anchor);
         let changed = self.undo.undo_count() != before;
         if changed {
             self.prune(model);
@@ -153,6 +157,7 @@ impl Editor {
 
     pub(super) fn enter_move(&mut self, text: String, model: &mut Model) -> bool {
         let before = self.undo.undo_count();
+        let before_anchor = self.translate.from();
         let before_offset = self.translate.last_offset(&self.undo);
         if self.move_copy && self.translate.stage() == MoveStage::To {
             let value = match units::parse_length(&text, model.length_format().input_unit()) {
@@ -185,6 +190,7 @@ impl Editor {
                     self.message = None;
                     self.arrow_lock = None;
                     self.shift_lock = None;
+                    self.drop_edge_reference_if_anchor_changed(before_anchor);
                     return self.undo.undo_count() != before;
                 }
                 Err(_) => {
@@ -213,6 +219,7 @@ impl Editor {
             }
             Err(error) => self.message = Some(move_error_message(&error).to_string()),
         }
+        self.drop_edge_reference_if_anchor_changed(before_anchor);
         let after_offset = self.translate.last_offset(&self.undo);
         let retyped = before_offset.zip(after_offset).is_some_and(|(a, b)| a != b);
         let changed = self.undo.undo_count() != before || retyped;
@@ -223,6 +230,7 @@ impl Editor {
     }
 
     pub(super) fn idle_move(&mut self) {
+        self.clear_edge_reference();
         let mut model = Model::new();
         let mut undo = UndoStack::new();
         let mut target = Target {
