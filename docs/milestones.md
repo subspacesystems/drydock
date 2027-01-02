@@ -28,6 +28,7 @@ In build order. Each milestone ends when every listed task is merged and Tyrel's
 | M21 | Signed library items | the app installs from the official library only what carries a valid signature from a key built into Drydock | M14 |
 | M22 | Resize stock with the Scale tool | drag a board's end, or a panel's length or width, to set its size; the stored length and width follow | M14 |
 | M23 | Snapping | wider axis-meets-edge snap, intersections, parallel and perpendicular, from a hovered point, Shift lock that combines with a second snap | M2 |
+| M24 | Right-click menu, file toolbar and face tools | right-click menu in the 3D view, Flip Face, New/Open/Save/Undo/Redo toolbar | M7 |
 
 MVP = M0 to M5 (all High features).
 
