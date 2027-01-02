@@ -4,7 +4,7 @@ Everything in Drydock begins with a flat shape. This page shows the four drawing
 
 ## Lines
 
-Press `L` for the Line tool. Click a start point, then click the next point, and each click continues the chain so you can draw several connected edges in a row. Press `Esc` to end the chain or to cancel the line you are drawing. As you move, the cursor snaps to useful places: endpoints, midpoints, centers, points on edges and faces, the ground, and along the red, green and blue axes. A hint beside the cursor names the snap, for example "Endpoint" or "On Red Axis", so you can trust what the next click will attach to.
+Press `L` for the Line tool. Click a start point, then click the next point, and each click continues the chain so you can draw several connected edges in a row. Press `Esc` to end the chain or to cancel the line you are drawing. As you move, the cursor snaps to useful places: endpoints, midpoints, centers, points on edges and faces, the ground, and along the red, green and blue axes. A hint beside the cursor names the snap, for example "Endpoint" or "On Red Axis", so you can trust what the next click will attach to. Where an axis from the last point crosses an edge, even an edge inside a component, the cursor also snaps to the crossing, and the hint then reads, for example, "On Edge on Blue Axis".
 
 ## Rectangles
 
