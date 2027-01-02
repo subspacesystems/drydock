@@ -328,6 +328,8 @@ struct Look {
     anchor: bool,
     /// Aim where an axis through the anchor crosses an edge, if one does.
     crossing: bool,
+    /// Aim where two edges cross, if any do.
+    intersection: bool,
     lock: Option<DVec3>,
     center: bool,
     /// Project straight down whatever the ray does: the kernel can't assume the two agree.
@@ -371,9 +373,22 @@ fn look() -> impl Strategy<Value = Look> {
         prop::option::weighted(0.25, prop_oneof![Just(DVec3::X), any_dir]),
         prop::bool::weighted(0.3),
         prop::bool::weighted(0.1),
+        prop::bool::weighted(0.3),
     )
         .prop_map(
-            |(aims, off, dir, parallel, back, zoom, (anchor, crossing), lock, center, skewed)| {
+            |(
+                aims,
+                off,
+                dir,
+                parallel,
+                back,
+                zoom,
+                (anchor, crossing),
+                lock,
+                center,
+                skewed,
+                intersection,
+            )| {
                 Look {
                     aims,
                     off,
@@ -383,6 +398,7 @@ fn look() -> impl Strategy<Value = Look> {
                     zoom,
                     anchor,
                     crossing,
+                    intersection,
                     lock,
                     center,
                     skewed,
@@ -401,6 +417,12 @@ impl Look {
             let crossings = scene.crossing_aims(other, AXES);
             if !crossings.is_empty() {
                 aim = *self.aims.0.get(&crossings);
+            }
+        }
+        if self.intersection {
+            let intersections = scene.intersection_aims();
+            if !intersections.is_empty() {
+                aim = *self.aims.0.get(&intersections);
             }
         }
         let forward = self.dir.normalize();

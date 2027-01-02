@@ -7,7 +7,7 @@
 //! Behaviour: `docs/specs/m2-inference.md`. Works on one context, in its own coordinates;
 //! instances are not entered.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::{ControlFlow, Range};
@@ -55,6 +55,9 @@ pub enum Snap {
     Midpoint(EdgeId),
     /// Index into `Probe::centers`.
     Center(usize),
+    /// Where two edges cross between their ends. They need not be in the same body; the first is
+    /// the open body's own, when one of them is.
+    Intersection(EdgeId, EdgeId),
     /// On an edge, under the cursor or where an axis from the anchor crosses it.
     OnEdge(EdgeId),
     /// Index into `Probe::axes`.
@@ -230,6 +233,7 @@ struct Hit {
     owner: Owner,
     context: u64,
     id: u64,
+    other: (u64, u64),
     axis: Option<usize>,
 }
 
@@ -242,8 +246,10 @@ fn better(a: &Hit, b: &Hit) -> bool {
         a.owner.rank() < b.owner.rank()
     } else if a.context != b.context {
         a.context < b.context
-    } else {
+    } else if a.id != b.id {
         a.id < b.id
+    } else {
+        a.other < b.other
     }
 }
 
@@ -350,6 +356,14 @@ struct FlatContext {
     body: BodyId,
 }
 
+struct FlatIntersection {
+    point: DVec3,
+    context: u64,
+    id: EdgeId,
+    other_context: u64,
+    other_id: EdgeId,
+}
+
 #[derive(Default)]
 struct Flat {
     vertices: Vec<FlatVertex>,
@@ -357,6 +371,8 @@ struct Flat {
     faces: Vec<FlatFace>,
     contexts: Vec<FlatContext>,
     tree: BoxTree,
+    edge_tree: BoxTree,
+    intersections: OnceCell<Vec<FlatIntersection>>,
 }
 
 impl Flat {
@@ -364,6 +380,33 @@ impl Flat {
         self.contexts
             .get(context as usize)
             .map_or(Owner::Root, |c| c.owner)
+    }
+
+    fn intersections(&self) -> &[FlatIntersection] {
+        self.intersections.get_or_init(|| {
+            let mut out = Vec::new();
+            self.edge_tree.overlapping_pairs(|i, j| {
+                let e = &self.edges[i];
+                let f = &self.edges[j];
+                if e.a == f.a || e.a == f.b || e.b == f.a || e.b == f.b {
+                    return;
+                }
+                let hit = geom::segment_intersection(e.a, e.b, f.a, f.b, TOL);
+                let geom::SegmentHit::Point { ta, tb } = hit else {
+                    return;
+                };
+                if ta > 0.0 && ta < 1.0 && tb > 0.0 && tb < 1.0 {
+                    out.push(FlatIntersection {
+                        point: e.a + (e.b - e.a) * ta,
+                        context: e.context,
+                        id: e.id,
+                        other_context: f.context,
+                        other_id: f.id,
+                    });
+                }
+            });
+            out
+        })
     }
 }
 
@@ -582,6 +625,18 @@ impl Flattener {
     }
 
     fn finish(mut self) -> Flat {
+        let edge_boxes = self
+            .flat
+            .edges
+            .iter()
+            .map(|edge| {
+                (
+                    edge.a.min(edge.b) - DVec3::splat(TOL),
+                    edge.a.max(edge.b) + DVec3::splat(TOL),
+                )
+            })
+            .collect();
+        self.flat.edge_tree = BoxTree::new(edge_boxes);
         self.flat.tree = BoxTree::new(self.boxes);
         self.flat
     }
@@ -731,8 +786,7 @@ fn flat_is_hidden(
     probe: &Probe,
     d: DVec3,
     p: DVec3,
-    context: u64,
-    touching: &BTreeSet<FaceId>,
+    touching: &BTreeSet<(u64, FaceId)>,
 ) -> bool {
     let s = if probe.parallel {
         p - d * depth(probe, p, d)
@@ -751,7 +805,7 @@ fn flat_is_hidden(
     let mut hidden = false;
     flat.tree.along_ray(s, view, limit, |index| {
         let face = &flat.faces[index];
-        if face.context == context && touching.contains(&face.id) {
+        if touching.contains(&(face.context, face.id)) {
             return ControlFlow::Continue(limit);
         }
         if flat_face_t(face, s, view).is_some_and(|t| t < limit) {
@@ -763,14 +817,14 @@ fn flat_is_hidden(
     hidden
 }
 
-fn touching_faces(flat: &Flat, source: &Source, hit: &Hit) -> BTreeSet<FaceId> {
+fn touching_faces(flat: &Flat, source: &Source, hit: &Hit) -> BTreeSet<(u64, FaceId)> {
     match hit.snap {
         Snap::Endpoint(vertex) => {
             let mut faces = BTreeSet::new();
             if let Some(ctx) = source.context(flat, hit.context) {
                 for edge in ctx.edges_of_vertex(vertex) {
                     for face in ctx.faces_of_edge(edge) {
-                        faces.insert(face);
+                        faces.insert((hit.context, face));
                     }
                 }
             }
@@ -778,9 +832,28 @@ fn touching_faces(flat: &Flat, source: &Source, hit: &Hit) -> BTreeSet<FaceId> {
         }
         Snap::Midpoint(edge) | Snap::OnEdge(edge) => source
             .context(flat, hit.context)
-            .map(|ctx| ctx.faces_of_edge(edge).into_iter().collect())
+            .map(|ctx| {
+                ctx.faces_of_edge(edge)
+                    .into_iter()
+                    .map(|face| (hit.context, face))
+                    .collect()
+            })
             .unwrap_or_default(),
-        _ => BTreeSet::new(),
+        Snap::Intersection(edge, other) => {
+            let mut faces = BTreeSet::new();
+            let other_context = hit.other.0;
+            for (context, edge) in [(hit.context, edge), (other_context, other)] {
+                if let Some(ctx) = source.context(flat, context) {
+                    for face in ctx.faces_of_edge(edge) {
+                        faces.insert((context, face));
+                    }
+                }
+            }
+            faces
+        }
+        Snap::Center(_) | Snap::OnAxis(_) | Snap::OnFace(_) | Snap::Ground | Snap::Along => {
+            BTreeSet::new()
+        }
     }
 }
 
@@ -804,7 +877,7 @@ fn first_visible(
     candidates.sort_by(hit_order);
     for hit in candidates {
         let touching = touching_faces(flat, source, &hit);
-        if !flat_is_hidden(flat, probe, d, hit.point, hit.context, &touching) {
+        if !flat_is_hidden(flat, probe, d, hit.point, &touching) {
             return Some(hit);
         }
     }
@@ -830,6 +903,7 @@ fn flat_endpoint_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> 
             owner: flat.owner(vertex.context),
             context: vertex.context,
             id: vertex.id.0,
+            other: (0, 0),
             axis: None,
         });
     }
@@ -855,6 +929,7 @@ fn flat_midpoint_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> 
             owner: flat.owner(edge.context),
             context: edge.context,
             id: edge.id.0,
+            other: (0, 0),
             axis: None,
         });
     }
@@ -879,6 +954,33 @@ fn flat_center_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Op
             owner: Owner::Root,
             context: 0,
             id: i as u64,
+            other: (0, 0),
+            axis: None,
+        });
+    }
+    first_visible(flat, source, probe, d, candidates)
+}
+
+fn flat_intersection_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Hit> {
+    let mut candidates = Vec::new();
+    for crossing in flat.intersections() {
+        let p = crossing.point;
+        let dep = depth(probe, p, d);
+        if dep.is_nan() || dep <= 0.0 {
+            continue;
+        }
+        let Some(screen) = in_range(probe, p) else {
+            continue;
+        };
+        candidates.push(Hit {
+            snap: Snap::Intersection(crossing.id, crossing.other_id),
+            point: p,
+            screen,
+            depth: dep,
+            owner: flat.owner(crossing.context),
+            context: crossing.context,
+            id: crossing.id.0,
+            other: (crossing.other_context, crossing.other_id.0),
             axis: None,
         });
     }
@@ -933,6 +1035,7 @@ fn flat_crossing_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> 
                 owner: flat.owner(edge.context),
                 context: edge.context,
                 id: edge.id.0,
+                other: (0, 0),
                 axis: Some(i),
             });
         }
@@ -961,6 +1064,7 @@ fn flat_on_edge_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> O
             owner: flat.owner(edge.context),
             context: edge.context,
             id: edge.id.0,
+            other: (0, 0),
             axis: None,
         });
     }
@@ -993,6 +1097,7 @@ fn flat_on_axis_best(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> O
             owner: Owner::Root,
             context: 0,
             id: i as u64,
+            other: (0, 0),
             axis: None,
         });
     }
@@ -1003,6 +1108,7 @@ fn flat_point_categories(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) 
     flat_endpoint_best(flat, source, probe, d)
         .or_else(|| flat_midpoint_best(flat, source, probe, d))
         .or_else(|| flat_center_best(flat, source, probe, d))
+        .or_else(|| flat_intersection_best(flat, source, probe, d))
 }
 
 fn infer_flat(flat: &Flat, source: &Source, probe: &Probe, d: DVec3) -> Option<Inference> {

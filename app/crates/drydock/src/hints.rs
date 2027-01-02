@@ -25,6 +25,7 @@ pub fn snap_color(snap: Snap) -> [u8; 3] {
     match snap {
         Snap::Endpoint(_) => [40, 200, 80],
         Snap::Midpoint(_) | Snap::Center(_) => [60, 200, 220],
+        Snap::Intersection(..) => [200, 80, 200],
         Snap::OnEdge(_) => [220, 70, 60],
         Snap::OnFace(_) => [70, 130, 230],
         Snap::OnAxis(_) | Snap::Ground | Snap::Along => [160, 160, 160],
@@ -46,6 +47,7 @@ pub fn snap_name(snap: Snap) -> String {
         Snap::Endpoint(_) => "Endpoint".to_owned(),
         Snap::Midpoint(_) => "Midpoint".to_owned(),
         Snap::Center(_) => "Center".to_owned(),
+        Snap::Intersection(..) => "Intersection".to_owned(),
         Snap::OnEdge(_) => "On Edge".to_owned(),
         Snap::OnFace(_) => "On Face".to_owned(),
         Snap::OnAxis(axis) => format!("On {} Axis", axis_name(axis)),

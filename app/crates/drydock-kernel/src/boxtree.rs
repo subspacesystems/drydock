@@ -126,6 +126,58 @@ impl BoxTree {
         self.visit_node(root, origin, dir, pad, &mut limit, &mut visit);
     }
 
+    /// Calls `visit` with every pair of overlapping boxes once, lower index first.
+    pub(crate) fn overlapping_pairs(&self, mut visit: impl FnMut(usize, usize)) {
+        let Some(root) = self.root else {
+            return;
+        };
+        self.visit_pairs(root, &mut visit);
+    }
+
+    fn visit_pairs(&self, index: usize, visit: &mut impl FnMut(usize, usize)) {
+        let node = &self.nodes[index];
+        if let (Some(left), Some(right)) = (node.left, node.right) {
+            self.visit_pairs(left, visit);
+            self.visit_pairs(right, visit);
+            self.visit_between(left, right, visit);
+            return;
+        }
+        for a in node.start..node.end {
+            for b in a + 1..node.end {
+                let i = self.items[a];
+                let j = self.items[b];
+                if boxes_overlap(self.boxes[i], self.boxes[j]) {
+                    visit_pair(i, j, visit);
+                }
+            }
+        }
+    }
+
+    fn visit_between(&self, a: usize, b: usize, visit: &mut impl FnMut(usize, usize)) {
+        let na = &self.nodes[a];
+        let nb = &self.nodes[b];
+        if !boxes_overlap((na.min, na.max), (nb.min, nb.max)) {
+            return;
+        }
+        if let (Some(left), Some(right)) = (na.left, na.right) {
+            self.visit_between(left, b, visit);
+            self.visit_between(right, b, visit);
+        } else if let (Some(left), Some(right)) = (nb.left, nb.right) {
+            self.visit_between(a, left, visit);
+            self.visit_between(a, right, visit);
+        } else {
+            for pa in na.start..na.end {
+                for pb in nb.start..nb.end {
+                    let i = self.items[pa];
+                    let j = self.items[pb];
+                    if boxes_overlap(self.boxes[i], self.boxes[j]) {
+                        visit_pair(i, j, visit);
+                    }
+                }
+            }
+        }
+    }
+
     fn visit_node(
         &self,
         index: usize,
@@ -160,6 +212,20 @@ impl BoxTree {
     }
 }
 
+fn visit_pair(i: usize, j: usize, visit: &mut impl FnMut(usize, usize)) {
+    let (i, j) = if i < j { (i, j) } else { (j, i) };
+    visit(i, j);
+}
+
+fn boxes_overlap(a: (DVec3, DVec3), b: (DVec3, DVec3)) -> bool {
+    a.0.x <= b.1.x
+        && b.0.x <= a.1.x
+        && a.0.y <= b.1.y
+        && b.0.y <= a.1.y
+        && a.0.z <= b.1.z
+        && b.0.z <= a.1.z
+}
+
 fn ray_hits_box(origin: DVec3, dir: DVec3, limit: f64, min: DVec3, max: DVec3, pad: f64) -> bool {
     let lo = min - DVec3::splat(pad);
     let hi = max + DVec3::splat(pad);
@@ -190,4 +256,35 @@ fn ray_hits_box(origin: DVec3, dir: DVec3, limit: f64, min: DVec3, max: DVec3, p
         }
     }
     exit >= 0.0 && enter <= limit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlapping_pairs_match_a_double_loop() {
+        let boxes: Vec<(DVec3, DVec3)> = (0..97)
+            .map(|i| {
+                let x = f64::from((i * 37) % 23) * 0.5;
+                let y = f64::from((i * 17) % 19) * 0.5;
+                let z = f64::from((i * 13) % 11) * 0.5;
+                let size = DVec3::new(0.4, 0.7, 0.3);
+                (DVec3::new(x, y, z), DVec3::new(x, y, z) + size)
+            })
+            .collect();
+        let tree = BoxTree::new(boxes.clone());
+        let mut got = Vec::new();
+        tree.overlapping_pairs(|i, j| got.push((i, j)));
+        got.sort_unstable();
+        let mut want = Vec::new();
+        for i in 0..boxes.len() {
+            for j in i + 1..boxes.len() {
+                if boxes_overlap(boxes[i], boxes[j]) {
+                    want.push((i, j));
+                }
+            }
+        }
+        assert_eq!(got, want);
+    }
 }

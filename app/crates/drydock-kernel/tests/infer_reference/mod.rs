@@ -4,14 +4,17 @@
 //! What inference must answer, worked out the plain way: every candidate and every face, no
 //! cache, no tree. `infer.rs` agreed with it before `docs/specs/m17-infer-speed.md` and must
 //! still agree. Don't speed it up or change it to fit the kernel. Where an axis crosses an edge
-//! was added to both with `docs/specs/m22-snap-axis-edge.md`.
+//! was added to both with `docs/specs/m22-snap-axis-edge.md`, and where two edges cross with
+//! `docs/specs/m22-snap-intersection.md`.
+
+use std::cell::OnceCell;
 
 use drydock_kernel::editpath::EditPath;
-use drydock_kernel::geom::{self, Containment, LINEAR_TOL, Plane};
+use drydock_kernel::geom::{self, Containment, LINEAR_TOL, Plane, SegmentHit};
 use drydock_kernel::infer::{Inference, Probe, Snap};
 use drydock_kernel::model::{BodyId, DefinitionId, InstanceId, Model};
 use drydock_kernel::select::Entity;
-use drydock_kernel::topology::{Context, FaceId};
+use drydock_kernel::topology::{Context, EdgeId, FaceId};
 use glam::{DMat4, DVec3};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -38,15 +41,43 @@ struct Polygon {
 pub struct Scene<'a> {
     places: Vec<Place<'a>>,
     polygons: Vec<Polygon>,
+    /// Every pair of edges is tried once per scene, not once per question.
+    intersections: OnceCell<Vec<Candidate>>,
 }
 
 #[derive(Clone)]
 struct Hit {
     snap: Snap,
     point: DVec3,
-    /// Distance on screen, depth, owner, index of the place, id: smallest wins.
-    rank: (f64, f64, Owner, usize, u64),
-    touching: Vec<FaceId>,
+    /// Distance on screen, depth, owner, index of the place, id, and for an intersection place
+    /// and id of the second edge: smallest wins.
+    rank: (f64, f64, Owner, usize, u64, (usize, u64)),
+    /// The faces that don't hide it, each with the index of its place.
+    touching: Vec<(usize, FaceId)>,
+}
+
+/// A point to snap to: place and id of what it is on, and the faces there.
+#[derive(Clone)]
+struct Candidate {
+    snap: Snap,
+    point: DVec3,
+    place: usize,
+    id: u64,
+    other: (usize, u64),
+    touching: Vec<(usize, FaceId)>,
+}
+
+impl Candidate {
+    fn new(snap: Snap, point: DVec3, place: usize, id: u64, faces: Vec<FaceId>) -> Candidate {
+        Candidate {
+            snap,
+            point,
+            place,
+            id,
+            other: (0, 0),
+            touching: faces.into_iter().map(|f| (place, f)).collect(),
+        }
+    }
 }
 
 fn unit(v: DVec3) -> Option<DVec3> {
@@ -119,6 +150,16 @@ fn axis_crossing(a: DVec3, b: DVec3, anchor: DVec3, axis: DVec3) -> Option<DVec3
     (along.abs() > LINEAR_TOL).then(|| anchor + axis * along)
 }
 
+/// Where the edges `a` and `b` cross between their ends: the point on `a`.
+fn edge_crossing(a: [DVec3; 2], b: [DVec3; 2]) -> Option<DVec3> {
+    let hit = geom::segment_intersection(a[0], a[1], b[0], b[1], LINEAR_TOL);
+    let SegmentHit::Point { ta, tb } = hit else {
+        return None;
+    };
+    let between = |t: f64| t > 0.0 && t < 1.0;
+    (between(ta) && between(tb)).then(|| a[0] + (a[1] - a[0]) * ta)
+}
+
 fn inference(probe: &Probe, snap: Snap, point: DVec3) -> Option<Inference> {
     let along = |anchor: DVec3| {
         let delta = point - anchor;
@@ -141,6 +182,7 @@ impl<'a> Scene<'a> {
         let mut scene = Scene {
             places: Vec::new(),
             polygons: Vec::new(),
+            intersections: OnceCell::new(),
         };
         scene.add(ctx, DMat4::IDENTITY, Owner::Root);
         scene
@@ -151,6 +193,7 @@ impl<'a> Scene<'a> {
         let mut scene = Scene {
             places: Vec::new(),
             polygons: Vec::new(),
+            intersections: OnceCell::new(),
         };
         let open = path.transform(model)?;
         if !open.is_finite() || open.determinant().abs() < 1e-12 {
@@ -238,17 +281,7 @@ impl<'a> Scene<'a> {
     }
 
     /// Place, id, ends and faces of every edge.
-    fn edges(
-        &self,
-    ) -> impl Iterator<
-        Item = (
-            usize,
-            drydock_kernel::topology::EdgeId,
-            DVec3,
-            DVec3,
-            Vec<FaceId>,
-        ),
-    > {
+    fn edges(&self) -> impl Iterator<Item = (usize, EdgeId, DVec3, DVec3, Vec<FaceId>)> {
         self.places.iter().enumerate().flat_map(|(place, p)| {
             p.ctx.edges().filter_map(move |(id, e)| {
                 let at = |v| Some(p.xform.transform_point3(p.ctx.vertex(v)?.position));
@@ -272,7 +305,7 @@ impl<'a> Scene<'a> {
             return false;
         };
         self.polygons.iter().any(|f| {
-            let own = f.rank.1 == hit.rank.3 && hit.touching.contains(&f.rank.2);
+            let own = hit.touching.contains(&(f.rank.1, f.rank.2));
             !own && ray_polygon(f, from, view).is_some_and(|t| t < length - LINEAR_TOL)
         })
     }
@@ -282,19 +315,21 @@ impl<'a> Scene<'a> {
         &self,
         probe: &Probe,
         d: DVec3,
-        points: impl Iterator<Item = (Snap, DVec3, usize, u64, Vec<FaceId>)>,
+        points: impl Iterator<Item = Candidate>,
     ) -> Option<Hit> {
         points
-            .filter_map(|(snap, point, place, id, touching)| {
+            .filter_map(|c| {
+                let point = c.point;
                 let depth = (point - probe.origin).dot(d);
                 let pixel = (probe.project)(point)?;
                 let screen = pixel.distance(probe.cursor);
-                let rank = (screen, depth, self.places[place].owner, place, id);
+                let owner = self.places[c.place].owner;
+                let rank = (screen, depth, owner, c.place, c.id, c.other);
                 (depth > 0.0 && pixel.is_finite() && screen <= probe.radius).then_some(Hit {
-                    snap,
+                    snap: c.snap,
                     point,
                     rank,
-                    touching,
+                    touching: c.touching,
                 })
             })
             .filter(|hit| !self.hidden(probe, d, hit))
@@ -307,25 +342,55 @@ impl<'a> Scene<'a> {
                 let edges = p.ctx.edges_of_vertex(id).into_iter();
                 let touching = edges.flat_map(|e| p.ctx.faces_of_edge(e)).collect();
                 let at = p.xform.transform_point3(v.position);
-                (Snap::Endpoint(id), at, place, id.0, touching)
+                Candidate::new(Snap::Endpoint(id), at, place, id.0, touching)
             })
         });
         let middles = self.edges().map(|(place, id, a, b, faces)| {
-            (Snap::Midpoint(id), (a + b) / 2.0, place, id.0, faces)
+            Candidate::new(Snap::Midpoint(id), (a + b) / 2.0, place, id.0, faces)
         });
         let centers = probe.centers.iter().enumerate();
         self.best(probe, d, corners)
             .or_else(|| self.best(probe, d, middles))
             .or_else(|| {
-                let points = centers.map(|(i, &p)| (Snap::Center(i), p, 0, i as u64, Vec::new()));
+                let points = centers
+                    .map(|(i, &p)| Candidate::new(Snap::Center(i), p, 0, i as u64, Vec::new()));
                 self.best(probe, d, points)
             })
+            .or_else(|| self.best(probe, d, self.intersections().iter().cloned()))
+    }
+
+    /// Where two edges cross, for every pair of edges.
+    fn intersections(&self) -> &[Candidate] {
+        self.intersections.get_or_init(|| self.find_intersections())
+    }
+
+    fn find_intersections(&self) -> Vec<Candidate> {
+        let edges: Vec<_> = self.edges().collect();
+        let mut out = Vec::new();
+        for (i, (place, id, a, b, faces)) in edges.iter().enumerate() {
+            for (place2, id2, a2, b2, faces2) in &edges[i + 1..] {
+                let Some(point) = edge_crossing([*a, *b], [*a2, *b2]) else {
+                    continue;
+                };
+                let snap = Snap::Intersection(*id, *id2);
+                let mut c = Candidate::new(snap, point, *place, id.0, faces.clone());
+                c.other = (*place2, id2.0);
+                c.touching.extend(faces2.iter().map(|&f| (*place2, f)));
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    /// Where two edges cross: more points worth aiming at.
+    pub fn intersection_aims(&self) -> Vec<DVec3> {
+        self.intersections().iter().map(|c| c.point).collect()
     }
 
     fn edge_snap(&self, probe: &Probe, d: DVec3) -> Option<Hit> {
         let points = self.edges().filter_map(|(place, id, a, b, faces)| {
             let p = segment_point(a, b, probe.origin, d)?;
-            Some((Snap::OnEdge(id), p, place, id.0, faces))
+            Some(Candidate::new(Snap::OnEdge(id), p, place, id.0, faces))
         });
         self.best(probe, d, points)
     }
@@ -335,18 +400,19 @@ impl<'a> Scene<'a> {
         &self,
         anchor: DVec3,
         axes: [DVec3; 3],
-    ) -> impl Iterator<Item = (usize, Snap, DVec3, usize, u64, Vec<FaceId>)> {
+    ) -> impl Iterator<Item = (usize, Candidate)> {
         self.edges().flat_map(move |(place, id, a, b, faces)| {
             (0..3).filter_map(move |i| {
                 let p = axis_crossing(a, b, anchor, axes[i])?;
-                Some((i, Snap::OnEdge(id), p, place, id.0, faces.clone()))
+                let snap = Snap::OnEdge(id);
+                Some((i, Candidate::new(snap, p, place, id.0, faces.clone())))
             })
         })
     }
 
     /// Where the axes through `anchor` cross edges: more points worth aiming at.
     pub fn crossing_aims(&self, anchor: DVec3, axes: [DVec3; 3]) -> Vec<DVec3> {
-        self.crossings(anchor, axes).map(|c| c.2).collect()
+        self.crossings(anchor, axes).map(|c| c.1.point).collect()
     }
 
     /// The best crossing of an axis with an edge. The lowest axis wins a tie on one edge.
@@ -356,7 +422,7 @@ impl<'a> Scene<'a> {
             let points = self
                 .crossings(anchor, probe.axes)
                 .filter(move |c| c.0 == i && d.cross(probe.axes[i]).length() >= 1e-9)
-                .map(|(_, snap, p, place, id, faces)| (snap, p, place, id, faces));
+                .map(|(_, c)| c);
             Some((i, self.best(probe, d, points)?))
         };
         let (i, hit) = (0..3)
@@ -376,7 +442,7 @@ impl<'a> Scene<'a> {
                 return None;
             }
             let p = anchor + axis * line_param(anchor, axis, probe.origin, d)?;
-            Some((Snap::OnAxis(i), p, 0, i as u64, Vec::new()))
+            Some(Candidate::new(Snap::OnAxis(i), p, 0, i as u64, Vec::new()))
         });
         self.best(probe, d, points)
     }

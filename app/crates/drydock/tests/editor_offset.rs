@@ -5,12 +5,13 @@
 
 use drydock::editor::*;
 use drydock::input::{EditKey, Modifiers, Tool};
-use drydock_kernel::model::{BodyId, Model, UndoStack};
+use drydock_kernel::infer::Snap;
+use drydock_kernel::model::{BodyId, DefinitionInfo, Instance, Model, ModelEdit, UndoStack};
 use drydock_kernel::tools::{Target, draw_segments};
 use drydock_kernel::topology::{Context, FaceId};
 use drydock_kernel::units::{Unit, format_length};
 use drydock_view::{Bounds, Camera, Projection, StandardView};
-use glam::{DVec2, DVec3};
+use glam::{DMat4, DVec2, DVec3};
 
 const NONE: Modifiers = Modifiers {
     shift: false,
@@ -564,4 +565,49 @@ fn a_click_off_every_face_does_nothing() {
 fn the_tool_has_no_drawing_plane() {
     let w = World::new();
     assert!(w.editor.draw_plane().is_none());
+}
+
+/// Two lines drawn in groups of their own, crossing at `p`: one upright and one level, with
+/// their ends and middles out of reach.
+fn crossing_at(model: &mut Model, p: DVec3) {
+    let level = v(1.0, 1.0, 0.0);
+    for (a, b) in [
+        (p - DVec3::Z, p + DVec3::Z * 3.0),
+        (p - level, p + level * 3.0),
+    ] {
+        let mut log = ModelEdit::new();
+        let info = DefinitionInfo {
+            name: "line".into(),
+            group: true,
+        };
+        let definition = model.add_definition(info, &mut log);
+        model
+            .edit_geometry(BodyId::Definition(definition), &mut log, |ctx, edit| {
+                ctx.add_edge(a, b, edit).unwrap();
+            })
+            .unwrap();
+        let instance = Instance {
+            definition,
+            transform: DMat4::IDENTITY,
+            name: String::new(),
+            material: None,
+        };
+        model
+            .add_instance(BodyId::Root, instance, &mut log)
+            .unwrap();
+    }
+}
+
+#[test]
+fn an_offset_reaches_to_an_intersection() {
+    let mut w = World::new();
+    w.square();
+    w.click(v(0.7, 0.4, 0.0));
+    // The crossing is off the square's plane, where the cursor alone would not end up.
+    let p = v(3.0, -1.5, 1.0);
+    crossing_at(&mut w.model, p);
+    w.move_to(p + v(0.05, 0.0, 0.05));
+    let hint = w.editor.hint().expect("a hint");
+    assert!(matches!(hint.snap, Snap::Intersection(..)), "{hint:?}");
+    assert_near(w.editor.offset_distance().expect("offsetting"), 1.5);
 }

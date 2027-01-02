@@ -355,6 +355,32 @@ fn dragging_shorter_snaps_to_a_corner_beside_the_board() {
 }
 
 #[test]
+fn dragging_snaps_to_where_a_line_crosses_another_parts_edge() {
+    let mut w = World::board();
+    // A second board across the first one's path, its near side at x = 1.3.
+    let PartParams::Board(params) = w.params() else {
+        panic!("a board")
+    };
+    let quarter = DMat4::from_rotation_z(std::f64::consts::FRAC_PI_2);
+    let across = DMat4::from_translation(v(1.3 + W, 0.2, 0.0)) * quarter;
+    w.model
+        .add_board(
+            BodyId::Root,
+            &PartParams::Board(params),
+            across,
+            &mut ModelEdit::new(),
+        )
+        .unwrap();
+    w.line(v(1.0, 0.45, T), v(1.9, 0.45, T));
+    w.grab_end();
+    w.move_to(v(1.28, 0.44, T));
+    let hint = w.editor.hint().expect("snapped");
+    assert!(matches!(hint.snap, Snap::Intersection(..)), "{hint:?}");
+    assert!(w.click(v(1.28, 0.44, T)));
+    near(w.length(), 1.3);
+}
+
+#[test]
 fn the_cut_list_agrees() {
     let mut w = World::board();
     w.grab_end();
