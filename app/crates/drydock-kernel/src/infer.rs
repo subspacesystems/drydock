@@ -44,7 +44,8 @@ pub struct Probe<'a> {
     pub axes: [DVec3; 3],
     /// Extra points that snap as centers (arc and circle centers known to the tool).
     pub centers: &'a [DVec3],
-    /// Direction lock: the result stays on the line through `anchor` along this direction.
+    /// Direction lock: the result stays on the line through `anchor` along this direction, and
+    /// ends where that line meets the edge or face pointed at.
     pub lock: Option<DVec3>,
 }
 
@@ -58,10 +59,12 @@ pub enum Snap {
     /// Where two edges cross between their ends. They need not be in the same body; the first is
     /// the open body's own, when one of them is.
     Intersection(EdgeId, EdgeId),
-    /// On an edge, under the cursor or where an axis from the anchor crosses it.
+    /// On an edge, under the cursor, where an axis from the anchor crosses it, or where the
+    /// lock line crosses it.
     OnEdge(EdgeId),
     /// Index into `Probe::axes`.
     OnAxis(usize),
+    /// On a face, under the cursor or where the lock line passes through it.
     OnFace(FaceId),
     /// On the ground plane, or the horizontal plane through the anchor.
     Ground,
@@ -1169,20 +1172,21 @@ fn flat_lock_meeting_best(
         let face = &flat.faces[index];
         if let Some(p) = flat_face_meeting(face, anchor, a) {
             let dep = depth(probe, p, d);
-            if !dep.is_nan() && dep > 0.0 {
-                if let Some(screen) = in_range(probe, p) {
-                    faces.push(Hit {
-                        snap: Snap::OnFace(face.id),
-                        point: p,
-                        screen,
-                        depth: dep,
-                        owner: flat.owner(face.context),
-                        context: face.context,
-                        id: face.id.0,
-                        other: (0, 0),
-                        axis: None,
-                    });
-                }
+            if !dep.is_nan()
+                && dep > 0.0
+                && let Some(screen) = in_range(probe, p)
+            {
+                faces.push(Hit {
+                    snap: Snap::OnFace(face.id),
+                    point: p,
+                    screen,
+                    depth: dep,
+                    owner: flat.owner(face.context),
+                    context: face.context,
+                    id: face.id.0,
+                    other: (0, 0),
+                    axis: None,
+                });
             }
         }
     };
@@ -1268,10 +1272,8 @@ fn flat_lock_meeting(
         Some(s) if !to_viewer => anchor + a * s,
         _ => anchor,
     };
-    if !to_viewer {
-        if let Some(hit) = flat_lock_meeting_best(flat, source, probe, d, anchor, a) {
-            return (hit.snap, hit.point);
-        }
+    if !to_viewer && let Some(hit) = flat_lock_meeting_best(flat, source, probe, d, anchor, a) {
+        return (hit.snap, hit.point);
     }
     if let Some((snap, point)) = flat_lock_edge_best(flat, source, probe, d, anchor, a) {
         return (snap, point);
@@ -1279,10 +1281,10 @@ fn flat_lock_meeting(
     if !to_viewer && flat_lock_along_visible(flat, source, probe, d, along) {
         return (Snap::Along, along);
     }
-    if let Some((face, _)) = flat_ray_face(flat, probe.origin, d, false) {
-        if let Some(point) = flat_face_meeting(face, anchor, a) {
-            return (Snap::OnFace(face.id), point);
-        }
+    if let Some((face, _)) = flat_ray_face(flat, probe.origin, d, false)
+        && let Some(point) = flat_face_meeting(face, anchor, a)
+    {
+        return (Snap::OnFace(face.id), point);
     }
     (Snap::Along, along)
 }
