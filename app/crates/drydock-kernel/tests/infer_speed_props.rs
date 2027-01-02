@@ -309,6 +309,8 @@ fn paths(model: &Model) -> Vec<EditPath> {
     out
 }
 
+const AXES: [DVec3; 3] = [DVec3::X, DVec3::Y, DVec3::Z];
+
 // -- views -------------------------------------------------------------------------
 
 #[derive(Clone, Debug)]
@@ -324,6 +326,8 @@ struct Look {
     /// Pixels per meter at the aim.
     zoom: f64,
     anchor: bool,
+    /// Aim where an axis through the anchor crosses an edge, if one does.
+    crossing: bool,
     lock: Option<DVec3>,
     center: bool,
     /// Project straight down whatever the ray does: the kernel can't assume the two agree.
@@ -359,33 +363,46 @@ fn look() -> impl Strategy<Value = Look> {
         any::<bool>(),
         select(vec![0.0, 0.5, 3.0, 20.0, 500.0]),
         select(vec![3.0, 20.0, 100.0, 400.0]),
-        any::<bool>(),
+        prop_oneof![
+            Just((false, false)),
+            Just((true, false)),
+            Just((true, true))
+        ],
         prop::option::weighted(0.25, prop_oneof![Just(DVec3::X), any_dir]),
         prop::bool::weighted(0.3),
         prop::bool::weighted(0.1),
     )
         .prop_map(
-            |(aims, off, dir, parallel, back, zoom, anchor, lock, center, skewed)| Look {
-                aims,
-                off,
-                dir,
-                parallel,
-                back,
-                zoom,
-                anchor,
-                lock,
-                center,
-                skewed,
+            |(aims, off, dir, parallel, back, zoom, (anchor, crossing), lock, center, skewed)| {
+                Look {
+                    aims,
+                    off,
+                    dir,
+                    parallel,
+                    back,
+                    zoom,
+                    anchor,
+                    crossing,
+                    lock,
+                    center,
+                    skewed,
+                }
             },
         )
 }
 
 impl Look {
-    /// Calls `check` with the probe, aimed at one of `aims`.
-    fn with_probe<R>(&self, aims: &[DVec3], check: impl FnOnce(&Probe) -> R) -> R {
+    /// Calls `check` with the probe, aimed at one of `aims` or at a crossing in `scene`.
+    fn with_probe<R>(&self, scene: &Scene, aims: &[DVec3], check: impl FnOnce(&Probe) -> R) -> R {
         let fallback = [DVec3::ZERO];
         let aims = if aims.is_empty() { &fallback } else { aims };
-        let (aim, other) = (*self.aims.0.get(aims), *self.aims.1.get(aims));
+        let (mut aim, other) = (*self.aims.0.get(aims), *self.aims.1.get(aims));
+        if self.crossing {
+            let crossings = scene.crossing_aims(other, AXES);
+            if !crossings.is_empty() {
+                aim = *self.aims.0.get(&crossings);
+            }
+        }
         let forward = self.dir.normalize();
         let (right, up) = forward.any_orthonormal_pair();
         let eye = aim - forward * self.back;
@@ -419,7 +436,7 @@ impl Look {
             project: &project,
             radius: 10.0,
             anchor: self.anchor.then_some(other),
-            axes: [DVec3::X, DVec3::Y, DVec3::Z],
+            axes: AXES,
             centers: if self.center { &[other] } else { &[] },
             lock: self.lock,
         };
@@ -439,7 +456,7 @@ fn agree_at(
     let aims = scene.aims();
     let own = model.body(path.body(model).unwrap()).unwrap().geometry();
     for look in looks {
-        look.with_probe(&aims, |probe| {
+        look.with_probe(&scene, &aims, |probe| {
             let got = infer_in(model, path, rest, probe);
             prop_assert_eq!(got, scene.infer(probe), "infer {:?} {}", path, rest);
             let got = pick_in(model, path, rest, probe);
@@ -465,7 +482,7 @@ fn agree(model: &Model, looks: &[Look]) -> Result<(), TestCaseError> {
     let scene = Scene::of_context(ctx);
     let aims = scene.aims();
     for look in looks {
-        look.with_probe(&aims, |probe| {
+        look.with_probe(&scene, &aims, |probe| {
             prop_assert_eq!(
                 infer(ctx, probe),
                 scene.infer(probe),
