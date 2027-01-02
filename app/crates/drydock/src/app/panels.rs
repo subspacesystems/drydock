@@ -432,6 +432,7 @@ impl App {
                     return actions;
                 };
                 let body = editor.path().body(model).unwrap_or(BodyId::Root);
+                self.entity_info.set_context(model, editor.path());
                 if let Some(action) =
                     entity_info_panel(ui, &mut self.entity_info, model, body, editor.selection())
                 {

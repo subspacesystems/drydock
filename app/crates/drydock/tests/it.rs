@@ -578,6 +578,8 @@ mod t_viewstate_pivot;
 mod t_viewstate_through;
 #[path = "viewstate_zoom.rs"]
 mod t_viewstate_zoom;
+#[path = "volume_stretch.rs"]
+mod t_volume_stretch;
 #[path = "wayland_dialog_buttons.rs"]
 mod t_wayland_dialog_buttons;
 #[path = "win_exe.rs"]
