@@ -80,6 +80,7 @@ impl Editor {
             snap,
             axis,
             relation: None,
+            from_point: None,
         });
     }
 
@@ -136,6 +137,7 @@ impl Editor {
             snap: Snap::OnFace(face),
             axis: None,
             relation: None,
+            from_point: None,
         });
         false
     }
