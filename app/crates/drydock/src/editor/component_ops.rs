@@ -440,20 +440,20 @@ impl Editor {
     /// `s` is `uniform_scale` of the first selected instance's world transform (the open
     /// path's `transform` times the instance's); an instance that is not a similarity is
     /// refused (`UNEVEN_SCALE`) and not passed to the kernel. The rest go to `offset_bodies`
-    /// with the direction's label: one undo step, none when nothing changed. Errors, as the
-    /// message (also the editor's message) with nothing changed: "Select a group or component
-    /// first" when the selection holds no instance of the open body, "Can't change parts here"
-    /// when the path doesn't resolve, "The clearance is not usable" when `clearance_m` is not
-    /// finite and positive. On `Ok` the editor's message is cleared.
+    /// with the direction's label: one undo step, none when nothing changed. A parametric
+    /// board or panel with a uniform scale asks first (`docs/specs/m23-clearance-freeform.md`).
+    /// Errors, as the message (also the editor's message) with nothing changed: "Select a
+    /// group or component first" when the selection holds no instance of the open body,
+    /// "Can't change parts here" when the path doesn't resolve, "The clearance is not usable"
+    /// when `clearance_m` is not finite and positive. On `Ok` the editor's message is cleared.
     pub fn offset_instances(
         &mut self,
         model: &mut Model,
         direction: crate::clearance_offset::Direction,
         clearance_m: f64,
     ) -> Result<crate::clearance_offset::OffsetOutcome, String> {
-        use crate::clearance_offset::{
-            OffsetOutcome, Refused, UNEVEN_SCALE, reason, selected_instances, uniform_scale,
-        };
+        use crate::clearance_offset::{OffsetOutcome, selected_instances, uniform_scale};
+        use crate::freeform::Several;
 
         let Some(body) = self.path.body(model) else {
             let message = "Can't change parts here".to_string();
@@ -485,10 +485,79 @@ impl Editor {
             return Err(message);
         }
 
+        let mut asked = Vec::new();
+        for &id in &ids {
+            let Some(instance) = model.body(body).and_then(|body| body.instance(id)) else {
+                continue;
+            };
+            if model.is_parametric(instance.definition)
+                && uniform_scale(&(outer * instance.transform)).is_some()
+            {
+                asked.push(instance.definition);
+            }
+        }
+        if let Some(&definition) = asked.first() {
+            let panel = matches!(model.board_params(definition), Some(PartParams::Panel(_)));
+            let several = if asked.len() <= 1 {
+                None
+            } else {
+                let any_board = asked
+                    .iter()
+                    .any(|&d| !matches!(model.board_params(d), Some(PartParams::Panel(_))));
+                let any_panel = asked
+                    .iter()
+                    .any(|&d| matches!(model.board_params(d), Some(PartParams::Panel(_))));
+                Some(match (any_board, any_panel) {
+                    (true, false) => Several::Boards,
+                    (false, true) => Several::Panels,
+                    _ => Several::Parts,
+                })
+            };
+            self.message = None;
+            self.offset_outcome = None;
+            self.freeform = Some(crate::freeform::HeldFreeform {
+                question: crate::freeform::FreeformQuestion {
+                    definition,
+                    panel,
+                    several,
+                },
+                action: crate::freeform::HeldAction::Offset {
+                    direction,
+                    clearance_m,
+                },
+            });
+            return Ok(OffsetOutcome {
+                direction,
+                clearance_m,
+                changed: 0,
+                refused: Vec::new(),
+            });
+        }
+
+        self.offset_outcome = None;
+        Ok(self.perform_offset(model, &ids, direction, clearance_m, false))
+    }
+
+    /// Offset the instances `ids` of the open body, turning every definition whose offset
+    /// succeeded freeform when `make_freeform`. Changes go into one undo step.
+    pub(super) fn perform_offset(
+        &mut self,
+        model: &mut Model,
+        ids: &[InstanceId],
+        direction: crate::clearance_offset::Direction,
+        clearance_m: f64,
+        make_freeform: bool,
+    ) -> crate::clearance_offset::OffsetOutcome {
+        use crate::clearance_offset::{
+            OffsetOutcome, Refused, UNEVEN_SCALE, reason, uniform_scale,
+        };
+
+        let body = self.path.body(model).unwrap_or(BodyId::Root);
+        let outer = self.path.transform(model).unwrap_or(DMat4::IDENTITY);
         let mut seen = std::collections::BTreeSet::new();
         let mut refused = Vec::new();
         let mut queued = Vec::new();
-        for id in ids {
+        for &id in ids {
             let Some(instance) = model.body(body).and_then(|body| body.instance(id)) else {
                 continue;
             };
@@ -519,6 +588,7 @@ impl Editor {
         };
         let mut edit = ModelEdit::new();
         let mut changed = 0;
+        let mut succeeded = Vec::new();
         for (definition, scale, name) in queued {
             match drydock_kernel::offset::offset_body(
                 model,
@@ -526,23 +596,31 @@ impl Editor {
                 sign * clearance_m / scale,
                 &mut edit,
             ) {
-                Ok(_) => changed += 1,
+                Ok(_) => {
+                    changed += 1;
+                    succeeded.push(definition);
+                }
                 Err(error) => refused.push(Refused {
                     name,
                     reason: reason(&error, direction),
                 }),
             }
         }
+        if make_freeform {
+            for definition in succeeded {
+                let _ = model.turn_freeform(definition, &mut edit);
+            }
+        }
         if changed > 0 {
             self.undo.push(direction.label(), edit);
         }
         self.message = None;
-        Ok(OffsetOutcome {
+        OffsetOutcome {
             direction,
             clearance_m,
             changed,
             refused,
-        })
+        }
     }
 
     /// Repair the solid problems of `instance`'s definition (`repair_body`; every copy of a
