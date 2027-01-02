@@ -749,6 +749,7 @@ Inference while drawing and moving. An axis or locked direction meets edges and 
 | `m23-snap-from-point-tie` | CI fix (run 53264450732), kernel: where two axes through the reference point look the same on screen, the first one is the answer; the property test `the_axes_are_found` allows for it and a fixed case covers it | |
 | `m23-clearance-freeform` | Grow/Shrink by Clearance on a board or panel asks to make it freeform, as the other shape tools do, so its stored size never disagrees with its shape | |
 | `m23-volume-stretch` | Entity Info's Volume includes an instance's stretch | |
+| `m23-open-component-axes` | Inside an open component, the axis hints, the arrow and Shift locks and From Point follow the axes drawn there, which turn with the component | |
 
 **Done when:** all rows are merged, and in the real window each of the five behaviours is used to place a line or move an object, including a line parallel to another that ends on a third.
 
