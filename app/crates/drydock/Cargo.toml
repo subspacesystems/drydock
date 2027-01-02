@@ -115,6 +115,9 @@ name = "menu_popups"
 name = "modal_window_x11"
 
 [[test]]
+name = "move_lock_x11"
+
+[[test]]
 name = "popup_window"
 
 [[test]]

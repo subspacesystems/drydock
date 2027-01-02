@@ -32,6 +32,7 @@ binary_id(drydock::library_repaint_x11) |
 binary_id(drydock::menu_close_outside) |
 binary_id(drydock::menu_popups) |
 binary_id(drydock::modal_window_x11) |
+binary_id(drydock::move_lock_x11) |
 binary_id(drydock::popup_window) |
 binary_id(drydock::popup_window_x11) |
 binary_id(drydock::submenu_popups) |
