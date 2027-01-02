@@ -13,8 +13,9 @@ On a Mac, the menus are in the menu bar at the top of the screen, not in the win
 
 ## What it does
 
-- **Drawing:** lines, rectangles, circles and arcs (center and three-point), snapping, typed
-  dimensions, and locks to an axis or a plane.
+- **Drawing:** lines, rectangles, circles and arcs (center and three-point), snapping to
+  intersections, parallel and perpendicular, and in line with another point, typed dimensions,
+  and locks to an axis or a plane.
 - **Modeling:** Extrude, Offset, Follow Me, Move and copy, Rotate, Scale and Flip.
 - **Organizing:** groups, reusable components and tags.
 - **Measuring:** the Tape Measure tool with guides, and units and precision.

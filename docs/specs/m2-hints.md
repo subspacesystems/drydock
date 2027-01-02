@@ -12,6 +12,8 @@ Tyrel's report: while drawing there is no sign of an axis lock or of what the cu
   - `axis == Some(a)` otherwise (the point lies on the axis through the anchor while snapped to something else): text is `"<snap_name> on <Red|Green|Blue|?> Axis"`, e.g. `Endpoint on Red Axis`, color `axis_color(a)`.
   - `relation == Some(Parallel)`: text is `Parallel to Edge` when the snap is `Along`, otherwise `"<snap_name>, Parallel to Edge"` (e.g. `On Edge, Parallel to Edge`); color `[140, 90, 230]`.
   - `relation == Some(Perpendicular)`: text is `Perpendicular to Edge` when the snap is `Along`, otherwise `"<snap_name>, Perpendicular to Edge"` (e.g. `On Edge, Perpendicular to Edge`); color `[140, 90, 230]`.
+  - `from_point == Some(i)`: when the snap is `Along` with no axis or relation, text is `From Point`, color `axis_color(theme, i)`; otherwise the usual text followed by `, From Point` (e.g. `On Red Axis, From Point`), in the usual color (`docs/specs/m22-snap-hover-point.md`).
+  - When `from_point` is set, the overlay also draws a plain line from the reference point to the hint point in `axis_color(theme, i)`.
 
 ## Window (not unit tested; `modeler/src/app.rs`)
 - Replace `hint_color` by `hints::snap_color` / `hint_label`.

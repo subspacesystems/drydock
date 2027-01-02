@@ -288,7 +288,11 @@ pub struct Editor {
     hint: Option<Inference>,
     arrow_lock: Option<usize>,
     shift_lock: Option<DVec3>,
+    /// A Shift lock through the reference point: index into `Probe::axes`.
+    shift_point_lock: Option<usize>,
     edge_reference: Option<[DVec3; 2]>,
+    /// The hovered point whose axes Line and Move offer, in the open body's coordinates.
+    point_reference: Option<DVec3>,
     plane_lock: Option<usize>,
     message: Option<String>,
     line: LineTool,
@@ -397,7 +401,9 @@ impl Editor {
             hint: None,
             arrow_lock: None,
             shift_lock: None,
+            shift_point_lock: None,
             edge_reference: None,
+            point_reference: None,
             plane_lock: None,
             message: None,
             line: LineTool::new(),
@@ -509,6 +515,7 @@ impl Editor {
         if shortened {
             self.selection.clear();
             self.clear_edge_reference();
+            self.clear_point_reference();
         }
     }
 
@@ -608,6 +615,7 @@ impl Editor {
         self.arrow_lock = None;
         self.shift_lock = None;
         self.clear_edge_reference();
+        self.clear_point_reference();
         self.plane_lock = None;
         self.hint = None;
         self.message = None;
@@ -886,6 +894,7 @@ impl Editor {
                         self.message = None;
                         self.arrow_lock = None;
                         self.shift_lock = None;
+                        self.clear_point_lock();
                     }
                     Err(error) => self.message = Some(error_message(&error).to_string()),
                 }
@@ -1034,6 +1043,7 @@ impl Editor {
         self.refresh_path(model);
         if key == EditKey::Cancel {
             self.clear_edge_reference();
+            self.clear_point_reference();
         }
         if key == EditKey::Cancel && self.eyedropper_armed {
             self.eyedropper_armed = false;
@@ -1097,6 +1107,7 @@ impl Editor {
                 self.typed.clear();
                 self.arrow_lock = None;
                 self.shift_lock = None;
+                self.clear_point_lock();
                 self.plane_lock = None;
                 self.message = None;
                 self.push = None;
@@ -1177,6 +1188,7 @@ impl Editor {
                         if self.tool == Tool::Line {
                             self.arrow_lock = None;
                             self.shift_lock = None;
+                            self.clear_point_lock();
                         }
                     }
                     Err(error) => self.message = Some(error_message(&error).to_string()),
@@ -1202,6 +1214,7 @@ impl Editor {
                 }
             }
             EditKey::Undo => {
+                self.clear_point_reference();
                 self.line = LineTool::new();
                 self.idle_shapes();
                 self.idle_rotate();
@@ -1230,6 +1243,7 @@ impl Editor {
                 }
             }
             EditKey::Redo => {
+                self.clear_point_reference();
                 self.line = LineTool::new();
                 self.idle_shapes();
                 self.idle_rotate();
@@ -1274,6 +1288,7 @@ impl Editor {
                 } else if matches!(self.tool, Tool::Line | Tool::Board | Tool::Move)
                     && i < AXES.len()
                 {
+                    self.clear_point_lock();
                     if self.arrow_lock == Some(i) {
                         self.arrow_lock = None;
                     } else {
@@ -1473,13 +1488,16 @@ impl Editor {
     /// Whether the inferred point is held to a line, by the arrow keys or Shift, also to a line
     /// through the reference point (`docs/specs/m22-snap-hover-point.md`).
     pub fn is_locked(&self) -> bool {
-        self.lock().is_some()
+        self.lock().is_some() || self.shift_point_lock.is_some()
     }
 
     /// The guide line from the reference point to the inferred point, in world coordinates,
     /// when the answer is on a line through that point.
     pub fn from_point_guide(&self) -> Option<[DVec3; 2]> {
-        None
+        let hint = self.hint()?;
+        hint.from_point?;
+        let from = self.point_reference?;
+        Some([self.to_world(from), hint.point])
     }
 
     /// The direction the drawing is locked to, if any.
@@ -2398,15 +2416,25 @@ impl Editor {
     fn update_shift_lock(&mut self, mods: Modifiers) {
         if !mods.shift {
             self.shift_lock = None;
+            self.clear_point_lock();
             return;
         }
-        if self.shift_lock.is_some() {
+        if self.shift_lock.is_some() || self.shift_point_lock.is_some() {
+            return;
+        }
+        let Some(hint) = self.hint else {
+            return;
+        };
+        if hint.snap == Snap::Along
+            && hint.axis.is_none()
+            && hint.relation.is_none()
+            && let Some(i) = hint.from_point
+            && self.point_reference.is_some()
+        {
+            self.shift_point_lock = Some(i);
             return;
         }
         let Some(anchor) = self.inference_anchor() else {
-            return;
-        };
-        let Some(hint) = self.hint else {
             return;
         };
         if hint.point.distance(anchor) <= TOL {

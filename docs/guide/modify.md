@@ -6,6 +6,8 @@ Select what you want to change first; see [selecting](selecting.md) if you need 
 
 The Move tool has key `M` and the toolbar label Move. Click a start point, then click a second point; the selection moves by the offset between them. While moving, type a distance and press `Enter` to move along the direction the cursor shows; a negative number goes the other way. Right after a move, typing a new distance and pressing `Enter` changes that move. Tap `Ctrl` once while the Move tool is active to switch copy mode on or off. With copy mode on, the second click makes a copy instead of moving the original, and the copy becomes the selection so you can copy again. Choosing another tool turns copy mode off. `Esc` cancels.
 
+Move snaps as the Line tool does: the arrow keys lock an axis, `Shift` holds the direction you are showing, tracing over an edge offers a parallel or perpendicular line, and hovering an endpoint, midpoint or intersection offers a From Point line level with it. See [Drawing](drawing.md) for the snapping details.
+
 ## Rotate
 
 The Rotate tool has key `Q` and the toolbar label Rotate. Click the center of the protractor, click the start of the angle, then click the end. You can also type an angle in degrees and press `Enter`; a negative angle turns the other way. Typing a new angle right after a rotation changes that rotation. Points snap while you rotate, as they do when drawing.

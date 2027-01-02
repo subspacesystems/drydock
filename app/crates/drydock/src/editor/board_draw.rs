@@ -108,6 +108,7 @@ impl Editor {
                 self.board.reset();
                 self.arrow_lock = None;
                 self.shift_lock = None;
+                self.clear_point_lock();
                 self.message = None;
                 true
             }
