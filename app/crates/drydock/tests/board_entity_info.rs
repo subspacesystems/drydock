@@ -913,7 +913,8 @@ fn push_pull_inside_a_board_asks_first_and_changes_nothing_yet() {
         w.editor.freeform_question(),
         Some(FreeformQuestion {
             definition: w.definition,
-            panel: false
+            panel: false,
+            several: None,
         })
     );
     assert!(w.parametric());
@@ -993,7 +994,8 @@ fn a_panel_asks_with_panel_in_the_text() {
     assert_eq!(
         freeform_message(&FreeformQuestion {
             definition: q.definition,
-            panel: false
+            panel: false,
+            several: None,
         }),
         "Make this board freeform? It keeps its stock but loses its parameters."
     );
@@ -1150,6 +1152,7 @@ fn dialog(panel: bool) -> Harness<'static, Ask> {
                 question: FreeformQuestion {
                     definition: DefinitionId(1),
                     panel,
+                    several: None,
                 },
                 answers: vec![],
             },

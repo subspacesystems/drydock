@@ -44,7 +44,7 @@ use drydock_kernel::editpath::EditPath;
 use drydock_kernel::erase::erase;
 use drydock_kernel::infer::{self, Inference, Probe, Snap};
 use drydock_kernel::model::{
-    BodyId, DefinitionId, Instance, MaterialId, Model, ModelEdit, UndoStack,
+    BodyId, DefinitionId, Instance, InstanceId, MaterialId, Model, ModelEdit, UndoStack,
 };
 use drydock_kernel::paint::Side;
 use drydock_kernel::select::{self, BoxMode, Entity};
@@ -332,6 +332,8 @@ pub struct Editor {
     transforms: Vec<DMat4>,
     hide_rest: bool,
     freeform: Option<crate::freeform::HeldFreeform>,
+    /// The outcome of the last confirmed Grow or Shrink by Clearance, until taken.
+    offset_outcome: Option<crate::clearance_offset::OffsetOutcome>,
 }
 
 fn click_mods(mods: Modifiers) -> ClickMods {
@@ -435,6 +437,7 @@ impl Editor {
             transforms: Vec::new(),
             hide_rest: false,
             freeform: None,
+            offset_outcome: None,
         }
     }
 
@@ -1863,7 +1866,11 @@ impl Editor {
         {
             let panel = matches!(model.board_params(definition), Some(PartParams::Panel(_)));
             self.freeform = Some(crate::freeform::HeldFreeform {
-                question: crate::freeform::FreeformQuestion { definition, panel },
+                question: crate::freeform::FreeformQuestion {
+                    definition,
+                    panel,
+                    several: None,
+                },
                 action: crate::freeform::HeldAction::Erase,
             });
             return false;
@@ -1941,8 +1948,38 @@ impl Editor {
         if !make_freeform {
             return false;
         }
+        let crate::freeform::HeldFreeform { question, action } = held;
+        if let crate::freeform::HeldAction::Offset {
+            direction,
+            clearance_m,
+        } = action
+        {
+            let Some(body) = self.path.body(model) else {
+                return false;
+            };
+            if self.path.transform(model).is_none() {
+                return false;
+            }
+            let ids: Vec<InstanceId> =
+                crate::clearance_offset::selected_instances(self.selection())
+                    .into_iter()
+                    .filter(|&id| {
+                        model
+                            .body(body)
+                            .and_then(|body| body.instance(id))
+                            .is_some()
+                    })
+                    .collect();
+            if ids.is_empty() {
+                return false;
+            }
+            let outcome = self.perform_offset(model, &ids, direction, clearance_m, true);
+            let changed = outcome.changed > 0;
+            self.offset_outcome = Some(outcome);
+            return changed;
+        }
         let mut log = ModelEdit::new();
-        let changed = match model.turn_freeform(held.question.definition, &mut log) {
+        let changed = match model.turn_freeform(question.definition, &mut log) {
             Ok(changed) => changed,
             Err(_) => return false,
         };
@@ -1951,7 +1988,7 @@ impl Editor {
             self.undo.push(crate::freeform::FREEFORM_LABEL, log);
             model_changed = true;
         }
-        let replayed = match held.action {
+        let replayed = match action {
             crate::freeform::HeldAction::Click {
                 view,
                 cursor,
@@ -1960,8 +1997,15 @@ impl Editor {
             } => self.click(model, &view, cursor, mods, count),
             crate::freeform::HeldAction::Erase => self.erase_selection(model),
             crate::freeform::HeldAction::Flip(axis) => self.flip(axis, model),
+            crate::freeform::HeldAction::Offset { .. } => unreachable!(),
         };
         model_changed || replayed
+    }
+
+    /// What the confirmed Grow or Shrink by Clearance did, once, after `answer_freeform`.
+    /// `None` otherwise.
+    pub fn take_offset_outcome(&mut self) -> Option<crate::clearance_offset::OffsetOutcome> {
+        self.offset_outcome.take()
     }
 
     /// The question a click at `cursor` should ask, when the open body is a parametric board
@@ -1980,7 +2024,11 @@ impl Editor {
         }
         self.pick_at(model, view, cursor)?;
         let panel = matches!(model.board_params(definition), Some(PartParams::Panel(_)));
-        Some(crate::freeform::FreeformQuestion { definition, panel })
+        Some(crate::freeform::FreeformQuestion {
+            definition,
+            panel,
+            several: None,
+        })
     }
 
     /// Replace the model's geolocation as one undo step "Set Location" (none when nothing

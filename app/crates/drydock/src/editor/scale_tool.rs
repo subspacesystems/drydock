@@ -70,7 +70,11 @@ impl Editor {
         {
             let panel = matches!(model.board_params(definition), Some(PartParams::Panel(_)));
             self.freeform = Some(crate::freeform::HeldFreeform {
-                question: crate::freeform::FreeformQuestion { definition, panel },
+                question: crate::freeform::FreeformQuestion {
+                    definition,
+                    panel,
+                    several: None,
+                },
                 action: crate::freeform::HeldAction::Flip(axis),
             });
             return false;
@@ -161,7 +165,11 @@ impl Editor {
         {
             let panel = matches!(model.board_params(definition), Some(PartParams::Panel(_)));
             self.freeform = Some(crate::freeform::HeldFreeform {
-                question: crate::freeform::FreeformQuestion { definition, panel },
+                question: crate::freeform::FreeformQuestion {
+                    definition,
+                    panel,
+                    several: None,
+                },
                 action: crate::freeform::HeldAction::Click {
                     view: *view,
                     cursor,

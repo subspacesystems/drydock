@@ -67,7 +67,14 @@ impl Editor {
             None => (Snap::Along, None),
         };
         let point = match inf {
-            Some(inf) if matches!(inf.snap, Snap::Endpoint(_) | Snap::Midpoint(_)) => inf.point,
+            Some(inf)
+                if matches!(
+                    inf.snap,
+                    Snap::Endpoint(_) | Snap::Midpoint(_) | Snap::Intersection(..)
+                ) =>
+            {
+                inf.point
+            }
             _ => {
                 let denom = plane.normal.dot(dir);
                 if denom.abs() < 1e-12 {

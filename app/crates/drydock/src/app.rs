@@ -1240,11 +1240,13 @@ impl App {
                         editor.offset_instances(model, direction, self.view.clearance_m)
                 {
                     changed = outcome.changed;
-                    note = Some((
-                        outcome.message(),
-                        editor.selection().to_vec(),
-                        editor.undo_stack().state(),
-                    ));
+                    if editor.freeform_question().is_none() {
+                        note = Some((
+                            outcome.message(),
+                            editor.selection().to_vec(),
+                            editor.undo_stack().state(),
+                        ));
+                    }
                 }
                 self.repair_note = note;
                 if changed > 0 {

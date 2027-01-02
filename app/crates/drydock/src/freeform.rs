@@ -27,6 +27,18 @@ pub struct FreeformQuestion {
     pub definition: DefinitionId,
     /// A panel (its definition holds `PartParams::Panel`) rather than a board.
     pub panel: bool,
+    /// What the question is about when it covers more than one selected part
+    /// (`Editor::offset_instances`); `None` for one, which `panel` describes.
+    pub several: Option<Several>,
+}
+
+/// The kinds of the parts one question covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Several {
+    Boards,
+    Panels,
+    /// Boards and panels.
+    Parts,
 }
 
 /// What the tool asked to do, held until the question is answered.
@@ -41,6 +53,11 @@ pub enum HeldAction {
     Erase,
     /// Flip on this axis (`Editor::flip`).
     Flip(usize),
+    /// Grow or shrink by this clearance (`Editor::offset_instances`).
+    Offset {
+        direction: crate::clearance_offset::Direction,
+        clearance_m: f64,
+    },
 }
 
 /// The question and the action waiting for its answer.
@@ -53,6 +70,16 @@ pub struct HeldFreeform {
 /// The dialog's text: "Make this board freeform? It keeps its stock but loses its
 /// parameters." ("panel" for a panel).
 pub fn freeform_message(question: &FreeformQuestion) -> String {
+    if let Some(several) = question.several {
+        let what = match several {
+            Several::Boards => "boards",
+            Several::Panels => "panels",
+            Several::Parts => "parts",
+        };
+        return format!(
+            "Make these {what} freeform? They keep their stock but lose their parameters."
+        );
+    }
     let what = if question.panel { "panel" } else { "board" };
     format!("Make this {what} freeform? It keeps its stock but loses its parameters.")
 }
