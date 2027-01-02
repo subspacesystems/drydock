@@ -13,6 +13,7 @@ use drydock_kernel::repair::{RepairReport, Unfixed};
 use drydock_kernel::select::Entity;
 use drydock_kernel::solid::{SolidReport, check_body};
 use drydock_kernel::units::{LengthFormat, Unit, meters_per};
+use glam::DMat4;
 
 /// The solid check of the one selected group or component.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,6 +37,13 @@ pub fn solid_status(model: &Model, body: BodyId, selection: &[Entity]) -> Option
         definition: instance.definition,
         report,
     })
+}
+
+/// `volume` (in a definition's own coordinates) as placed by `placement`.
+pub fn placed_volume(volume: f64, placement: DMat4) -> f64 {
+    // Skeleton (m23-volume-stretch): ignores the placement.
+    let _ = placement;
+    volume
 }
 
 /// Whether Repair has anything to work on: the report is not `is_clean`.

@@ -12,6 +12,7 @@
 //!
 //! Behaviour: `docs/specs/m6-entity-info.md`.
 
+use drydock_kernel::editpath::EditPath;
 use drydock_kernel::model::{BodyId, DefinitionId, InstanceId, MaterialId, Model};
 use drydock_kernel::select::Entity;
 use drydock_kernel::stock_items::StockId;
@@ -19,7 +20,7 @@ use drydock_kernel::tags::TagId;
 use drydock_kernel::tools::scale::bounds;
 use drydock_kernel::units::Unit;
 use eframe::egui::{self, TextWrapMode};
-use glam::DVec3;
+use glam::{DMat4, DVec3};
 
 use crate::helpers::{field_escape, name_field};
 use crate::solid_ui::{can_repair, status_rows_numbered};
@@ -483,6 +484,17 @@ pub struct EntityInfoPanel {
     pub solid: crate::solid_ui::SolidCache,
     /// The board and panel fields' text (`crate::board_info`).
     pub board: crate::board_info::BoardForm,
+    /// Maps the open body's coordinates to world coordinates (`set_context`).
+    pub context: DMat4,
+}
+
+impl EntityInfoPanel {
+    /// Remember where the open body of `path` is placed, for the rows that measure an
+    /// instance as placed (`docs/specs/m23-volume-stretch.md`).
+    pub fn set_context(&mut self, model: &Model, path: &EditPath) {
+        // Skeleton (m23-volume-stretch): not done yet.
+        let _ = (model, path);
+    }
 }
 
 /// The last `describe` result, reused while the model (`Model::cache_key`), the body and
