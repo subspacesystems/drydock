@@ -107,7 +107,8 @@ pub struct Inference {
     /// gives and not along an axis.
     pub relation: Option<Relation>,
     /// Index into `Probe::axes` when the point is on the line through [`Reference::point`] along
-    /// that axis, and the anchor is not on that line.
+    /// that axis, and the anchor is not on that line. Where two axes through [`Reference::point`]
+    /// look the same on screen (within 0.01 px), it is the first of them.
     pub from_point: Option<usize>,
 }
 
