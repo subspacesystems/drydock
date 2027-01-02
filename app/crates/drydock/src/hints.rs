@@ -74,3 +74,9 @@ pub fn hint_label(inference: &Inference, theme: Theme) -> HintLabel {
         },
     }
 }
+
+/// Whether the viewport draws a guide line from the anchor to the inferred point
+/// (`docs/specs/m22-snap-hover-tools.md`).
+pub fn shows_guide(inference: &Inference) -> bool {
+    inference.axis.is_some()
+}
