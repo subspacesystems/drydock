@@ -37,6 +37,7 @@ pub mod copy;
 pub mod curve;
 pub mod cutlist;
 pub mod cutplan;
+mod edgeerase;
 pub mod editpath;
 pub mod erase;
 pub mod explode;

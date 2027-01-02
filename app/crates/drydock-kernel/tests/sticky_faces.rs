@@ -594,9 +594,9 @@ fn erasing_a_downward_shared_edge_keeps_the_merged_face_down() {
 }
 
 #[test]
-fn erasing_between_opposite_facing_coplanar_faces_removes_both() {
+fn erasing_between_opposite_facing_coplanar_faces_joins_them() {
     let mut ctx = Context::new();
-    polygon_face(&mut ctx, &square(0.0, 0.0, 1.0, 0.0));
+    let a = polygon_face(&mut ctx, &square(0.0, 0.0, 1.0, 0.0));
     let right = [
         p(2.0, 0.0, 0.0),
         p(1.0, 0.0, 0.0),
@@ -607,7 +607,11 @@ fn erasing_between_opposite_facing_coplanar_faces_removes_both() {
     assert_valid(&ctx);
     let shared = edge_at(&ctx, p(1.0, 0.0, 0.0), p(1.0, 1.0, 0.0));
     erase(&mut ctx, shared);
-    assert_eq!(counts(&ctx), (6, 6, 0));
+    // They are equally large, so the lower id gives the front.
+    assert_eq!(counts(&ctx), (6, 6, 1));
+    assert_eq!(only_face(&ctx), a);
+    assert_normal(&ctx, a, DVec3::Z);
+    assert_close(area(&ctx, a), 2.0);
 }
 
 #[test]

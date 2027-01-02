@@ -86,6 +86,10 @@ mod t_end_cuts_format;
 mod t_end_cuts_props;
 #[path = "erase.rs"]
 mod t_erase;
+#[path = "erase_join.rs"]
+mod t_erase_join;
+#[path = "erase_join_props.rs"]
+mod t_erase_join_props;
 #[path = "erase_props.rs"]
 mod t_erase_props;
 #[path = "explode.rs"]
