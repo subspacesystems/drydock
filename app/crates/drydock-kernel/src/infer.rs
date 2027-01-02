@@ -1493,6 +1493,7 @@ fn infer_flat_reference(
                 snap: hit.snap,
                 axis: None,
                 relation: Some(relation),
+                from_point: None,
             });
         }
     }
@@ -1529,6 +1530,7 @@ fn infer_flat_reference(
                 snap: Snap::Along,
                 axis: None,
                 relation: Some(relation),
+                from_point: None,
             });
         }
     }

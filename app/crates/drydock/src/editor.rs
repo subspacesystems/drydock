@@ -1425,6 +1425,18 @@ impl Editor {
         })
     }
 
+    /// Whether the inferred point is held to a line, by the arrow keys or Shift, also to a line
+    /// through the reference point (`docs/specs/m22-snap-hover-point.md`).
+    pub fn is_locked(&self) -> bool {
+        self.lock().is_some()
+    }
+
+    /// The guide line from the reference point to the inferred point, in world coordinates,
+    /// when the answer is on a line through that point.
+    pub fn from_point_guide(&self) -> Option<[DVec3; 2]> {
+        None
+    }
+
     /// The direction the drawing is locked to, if any.
     pub fn lock(&self) -> Option<DVec3> {
         self.lock_body().map(|dir| self.dir_to_world(dir))
