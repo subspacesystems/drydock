@@ -226,6 +226,7 @@ impl Editor {
         self.recompute_transforms(model);
         self.selection.clear();
         self.freeform = None;
+        self.clear_edge_reference();
         true
     }
 
@@ -242,6 +243,7 @@ impl Editor {
         self.transforms.pop();
         self.selection.clear();
         self.freeform = None;
+        self.clear_edge_reference();
     }
 
     /// Whether the rest of the model is ignored (not snapped to, not picked) while an

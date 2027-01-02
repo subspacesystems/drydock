@@ -5,7 +5,7 @@
 //! (`docs/specs/m17-split-app-overlays.md`).
 
 use drydock::editor::Viewport as EditorViewport;
-use drydock::hints::hint_label;
+use drydock::hints::{hint_label, shows_guide};
 use drydock::icons::{self, Icon};
 use drydock::input::Tool;
 use drydock::look;
@@ -252,7 +252,7 @@ impl App {
         {
             let label = hint_label(&hint, theme);
             let color = Color32::from_rgb(label.color[0], label.color[1], label.color[2]);
-            if hint.axis.is_some() {
+            if shows_guide(&hint) {
                 let preview = editor.preview();
                 if let Some((anchor, _)) = preview.first()
                     && let Some(anchor) = project(*anchor)

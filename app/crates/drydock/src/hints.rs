@@ -4,7 +4,7 @@
 //! Inference feedback text and colors for the viewport (`docs/specs/m2-hints.md`).
 
 use crate::look::{self, Theme};
-use drydock_kernel::infer::{Inference, Snap};
+use drydock_kernel::infer::{Inference, Relation, Snap};
 
 /// What to draw next to the cursor for an inferred point.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,8 +56,27 @@ pub fn snap_name(snap: Snap) -> String {
     }
 }
 
+fn relation_name(relation: Relation) -> &'static str {
+    match relation {
+        Relation::Parallel => "Parallel to Edge",
+        Relation::Perpendicular => "Perpendicular to Edge",
+    }
+}
+
 /// The label for an inference.
 pub fn hint_label(inference: &Inference, theme: Theme) -> HintLabel {
+    if let Some(relation) = inference.relation {
+        let relation = relation_name(relation);
+        let text = if inference.snap == Snap::Along {
+            relation.to_owned()
+        } else {
+            format!("{}, {relation}", snap_name(inference.snap))
+        };
+        return HintLabel {
+            text,
+            color: [140, 90, 230],
+        };
+    }
     let snap = snap_name(inference.snap);
     match inference.axis {
         None => HintLabel {
@@ -78,5 +97,5 @@ pub fn hint_label(inference: &Inference, theme: Theme) -> HintLabel {
 /// Whether the viewport draws a guide line from the anchor to the inferred point
 /// (`docs/specs/m22-snap-hover-tools.md`).
 pub fn shows_guide(inference: &Inference) -> bool {
-    inference.axis.is_some()
+    inference.axis.is_some() || inference.relation.is_some()
 }
