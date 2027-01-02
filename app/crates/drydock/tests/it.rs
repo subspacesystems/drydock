@@ -44,6 +44,8 @@ mod t_chrome;
 mod t_chrome_components;
 #[path = "chrome_edit_view.rs"]
 mod t_chrome_edit_view;
+#[path = "clearance_freeform.rs"]
+mod t_clearance_freeform;
 #[path = "clearance_offset.rs"]
 mod t_clearance_offset;
 #[path = "clearance_offset_ui.rs"]

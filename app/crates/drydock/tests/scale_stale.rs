@@ -330,6 +330,7 @@ impl World {
         Some(FreeformQuestion {
             definition: self.definition,
             panel: false,
+            several: None,
         })
     }
 

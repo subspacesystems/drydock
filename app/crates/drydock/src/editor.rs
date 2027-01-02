@@ -1863,7 +1863,11 @@ impl Editor {
         {
             let panel = matches!(model.board_params(definition), Some(PartParams::Panel(_)));
             self.freeform = Some(crate::freeform::HeldFreeform {
-                question: crate::freeform::FreeformQuestion { definition, panel },
+                question: crate::freeform::FreeformQuestion {
+                    definition,
+                    panel,
+                    several: None,
+                },
                 action: crate::freeform::HeldAction::Erase,
             });
             return false;
@@ -1964,6 +1968,12 @@ impl Editor {
         model_changed || replayed
     }
 
+    /// What the confirmed Grow or Shrink by Clearance did, once, after `answer_freeform`.
+    /// `None` otherwise.
+    pub fn take_offset_outcome(&mut self) -> Option<crate::clearance_offset::OffsetOutcome> {
+        None
+    }
+
     /// The question a click at `cursor` should ask, when the open body is a parametric board
     /// or panel and there is something under the cursor.
     fn held_question(
@@ -1980,7 +1990,11 @@ impl Editor {
         }
         self.pick_at(model, view, cursor)?;
         let panel = matches!(model.board_params(definition), Some(PartParams::Panel(_)));
-        Some(crate::freeform::FreeformQuestion { definition, panel })
+        Some(crate::freeform::FreeformQuestion {
+            definition,
+            panel,
+            several: None,
+        })
     }
 
     /// Replace the model's geolocation as one undo step "Set Location" (none when nothing

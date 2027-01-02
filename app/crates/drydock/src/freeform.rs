@@ -27,6 +27,18 @@ pub struct FreeformQuestion {
     pub definition: DefinitionId,
     /// A panel (its definition holds `PartParams::Panel`) rather than a board.
     pub panel: bool,
+    /// What the question is about when it covers more than one selected part
+    /// (`Editor::offset_instances`); `None` for one, which `panel` describes.
+    pub several: Option<Several>,
+}
+
+/// The kinds of the parts one question covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Several {
+    Boards,
+    Panels,
+    /// Boards and panels.
+    Parts,
 }
 
 /// What the tool asked to do, held until the question is answered.
